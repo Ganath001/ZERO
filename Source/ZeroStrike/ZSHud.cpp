@@ -21,7 +21,7 @@ void AZSHud::DrawHUD(){
  // Top and bottom bars.
  DrawRect(Dark,0,0,W,46*S);
  DrawRect(Dark,0,H-56*S,W,56*S);
- Label(TEXT("ZERO STRIKE   /   COURTYARD"),20*S,12*S,Gold);
+ Label(TEXT("ZERO STRIKE   /   SOLO"),20*S,12*S,Gold);
  Label(FString::Printf(TEXT("%02d:%02d    /    %d LEFT"),int(M->Clock)/60,int(M->Clock)%60,M->Left),X-70*S,12*S,White);
  Label(FString::Printf(TEXT("%d RP"),M->RP),W-120*S,12*S,Gold);
  Label(FString::Printf(TEXT("HP   %d"),A->HP),20*S,H-46*S,White);
@@ -44,10 +44,22 @@ void AZSHud::DrawHUD(){
  }
  Label(A->DashWait>0?FString::Printf(TEXT("DASH   %.1fs"),A->DashWait):FString(TEXT("Q   DASH READY")),X-70*S,H-40*S,Gold);
 
+ const auto& D=M->Drill;
+ Label(FString::Printf(TEXT("%d - %d    SHIELD %d"),D.Wins,D.Losses,D.Shield),20*S,50*S,White);
+ if(M->Warmup&&D.Complete()) Label(D.Wins==3?TEXT("MATCH WON"):TEXT("MATCH LOST"),X-65*S,130*S,Gold);
+ if(!M->Warmup&&M->Finish<=0){
+  FString Hint=TEXT("Clear all bots or hold E at A / B");
+  if(D.Buy>0) Hint=FString::Printf(TEXT("BUY %.0fs   $%d   B shield $400   F ready"),D.Buy,D.Credits);
+  else if(D.Link>0) Hint=FString::Printf(TEXT("LINK ACTIVE   Survive %.1fs"),D.Link);
+  else if(M->Zone) Hint=FString::Printf(TEXT("HOLD E   %.1f / 3s"),D.Hold);
+  DrawRect(Dark,X-212*S,82*S,424*S,34*S);
+  Label(Hint,X-195*S,88*S,Gold);
+ }
  // End-of-round summary.
  if(M->Finish>0){
   DrawRect(Dark,X-170*S,Y-90*S,340*S,85*S);
   Label(FString::Printf(TEXT("%d / %d hits    %d%% accuracy"),M->Contacts,M->Attempts,100*M->Contacts/FMath::Max(M->Attempts,1)),X-118*S,Y-42*S,White);
-  Label(M->Left?TEXT("ROUND LOST"):TEXT("ROUND WON   +25 RP"),X-80*S,Y-70*S,Gold);
+  Label(M->Drill.Won?TEXT("ROUND WON   +25 RP"):TEXT("ROUND LOST"),X-80*S,Y-70*S,Gold);
  }
 }
+

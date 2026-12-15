@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "ZSDrill.h"
 #include "ZSMode.generated.h"
 
 class AZSRunner;
@@ -24,12 +25,17 @@ public:
  void OnSentinelDown();
 
  // True while a real round is being played (not practice, not the result screen).
- bool IsRoundLive() const {return !Warmup&&Finish<=0;}
+ bool IsRoundLive() const {return !Warmup&&Drill.Buy<=0&&Finish<=0;}
  bool IsShowingResult() const {return Finish>0;}
 
  UPROPERTY() TObjectPtr<AZSRunner> Player;
  UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Sentinels;
 
+ FZSDrill Drill;
+ FVector Goals[2]={FVector(1200,1250,0),FVector(1200,-1250,0)};
+ int32 Zone=0;
+ TArray<TWeakObjectPtr<AActor>> Gates;
+ void ShowGates(bool Visible);
  bool Warmup=true;  // practice mode until Enter is pressed
  float Clock=0;     // seconds left in the round
  float Finish=0;    // seconds left on the result screen, 0 when playing
@@ -37,10 +43,11 @@ public:
  int32 RP=0;        // saved rating
  int32 Attempts=0, Contacts=0;  // shots fired and hits this round
 
- static constexpr float RoundSeconds=120;
+ static constexpr float RoundSeconds=100;
  static constexpr float ResultSeconds=2.5f;
  static constexpr int32 WinRP=25, LossRP=15;
 
 private:
  void EndRound();
 };
+

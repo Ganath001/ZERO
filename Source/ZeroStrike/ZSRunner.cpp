@@ -14,6 +14,7 @@ AZSRunner::AZSRunner(){
  View->SetupAttachment(GetRootComponent());
  View->SetRelativeLocation(FVector(0,0,82));
  View->bUsePawnControlRotation=true;
+ GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch=true;
  GetCharacterMovement()->JumpZVelocity=500;
  GetCharacterMovement()->GravityScale=1.43f;
 }
@@ -27,11 +28,13 @@ void AZSRunner::ResetForRound(){
  SetActorLocation(ZSArena::PlayerStart);
  GetCharacterMovement()->StopMovementImmediately();
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
+ UnCrouch(); StopJumping();
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
  for(int I=0;I<ZSWeapons::Count;I++) Rounds[I]=ZSWeapons::List[I].Capacity;
 }
 
 void AZSRunner::ReceiveHit(int32 Damage){
+ if(auto* M=GetWorld()->GetAuthGameMode<AZSMode>()) Damage=M->Drill.Absorb(Damage);
  HP=FMath::Max(0,HP-Damage);
  HurtFlash=.2f;
 }
@@ -57,8 +60,10 @@ void AZSRunner::Tick(float Dt){
  P->SetControlRotation(R);
  View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?48.f:85.f,Dt,14.f));
 
+ if(Mode->Drill.Buy>0)return;
  // Move, sprint, jump.
  GetCharacterMovement()->MaxWalkSpeed=Aim?315:(Down(EKeys::LeftShift)?700:450);
+ if(Down(EKeys::LeftControl)) Crouch(); else UnCrouch();
  FRotator Flat(0,R.Yaw,0);
  AddMovementInput(Flat.Vector(),Down(EKeys::W)-Down(EKeys::S));
  AddMovementInput(Flat.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
@@ -105,3 +110,4 @@ void AZSRunner::Tick(float Dt){
   }
  }
 }
+
