@@ -1,4 +1,5 @@
 #include "ZSSentinel.h"
+#include "ZSArena.h"
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,8 +12,7 @@ AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(Obje
 
 void AZSSentinel::ResetForRound(){
  Life=100; Attack=1+Index*.3f;
- // 1 cm above the floor so the sliding sweep doesn't snag on it.
- SetActorLocation(FVector(1400+600*(Index%2),-1600+800*Index,86));
+ SetActorLocation(ZSArena::SentinelStart(Index));
  GetRootComponent()->SetVisibility(true,true);
  SetActorEnableCollision(true);
 }

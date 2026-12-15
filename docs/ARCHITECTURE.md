@@ -10,7 +10,7 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Weapons | `ZSWeapons.h` | Weapon names, magazine size, damage, fire rate, reload time and range. Balance changes go here. |
 | Enemies | `ZSSentinel.h/.cpp` | Sentinel bot behaviour: chasing, strafing, shooting back, taking damage, headshots. |
 | Match rules | `ZSMode.h/.cpp` | Practice mode, the round clock, win and loss, RP rating, saving RP, resetting rounds. |
-| Level | `ZSArena.h/.cpp` | The courtyard layout, cover, lights, fog, scenery and where everyone spawns. |
+| Level | `ZSArena.h/.cpp` | The Stillpoint map: walls, cover, lights, site markings and where everyone spawns. See [STILLPOINT.md](STILLPOINT.md). |
 | HUD | `ZSHud.h/.cpp` | Everything drawn on screen. |
 | Module | `ZeroStrike.h/.cpp`, `ZeroStrike.Build.cs` | Engine boilerplate. Only touch this to add an engine module dependency. |
 
