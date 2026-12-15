@@ -23,6 +23,8 @@ public:
 
  UPROPERTY() TObjectPtr<UCameraComponent> View;
 
+ float Sensitivity=0.115f, HipFOV=100, Phase=0, Bob=0, EyeHeightOffset=82;
+ bool Motion=true;
  int32 HP=100;
  int32 Slot=1;                       // index into ZSWeapons::List
  int32 Rounds[ZSWeapons::Count]={};  // ammo left in each magazine
@@ -34,3 +36,4 @@ public:
 
  static constexpr float DashCooldown=3;
 };
+

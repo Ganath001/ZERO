@@ -21,7 +21,7 @@ void AZSHud::DrawHUD(){
  // Top and bottom bars.
  DrawRect(Dark,0,0,W,46*S);
  DrawRect(Dark,0,H-56*S,W,56*S);
- Label(TEXT("ZERO STRIKE   /   SOLO"),20*S,12*S,Gold);
+ Label(TEXT("ZERO STRIKE   /   STILLPOINT"),20*S,12*S,Gold);
  Label(FString::Printf(TEXT("%02d:%02d    /    %d LEFT"),int(M->Clock)/60,int(M->Clock)%60,M->Left),X-70*S,12*S,White);
  Label(FString::Printf(TEXT("%d RP"),M->RP),W-120*S,12*S,Gold);
  Label(FString::Printf(TEXT("HP   %d"),A->HP),20*S,H-46*S,White);
@@ -37,6 +37,9 @@ void AZSHud::DrawHUD(){
  }
  if(A->Loading>0) Label(TEXT("RELOADING"),X-52*S,Y+40*S,Gold);
 
+ if(M->Warmup||M->Drill.Buy>0){
+  Label(FString::Printf(TEXT("+/- Sens %.3f    [ ] FOV %.0f    V Motion %s"),A->Sensitivity,A->HipFOV,A->Motion?TEXT("ON"):TEXT("OFF")),X-185*S,H-94*S,White);
+ }
  if(M->Warmup){
   DrawRect(Dark,X-235*S,56*S,470*S,60*S);
   Label(TEXT("PRACTICE   /   ENTER TO START   /   5 SENTINELS"),X-210*S,63*S,Gold);
