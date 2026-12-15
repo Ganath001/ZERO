@@ -22,6 +22,8 @@ Clear five sentinels before time or health runs out. Cover blocks sight. A win e
 
 - Verify the player starts in attacker spawn (01) facing the blue barrier, the clock stays at 2 minutes in practice and targets stay active.
 - Walk the map: both spawns, both sites, mid and the south corridor. Note any wall you can walk through or spot that's too dark.
+- At a breaker panel (green lamp), press E: nearby lights pulse, go dark for 2 s with amber emergency lamps, then come back. The lamp turns red for 25 s.
+- In a round, check bots leave their posts and find their way around walls to you instead of getting stuck.
 - Press Enter. Check five moving sentinels, health, ammo and a running clock.
 - Check that cover blocks hits, Q displays a cooldown and the summary reports accuracy.
 - Check that the next round resets health and ammo and preserves RP.
