@@ -4,6 +4,31 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, HUD, menus, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-15: Competitive HUD redesign
+
+Branch `claude/project-thread-sq9rbi`. **Not compiled or played yet** (no Unreal on Claude's machine). The code was syntax-checked as C++20 with GCC against stand-in headers, against both main's and codex/gameplay's versions of `ZSMode.h` / `ZSRunner.h`, and its layout was rendered to pictures ([docs/ui-preview-live.png](docs/ui-preview-live.png), [docs/ui-preview-states.png](docs/ui-preview-states.png)); see `Tests/UI/README.md`.
+
+- **New `AZSHudPro`** (`ZSHudPro.h/.cpp`), drawn with the Canvas only (no assets): angled gradient panels in ink, bone, teal (you), red (sentinels), the game's gold (objective, weapon) and amber (power).
+  - Top: round clock box (red pulse under 10 s; buy timer in gold; uplink countdown ring in red), score wings with match wins/losses (or RP and sentinels left on main), your health pip and one pip per sentinel (slashed when down), objective line.
+  - Top left: Stillpoint minimap drawn from `ZSStillpointLayout.h`: walls, cover, sites A/B, spawn barriers, breaker panels, your position and view cone, and sentinels only while you have line of sight (fade 1.5 s after).
+  - Top right: kill feed (YOU, weapon, SENTINEL 0N), slides in, fades after 6 s.
+  - Bottom left: big health number, health bar with a damage chip that drains, quarter ticks, shield bar and credits.
+  - Bottom centre: Q dash card with cooldown fill and timer; E breaker card that lights up near a breaker panel.
+  - Bottom right: big magazine count with one tick per round, low-ammo red, reload sweep, and the three weapon slots.
+  - Centre: outlined crosshair that opens with speed and after each shot (`zs.ui.Crosshair 0..3` colours), hit marker, red kill marker and ring, DOUBLE / TRIPLE / QUADRA / PENTA KILL and ACE banners, site link progress ring.
+  - Prompts: "E CUT POWER - <breaker>" near a panel, "HOLD E TO LINK SITE A/B", POWER OUT tag and dark vignette in a blacked-out circuit, red damage and low-health heartbeat vignettes.
+  - Cards: practice card with key caps and "PRESS ENTER TO START THE MATCH" (plus sens/FOV line when present), buy-phase card (Light Shield tile, credits, F ready up), ROUND N wipe-in banner, VICTORY / DEFEAT band with elims, hits, accuracy and RP change.
+- **No shared file changed.** `UZSHudSwap` (a world subsystem in the same files) swaps the local player's HUD to `AZSHudPro` at runtime, so `ZSMode.cpp` and `ZSHud.*` stay as Pooja has them. `zs.ui.Pro 0` switches back to the classic HUD live.
+- **Works before and after Pooja's codex/gameplay merges.** Buy phase, shield, credits, wins/losses, site link and camera settings come from `FZSDrill`, `AZSMode::Zone` and `AZSRunner::Sensitivity/HipFOV/Motion`, which only exist on codex/gameplay. The HUD reads them through C++20 `requires` checks, so the same file compiles on main (those panels stay hidden) and lights them up once that branch merges.
+- `ZeroStrike.Build.cs`: added `Slate`, `SlateCore`, `RenderCore` (font measuring and the white texture for gradients).
+
+### Needs from a real build
+- Compile (Development Editor / Win64) and look at it at 1080p and 1440p. Text widths come from Slate's font measure, so alignment should hold, but the font is the engine's Roboto (`/Engine/EngineFonts/Roboto.Roboto`), typeface "Bold"/"Regular".
+- If it fails to swap, check `zs.ui.Pro` is 1 and that the game mode is `AZSMode`.
+
+### Next
+- Pause and main menus are still Pooja's area; this HUD doesn't touch them.
+
 ## 2026-12-15: Advanced enemy AI
 
 Branch `claude/project-thread-jvpv4r`, built on top of the Stillpoint branch (`claude/project-thread-a626ze`, PR 4). **Not compiled or played yet.** No Unreal on Claude's machine. The engine-independent parts (pathfinding, cover, flanking, decisions, accuracy) are tested for real (see below); the Unreal glue is reviewed by hand only.
