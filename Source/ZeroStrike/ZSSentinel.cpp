@@ -3,6 +3,7 @@
 #include "ZSLights.h"
 #include "ZSMode.h"
 #include "ZSRunner.h"
+#include "ZSTactics.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
@@ -48,6 +49,7 @@ void AZSSentinel::Walk(const FVector& Move,float Dt){
 
 void AZSSentinel::Tick(float Dt){
  Super::Tick(Dt);
+ if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
  UWorld* W=GetWorld();
  auto* Mode=W->GetAuthGameMode<AZSMode>();
  if(!Mode||!Mode->IsRoundLive()||!Mode->Player||IsDown()) return;
