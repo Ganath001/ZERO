@@ -4,6 +4,15 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-15: Stillpoint shelter kit (materials and dressing)
+
+Branch `claude/project-thread-bs7pb1`. ganath wants Stillpoint to stay underground with a retro bunker / fallout-shelter look (not military, not futuristic). **Not compiled or played yet** (no Unreal on Claude's machine). See `Tools/EnvKit/README.md`.
+
+- Original procedural PBR textures (`Tools/EnvKit/gen_textures.py`): painted shelter concrete, cinder block, riveted painted steel, rust, two-tone vinyl floor tile, wood, hazard stripes, concrete.
+- `Content/Python/init_unreal.py` runs `Tools/EnvKit/import_envkit.py` on the first editor start: imports them, builds the world-aligned master material `M_ZSKit` and 16 shared instances `MI_Kit_*`.
+- `ZSKit.h/.cpp`: looks by name with flat-colour fallbacks. `ZSArena.cpp`: walls, pillars, floor, ceiling, beams, cover, pipes, breakers use the kit; new vault doors in both spawns and wall props (`Dress`); `zs.kit.PropCollision`. Layout, lanes, cover footprints and heights unchanged.
+- `Config/DefaultGame.ini`: always cook `/Game/Environment/Kit` and `/Game/Weapons` (loaded by name at runtime).
+
 ## 2026-12-15: Rendering, presets and instancing (shelter look)
 
 Branch `claude/project-thread-svgk02`, merged to main. **Not compiled or run yet** (no Unreal on Claude's machine). Details in [docs/RENDERING.md](docs/RENDERING.md).
