@@ -1,2 +1,21 @@
-{"FileVersion":3,"EngineAssociation":"5.8","Modules":[{"Name":"ZeroStrike","Type":"Runtime","LoadingPhase":"Default"}]}
-
+{
+ "FileVersion": 3,
+ "EngineAssociation": "5.8",
+ "Modules": [
+  {
+   "Name": "ZeroStrike",
+   "Type": "Runtime",
+   "LoadingPhase": "Default"
+  }
+ ],
+ "Plugins": [
+  {
+   "Name": "PythonScriptPlugin",
+   "Enabled": true
+  },
+  {
+   "Name": "EditorScriptingUtilities",
+   "Enabled": true
+  }
+ ]
+}

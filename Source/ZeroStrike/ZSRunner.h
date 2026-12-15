@@ -5,6 +5,7 @@
 #include "ZSRunner.generated.h"
 
 class UCameraComponent;
+class UZSViewWeapon;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 UCLASS()
@@ -22,6 +23,8 @@ public:
  FVector EyeLocation() const;
 
  UPROPERTY() TObjectPtr<UCameraComponent> View;
+ // AK-9 Vermillion first-person model; null until the mesh is imported (then the stand-in shows).
+ UPROPERTY() TObjectPtr<UZSViewWeapon> ViewWeapon;
 
  int32 HP=100;
  int32 Slot=1;                       // index into ZSWeapons::List

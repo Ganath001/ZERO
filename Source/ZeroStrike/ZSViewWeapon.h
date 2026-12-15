@@ -1,0 +1,59 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "ZSViewWeapon.generated.h"
+
+class AZSRunner;
+class UCameraComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+
+// First-person view model for the AK-9 Vermillion, the default primary rifle (weapon slot 2).
+//
+// Loads the imported mesh /Game/Weapons/Vermillion/SM_AK9_Vermillion (see
+// Tools/Vermillion/README.md for the one-time import), fits it to rifle size in front of the
+// camera and animates it procedurally: idle sway, look sway, walk bob, sprint tilt, aim down
+// sights (right mouse), recoil on every shot, a reload dip and an inspect spin (Y key).
+// It only reads the player's state (Slot, Cool, Loading); damage, ammo and fire rate stay in
+// AZSRunner and ZSWeapons, unchanged.
+//
+// The mesh is aligned automatically from its bounds. If an imported model comes in turned
+// the wrong way, fix it live with the console: zs.vm.Yaw 180 (muzzle backwards),
+// zs.vm.Roll 180 (upside down), zs.vm.Pitch, and zs.vm.Offset X Y Z / zs.vm.Length.
+UCLASS()
+class UZSViewWeapon : public USceneComponent {
+ GENERATED_BODY()
+public:
+ UZSViewWeapon();
+
+ // Adds the view model under the camera. Returns false (and adds nothing) when the mesh
+ // asset hasn't been imported yet, so the caller can keep its stand-in.
+ static UZSViewWeapon* Attach(AZSRunner* Runner,UCameraComponent* Camera);
+
+ virtual void TickComponent(float DeltaTime,ELevelTick TickType,FActorComponentTickFunction* ThisTickFunction) override;
+
+ // World position of the muzzle, for tracers.
+ FVector MuzzleWorld() const;
+
+ // Weapon slot this model belongs to (index into ZSWeapons::List).
+ int32 WeaponSlot=1;
+
+ static constexpr const TCHAR* MeshPath=TEXT("/Game/Weapons/Vermillion/SM_AK9_Vermillion.SM_AK9_Vermillion");
+
+private:
+ void Fit();
+
+ UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+ UPROPERTY() TObjectPtr<USceneComponent> Pivot;    // animated: sway, recoil, reload, inspect
+ UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
+
+ FVector MuzzleLocal=FVector::ZeroVector;  // muzzle, in Pivot space
+ FVector SightLocal=FVector::ZeroVector;   // top of the receiver, in Pivot space
+ FRotator LastControl=FRotator::ZeroRotator;
+ FVector2D Sway=FVector2D::ZeroVector;
+ float Time=0, Aim=0, Kick=0, KickRoll=0, Bob=0, Sprint=0, Reload=0, Inspect=-1, FlashLeft=0;
+ float LastCool=0;
+ FRotator AppliedFix=FRotator(1000,0,0);   // last orientation fix applied (forces first Fit)
+ FVector AppliedOffset=FVector(1e9);
+ float AppliedLength=-1;
+};

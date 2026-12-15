@@ -15,7 +15,7 @@ namespace ZSWeapons {
  inline constexpr float Range=11000;  // cm
  inline const FZSWeapon List[Count]={
   {TEXT("SIDEWINDER"),12,34,.30f},
-  {TEXT("VORTEX AR"),30,28,.105f},
+  {TEXT("AK-9 VERMILLION"),30,28,.105f},  // default primary rifle
   {TEXT("LONGSHOT"),5,100,.85f},
  };
 }
