@@ -13,15 +13,12 @@
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
-#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/SlateRenderer.h"
-#include "TimerManager.h"
+#include "InputCoreTypes.h"
 
-static TAutoConsoleVariable<int32> CVarUiPro(TEXT("zs.ui.Pro"),1,
- TEXT("1 = Claude's competitive HUD (AZSHudPro), 0 = the classic AZSHud."));
 static TAutoConsoleVariable<int32> CVarCrosshair(TEXT("zs.ui.Crosshair"),0,
  TEXT("Crosshair colour: 0 white, 1 cyan, 2 yellow, 3 red."));
 
@@ -39,6 +36,7 @@ const FLinearColor Amber(1,.62f,.12f,1);
 const FLinearColor Black(0,0,0,1);
 
 FLinearColor Alpha(FLinearColor C,float A){C.A*=FMath::Clamp(A,0.f,1.f); return C;}
+FLinearColor WithA(FLinearColor C,float A){C.A=A; return C;}
 float Ease(float X){X=FMath::Clamp(X,0.f,1.f); return 1-(1-X)*(1-X)*(1-X);}
 
 // Stillpoint pixel <-> world, matching ZSArena.cpp (pixel up = +X, pixel right = +Y, 9 cm/px).
@@ -189,8 +187,10 @@ void AZSHudPro::DrawHUD(){
  V.Speed=A->GetVelocity().Size2D(); V.Loc=A->GetActorLocation();
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
  ReadOptional(V,M,A);
+ V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
  Track(V,M,A);
+ if(V.MenuOpen){DrawMenu(V,M); return;}
  DrawVignettes(V);
  DrawMinimap(V,M);
  DrawTopStrip(V);
@@ -217,12 +217,13 @@ void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
  if(StreakTimer<=0&&KillPulse<=0) Streak=0;
 
  // Round start and result edges.
- if(V.Live&&!PrevLive){RoundAge=0; RoundKills=0; ++RoundNumber;}
+ // (Only a fresh round counts: closing the menu mid-round also makes the round live again.)
+ if(V.Live&&!PrevLive&&V.Clock>=AZSMode::RoundSeconds-.5f){RoundAge=0; RoundKills=0; ++RoundNumber;}
  if(V.Result&&!PrevResult){
   ResultAge=0; ResultKills=RoundKills;
   LastWon=V.HasDrill?V.Won:(V.Left==0&&V.HP>0);
  }
- if(V.Warmup&&!V.HasDrill) RoundNumber=0;
+ if((V.Warmup&&!V.HasDrill)||V.Play!=1) RoundNumber=0;
  PrevLive=V.Live; PrevResult=V.Result;
  RoundAge+=V.Dt; ResultAge+=V.Dt;
 
@@ -238,8 +239,8 @@ void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
   const AZSSentinel* S=M->Sentinels[I];
   if(!S) continue;
   const bool Down=S->IsDown();
-  if(Down&&!WasDown[I]){
-   FFeed F; F.Victim=FString::Printf(TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name;
+  if(Down&&!WasDown[I]&&V.Play!=2){  // Free Roam hides the bots, which isn't a kill
+   FFeed F; F.Victim=FString::Printf(V.Play==3?TEXT("TARGET %02d"):TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name;
    Feed.Insert(F,0); if(Feed.Num()>5) Feed.SetNum(5);
    Streak=StreakTimer>0?Streak+1:1; StreakTimer=4; KillPulse=1; ++RoundKills;
   }
@@ -302,7 +303,17 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  HGrad(X+BoxW/2+6*S,WY+WingH-3*S,WingW,3*S,Red,Alpha(Red,0));
 
  const float MidY=WY+WingH/2-1*S;
- if(V.HasDrill){
+ const bool Comp=V.Play==1;
+ if(V.Play==3){
+  Text(TEXT("ELIMS"),X-BoxW/2-34*S,MidY-11*S,11*S,Dim,EAlign::Centre);
+  Text(FString::FromInt(V.RangeKills),X-BoxW/2-34*S,MidY+7*S,24*S,Teal,EAlign::Centre);
+  Text(TEXT("ACCURACY"),X+BoxW/2+44*S,MidY-11*S,11*S,Dim,EAlign::Centre);
+  Text(FString::Printf(TEXT("%d%%"),100*V.Contacts/FMath::Max(V.Attempts,1)),X+BoxW/2+44*S,MidY+7*S,24*S,Gold,EAlign::Centre);
+  Text(TEXT("HITS"),X+BoxW/2+120*S,MidY-11*S,11*S,Dim,EAlign::Centre);
+  Text(FString::Printf(TEXT("%d/%d"),V.Contacts,V.Attempts),X+BoxW/2+120*S,MidY+7*S,18*S,Bone,EAlign::Centre);
+ }else if(V.Play==2){
+  Text(TEXT("NO HOSTILES"),X+BoxW/2+90*S,MidY,15*S,Dim,EAlign::Centre);
+ }else if(V.HasDrill){
   Text(FString::FromInt(V.Wins),X-BoxW/2-30*S,MidY,38*S,Teal,EAlign::Centre);
   Text(FString::FromInt(V.Losses),X+BoxW/2+30*S,MidY,38*S,Red,EAlign::Centre);
  }else{
@@ -312,12 +323,14 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  }
  // Your pip, filled by health.
  const float YouX=X-BoxW/2-82*S;
+ if(Comp||V.Play==2){
  Diamond(YouX,MidY,13*S,Alpha(Ink,.9f));
  Diamond(YouX,MidY,11*S,Alpha(Teal,V.HP>0?.25f:.08f));
  Diamond(YouX,MidY,11*S*FMath::Sqrt(FMath::Clamp(ShownHP/100.f,0.f,1.f)),V.HP>0?Teal:Alpha(Dim,.3f));
  Text(TEXT("YOU"),YouX-24*S,MidY,13*S,Bone,EAlign::Right);
+ }
  // Enemy pips: solid while up, hollow with a slash when down.
- for(int32 I=0;I<V.Total;++I){
+ for(int32 I=0;I<(Comp?V.Total:0);++I){
   const float PX=X+BoxW/2+66*S+I*25*S;
   const bool Up=I<WasDown.Num()?!WasDown[I]:true;
   Diamond(PX,MidY,10*S,Alpha(Ink,.9f));
@@ -328,7 +341,9 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  // Clock box.
  Panel(X-BoxW/2,Y,BoxW,BoxH,0,FLinearColor(.03f,.05f,.075f,.92f),FLinearColor(.01f,.02f,.03f,.92f));
  FString Big,Small; FLinearColor BigC=Bone,Accent=Bone;
- if(V.Warmup){Big=TEXT("PRACTICE"); Small=V.MatchDone?(V.Wins>V.Losses?TEXT("MATCH WON"):TEXT("MATCH LOST")):TEXT("WARM UP");}
+ if(V.Play==2){Big=TEXT("FREE ROAM"); Small=TEXT("ESC  MENU"); Accent=Teal;}
+ else if(V.Play==3){Big=TEXT("RANGE"); Small=TEXT("ESC  MENU"); Accent=Gold;}
+ else if(V.Warmup){Big=TEXT("PRACTICE"); Small=V.MatchDone?(V.Wins>V.Losses?TEXT("MATCH WON"):TEXT("MATCH LOST")):TEXT("WARM UP");}
  else if(V.Buy>0){Big=FString::Printf(TEXT("0:%02d"),FMath::CeilToInt(V.Buy)); Small=TEXT("BUY PHASE"); BigC=Gold; Accent=Gold;}
  else if(V.Link>0){Big=FString::Printf(TEXT("%.1f"),V.Link); Small=TEXT("UPLINK LIVE"); BigC=Red; Accent=Red;}
  else if(V.Result){Big=TEXT("--:--"); Small=TEXT("ROUND OVER");}
@@ -338,7 +353,7 @@ void AZSHudPro::DrawTopStrip(const FView& V){
   Small=RoundNumber>0?FString::Printf(TEXT("ROUND %d"),V.HasDrill?V.Wins+V.Losses+1:RoundNumber):TEXT("ROUND");
   if(V.Clock<=10){const float P=.5f+.5f*FMath::Cos(V.T*8); BigC=FMath::Lerp(Red,Bone,P*.35f); Accent=Red;}
  }
- Text(Big,X,Y+BoxH*.42f,V.Warmup?22*S:32*S,BigC,EAlign::Centre);
+ Text(Big,X,Y+BoxH*.42f,(V.Warmup||V.Play==2||V.Play==3)?22*S:32*S,BigC,EAlign::Centre);
  Text(Small,X,Y+BoxH*.82f,11*S,Alpha(Accent,.75f),EAlign::Centre);
  DrawRect(Accent,X-BoxW/2,Y+BoxH-2*S,BoxW,2*S);
  // Spike-style link ring around the clock while the uplink counts down (12 s, FZSDrill).
@@ -359,6 +374,7 @@ void AZSHudPro::DrawTopStrip(const FView& V){
 
 void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
  using namespace ZSStillpointLayout;
+ if(V.Play==3) return;  // the Range is off the Stillpoint map
  const float S=V.S,BX=22*S,BY=22*S,BW=270*S,BH=212*S,Pad=10*S;
  const float MinX=45,MinY=45,MaxX=1085,MaxY=850;
  const float K=FMath::Min((BW-2*Pad)/(MaxX-MinX),(BH-2*Pad)/(MaxY-MinY));
@@ -625,15 +641,19 @@ void AZSHudPro::DrawPrompts(const FView& V){
 
 void AZSHudPro::DrawCards(const FView& V){
  const float S=V.S,X=V.CX;
- if(V.Warmup&&!V.Result){
-  const float W=660*S,H=178*S,CX=X-W/2,CY=V.CY+105*S;
+ const float CardA=V.Warmup?1.f:FMath::Clamp((6.f-V.ModeAge)/.6f,0.f,1.f)*FMath::Clamp(V.ModeAge/.25f,0.f,1.f);
+ if((V.Warmup||CardA>0)&&!V.Result&&V.Play!=0){
+  const float W=660*S,H=178*S,CX=X-W/2,CY=V.CY+105*S+(1-CardA)*20*S;
   Panel(CX,CY,W,H,0,Alpha(Ink,.88f),Alpha(Ink,.7f));
   DrawRect(Teal,CX,CY,4*S,H);
   HGrad(CX,CY,W,2*S,Teal,Alpha(Teal,0));
-  FString Title=TEXT("PRACTICE RANGE");
-  if(V.MatchDone) Title=FString::Printf(TEXT("MATCH %s   %d - %d"),V.Wins>V.Losses?TEXT("WON"):TEXT("LOST"),V.Wins,V.Losses);
+  FString Title=V.Play==1?TEXT("COMPETITIVE"):V.Play==2?TEXT("FREE ROAM"):V.Play==3?TEXT("THE RANGE"):TEXT("PRACTICE");
+  if(V.MatchDone&&V.Warmup) Title=FString::Printf(TEXT("MATCH %s   %d - %d"),V.Wins>V.Losses?TEXT("WON"):TEXT("LOST"),V.Wins,V.Losses);
   Text(Title,CX+26*S,CY+28*S,26*S,V.MatchDone?(V.Wins>V.Losses?Teal:Red):Bone);
-  Text(FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 3"):TEXT("2 MIN ROUNDS")),CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);
+  const FString Sub=V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   NO ENEMIES   -   CUT THE POWER AT ANY BREAKER"))
+   :V.Play==3?FString(TEXT("5 LANES   -   TARGETS AT 10, 15, 20, 30, 40 M   -   THEY NEVER SHOOT BACK"))
+   :FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 3"):TEXT("2 MIN ROUNDS"));
+  Text(Sub,CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);
 
   struct FBind {const TCHAR* Key; const TCHAR* What;};
   static const FBind Binds[]={{TEXT("W A S D"),TEXT("MOVE")},{TEXT("SHIFT"),TEXT("SPRINT")},{TEXT("SPACE"),TEXT("JUMP")},{TEXT("Q"),TEXT("DASH")},
@@ -647,9 +667,14 @@ void AZSHudPro::DrawCards(const FView& V){
   const float PY=CY+H+26*S;
   HGrad(X-200*S,PY-18*S,200*S,36*S,Alpha(Teal,0),Alpha(Teal,.22f*P));
   HGrad(X,PY-18*S,200*S,36*S,Alpha(Teal,.22f*P),Alpha(Teal,0));
-  Text(TEXT("PRESS"),X-62*S,PY,16*S,Bone,EAlign::Right);
-  KeyCap(TEXT("ENTER"),X-20*S,PY,26*S);
-  Text(TEXT("TO START THE MATCH"),X+22*S,PY,16*S,Bone);
+  if(V.Warmup){
+   Text(TEXT("PRESS"),X-62*S,PY,16*S,Bone,EAlign::Right);
+   KeyCap(TEXT("ENTER"),X-20*S,PY,26*S);
+   Text(TEXT("TO START THE MATCH"),X+22*S,PY,16*S,Bone);
+  }else{
+   KeyCap(TEXT("ESC"),X-50*S,PY,26*S);
+   Text(TEXT("MENU   /   CHANGE MODE"),X-26*S,PY,16*S,Bone);
+  }
   if(V.HasSettings)
    Text(FString::Printf(TEXT("+/-  SENS %.3f      [ ]  FOV %.0f      V  CAMERA MOTION %s"),V.Sens,V.Fov,V.Motion?TEXT("ON"):TEXT("OFF")),X,PY+32*S,11*S,Dim,EAlign::Centre,false);
  }
@@ -689,7 +714,7 @@ void AZSHudPro::DrawBanners(const FView& V){
  // Multi-kill.
  if(KillPulse>0&&Streak>0){
   const float A=FMath::Min(1.f,KillPulse*2.5f), Pop=1+.3f*FMath::Max(0.f,KillPulse-.85f)/.15f;
-  const bool Ace=V.Total>=5&&RoundKills>=V.Total&&Streak>=2;
+  const bool Ace=V.Play==1&&V.Total>=5&&RoundKills>=V.Total&&Streak>=2;
   static const TCHAR* Names[]={TEXT("ELIMINATED"),TEXT("DOUBLE KILL"),TEXT("TRIPLE KILL"),TEXT("QUADRA KILL"),TEXT("PENTA KILL")};
   const FString Label=Ace?TEXT("ACE"):Names[FMath::Clamp(Streak,1,5)-1];
   const float Y=V.CY+96*S;
@@ -732,32 +757,163 @@ void AZSHudPro::DrawBanners(const FView& V){
 }
 
 // ---------------------------------------------------------------------------------------------
-// HUD swap
+// Main menu: mode select
 
-void UZSHudSwap::OnWorldBeginPlay(UWorld& InWorld){
- Super::OnWorldBeginPlay(InWorld);
- InWorld.GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateUObject(this,&UZSHudSwap::Check),.5f,true,0.f);
+namespace {
+struct FRank {int32 From; const TCHAR* Name;};
+const FRank Ranks[]={{0,TEXT("RECRUIT")},{100,TEXT("OPERATIVE")},{250,TEXT("SPECIALIST")},{450,TEXT("VETERAN")},{700,TEXT("ELITE")},{1000,TEXT("ZERO")}};
 }
 
-void UZSHudSwap::Deinitialize(){
- if(UWorld* W=GetWorld()) W->GetTimerManager().ClearTimer(Timer);
- Super::Deinitialize();
-}
+void AZSHudPro::DrawMenu(const FView& V,AZSMode* M){
+ const float S=V.S,W=V.W,H=V.H;
+ APlayerController* PC=GetOwningPlayerController();
+ const bool CanResume=V.Play!=0;
 
-bool UZSHudSwap::DoesSupportWorldType(const EWorldType::Type WorldType) const{
- return WorldType==EWorldType::Game||WorldType==EWorldType::PIE;
-}
+ // Items: three modes, then Resume (mid-game only) and Quit.
+ struct FItem {const TCHAR* Title; const TCHAR* Sub; const TCHAR* Tag; FLinearColor C; int32 Action;};
+ TArray<FItem> Items;
+ Items.Add({TEXT("COMPETITIVE"),TEXT("5 sentinels  -  2 minute rounds  -  ranked RP"),TEXT("RANKED"),Red,1});
+ Items.Add({TEXT("FREE ROAM"),TEXT("Stillpoint to yourself  -  no enemies  -  learn the angles"),TEXT("EXPLORE"),Teal,2});
+ Items.Add({TEXT("RANGE"),TEXT("Still targets at 10 to 40 m  -  they never shoot back"),TEXT("PRACTICE"),Gold,3});
+ if(CanResume) Items.Add({TEXT("RESUME"),TEXT(""),TEXT(""),Bone,4});
+ Items.Add({TEXT("QUIT"),TEXT(""),TEXT(""),Dim,5});
+ MenuIndex=FMath::Clamp(MenuIndex,0,Items.Num()-1);
 
-void UZSHudSwap::Check(){
- UWorld* W=GetWorld();
- AZSMode* M=W?W->GetAuthGameMode<AZSMode>():nullptr;
- if(!M) return;  // only Zero Strike's own mode
- const bool Pro=CVarUiPro.GetValueOnGameThread()!=0;
- for(FConstPlayerControllerIterator It=W->GetPlayerControllerIterator();It;++It){
-  APlayerController* PC=It->Get();
-  if(!PC||!PC->IsLocalController()||!PC->GetHUD()) continue;
-  const bool IsPro=PC->GetHUD()->IsA(AZSHudPro::StaticClass());
-  if(Pro&&!IsPro) PC->ClientSetHUD(AZSHudPro::StaticClass());
-  else if(!Pro&&IsPro) PC->ClientSetHUD(M->HUDClass);
+ // Backdrop: the live scene behind a heavy ink gradient, with slanted accent bands.
+ DrawRect(FLinearColor(0,0,0,.35f),0,0,W,H);
+ HGrad(0,0,W*.62f,H,WithA(Ink,.97f),WithA(Ink,.6f));
+ HGrad(W*.62f,0,W*.38f,H,WithA(Ink,.6f),WithA(Ink,.25f));
+ const float Drift=FMath::Sin(V.T*.4f)*12*S;
+ auto Band=[&](float X0,float Wd,FLinearColor C){
+  Quad(FVector2D(X0+Drift+160*S,0),FVector2D(X0+Drift+160*S+Wd,0),FVector2D(X0+Drift+Wd,H),FVector2D(X0+Drift,H),Alpha(C,0),Alpha(C,0),C,C);
+ };
+ Band(W*.60f,46*S,Alpha(Red,.22f));
+ Band(W*.60f+60*S,6*S,Alpha(Red,.55f));
+ Band(W*.60f+80*S,2*S,Alpha(Teal,.5f));
+ DrawRect(Alpha(Red,.9f),0,0,W,3*S);
+
+ // Title.
+ const float TX=120*S, TY=150*S;
+ const float ZW=Text(TEXT("ZERO"),TX,TY,124*S,Bone).X;
+ Text(TEXT("STRIKE"),TX+ZW+22*S,TY,124*S,Red);
+ DrawRect(Red,TX,TY+64*S,90*S,5*S);
+ Text(TEXT("TACTICAL SHOOTER   //   STILLPOINT UNDERGROUND"),TX+104*S,TY+67*S,14*S,Dim,EAlign::Left,false);
+
+ // Rating badge, top right.
+ int32 Tier=0; for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Ranks);++I) if(V.RP>=Ranks[I].From) Tier=I;
+ const int32 Next=Tier+1<(int32)UE_ARRAY_COUNT(Ranks)?Ranks[Tier+1].From:Ranks[Tier].From+500;
+ const float BX=W-380*S, BY=60*S;
+ Panel(BX,BY,300*S,74*S,-12*S,Alpha(Ink,.6f),Alpha(Ink,.95f));
+ Diamond(BX+46*S,BY+37*S,24*S,Alpha(Gold,.25f)); Diamond(BX+46*S,BY+37*S,17*S,Gold); Diamond(BX+46*S,BY+37*S,8*S,Alpha(Ink,1));
+ Text(Ranks[Tier].Name,BX+84*S,BY+24*S,20*S,Bone);
+ Text(FString::Printf(TEXT("%d RP"),V.RP),BX+276*S,BY+24*S,14*S,Gold,EAlign::Right);
+ const float Prog=FMath::Clamp(float(V.RP-Ranks[Tier].From)/FMath::Max(1,Next-Ranks[Tier].From),0.f,1.f);
+ DrawRect(Alpha(Bone,.12f),BX+84*S,BY+48*S,192*S,5*S);
+ HGrad(BX+84*S,BY+48*S,192*S*Prog,5*S,Alpha(Gold,.5f),Gold);
+ Text(FString::Printf(TEXT("NEXT  %d"),Next),BX+276*S,BY+62*S,10*S,Dim,EAlign::Right,false);
+
+ // Mouse.
+ float MX=-1,MY=-1; const bool HasMouse=PC&&PC->GetMousePosition(MX,MY);
+ const bool Moved=HasMouse&&FVector2D::DistSquared(FVector2D(MX,MY),LastMouse)>1;
+ if(HasMouse) LastMouse=FVector2D(MX,MY);
+ const bool Click=PC&&PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+ int32 Clicked=-1;
+
+ // Mode cards.
+ const float CX=120*S, CW=620*S, CH=104*S, Gap=14*S, Y0=300*S;
+ float SmallY=0;
+ for(int32 I=0;I<Items.Num();++I){
+  const FItem& It=Items[I];
+  const bool Big=It.Action<=3;
+  float X,Y,Wd,Ht;
+  if(Big){X=CX; Y=Y0+I*(CH+Gap); Wd=CW; Ht=CH;}
+  else{
+   const int32 K=I-3;  // small buttons share one row
+   X=CX+K*200*S; Y=Y0+3*(CH+Gap)+8*S; Wd=184*S; Ht=48*S; SmallY=Y;
+  }
+  const bool Over=HasMouse&&MX>=X&&MX<=X+Wd&&MY>=Y&&MY<=Y+Ht;
+  if(Over&&Moved) MenuIndex=I;
+  if(Over&&Click) Clicked=I;
+  const bool Sel=I==MenuIndex;
+  float& Hv=MenuHover[FMath::Min(I,4)];
+  Hv=FMath::FInterpTo(Hv,Sel?1.f:0.f,V.Dt,14.f);
+  const float OX=Hv*14*S;
+  const FLinearColor Fill=FMath::Lerp(FLinearColor(.05f,.08f,.11f,.78f),FLinearColor(.1f,.14f,.18f,.95f),Hv);
+  if(Big){
+   Panel(X+OX,Y,Wd,Ht,-16*S,Fill,WithA(Ink,.9f));
+   HGrad(X+OX,Y,Wd*.55f,Ht,Alpha(It.C,.16f*Hv),Alpha(It.C,0));
+   DrawRect(It.C,X+OX+16*S,Y,(4+4*Hv)*S,Ht);
+   Text(FString::Printf(TEXT("0%d"),I+1),X+OX+46*S,Y+30*S,14*S,Alpha(It.C,.6f+.4f*Hv));
+   Text(It.Title,X+OX+82*S,Y+40*S,38*S,FMath::Lerp(Alpha(Bone,.8f),Bone,Hv));
+   Text(It.Sub,X+OX+84*S,Y+76*S,14*S,Dim,EAlign::Left,false);
+   // Tag chip and arrow.
+   const FSlateFontInfo TF=Font(11*S);
+   const float TW=Measure(It.Tag,TF).X+20*S, TXp=X+OX+Wd-TW-50*S;
+   DrawRect(Alpha(It.C,.15f+.2f*Hv),TXp,Y+18*S,TW,22*S);
+   Text(It.Tag,TXp+TW/2,Y+29*S,11*S,It.C,EAlign::Centre,true,0);
+   if(Hv>.05f){
+    const float AX=X+OX+Wd-34*S, AY=Y+Ht/2;
+    Line(AX-6*S,AY-12*S,AX+6*S,AY,3*S,Alpha(It.C,Hv),false); Line(AX+6*S,AY,AX-6*S,AY+12*S,3*S,Alpha(It.C,Hv),false);
+   }
+   if(Sel) Frame(X+OX+16*S,Y,Wd-16*S,Ht,1*S,Alpha(It.C,.35f*Hv));
+  }else{
+   Panel(X+OX*.5f,Y,Wd,Ht,-10*S,Fill,WithA(Ink,.9f));
+   DrawRect(Alpha(It.C,.4f+.6f*Hv),X+OX*.5f+10*S,Y+Ht-3*S,Wd-10*S,3*S);
+   Text(It.Title,X+OX*.5f+Wd/2,Y+Ht/2,18*S,FMath::Lerp(Dim,Bone,Hv),EAlign::Centre);
+  }
+ }
+
+ // Info panel for the selected mode.
+ const FItem& Pick=Items[MenuIndex];
+ if(Pick.Action<=3){
+  const float PX=W-560*S, PY=300*S, PW=440*S, PH=342*S;
+  Panel(PX,PY,PW,PH,0,WithA(Ink,.8f),WithA(Ink,.92f));
+  DrawRect(Pick.C,PX,PY,PW,4*S);
+  Frame(PX,PY,PW,PH,1*S,Alpha(Bone,.12f));
+  Text(Pick.Title,PX+28*S,PY+44*S,30*S,Bone);
+  Text(Pick.Tag,PX+PW-28*S,PY+44*S,12*S,Pick.C,EAlign::Right);
+  const TCHAR* Lines[3][4]={
+   {TEXT("Clear all 5 sentinels before the 2:00 clock runs out."),TEXT("They hold A, B and defender spawn, call you out and flank."),TEXT("Cut a breaker (E) to black out a circuit and blind them."),TEXT("Win +25 RP, lose -15 RP. Rounds roll on automatically.")},
+   {TEXT("Stillpoint with no enemies and no clock."),TEXT("Walk every lane, site and spawn at your own pace."),TEXT("Try the breakers and see the blackout from both sides."),TEXT("Good for learning angles and sight lines.")},
+   {TEXT("Five lanes with targets at 10, 15, 20, 30 and 40 m."),TEXT("Targets stand still and never shoot back."),TEXT("A downed target stands back up after 1.5 seconds."),TEXT("Hits, eliminations and accuracy are tracked live.")}};
+  for(int32 L=0;L<4;++L){
+   const float LY=PY+100*S+L*44*S;
+   Diamond(PX+36*S,LY,4*S,Pick.C);
+   Text(Lines[Pick.Action-1][L],PX+52*S,LY,15*S,Alpha(Bone,.85f),EAlign::Left,false);
+  }
+  // Play button inside the panel.
+  const float BtnY=PY+PH-74*S, BtnW=PW-56*S;
+  const bool OverBtn=HasMouse&&MX>=PX+28*S&&MX<=PX+28*S+BtnW&&MY>=BtnY&&MY<=BtnY+50*S;
+  if(OverBtn&&Click) Clicked=MenuIndex;
+  Panel(PX+28*S,BtnY,BtnW,50*S,-10*S,Alpha(Pick.C,OverBtn?1.f:.85f),Alpha(FLinearColor(Pick.C.R*.7f,Pick.C.G*.7f,Pick.C.B*.7f,1),OverBtn?1.f:.85f));
+  Text(V.Play==Pick.Action?TEXT("RESTART"):TEXT("PLAY"),PX+28*S+BtnW/2,BtnY+25*S,22*S,FLinearColor(.02f,.03f,.04f,1),EAlign::Centre,true,0);
+ }
+
+ // Key hints.
+ const float HY=H-54*S;
+ float HX=120*S;
+ HX+=KeyCap(TEXT("W / S"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("SELECT"),HX+12*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
+ HX+=KeyCap(TEXT("ENTER"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("PLAY"),HX+10*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
+ HX+=KeyCap(TEXT("1 2 3"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("QUICK PICK"),HX+12*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
+ if(CanResume){HX+=KeyCap(TEXT("ESC"),HX+20*S,HY,24*S)+10*S; Text(TEXT("RESUME"),HX+8*S,HY,12*S,Dim,EAlign::Left,false);}
+ (void)SmallY;
+
+ // Keyboard.
+ if(PC){
+  if(PC->WasInputKeyJustPressed(EKeys::W)||PC->WasInputKeyJustPressed(EKeys::Up)) MenuIndex=(MenuIndex+Items.Num()-1)%Items.Num();
+  if(PC->WasInputKeyJustPressed(EKeys::S)||PC->WasInputKeyJustPressed(EKeys::Down)) MenuIndex=(MenuIndex+1)%Items.Num();
+  if(PC->WasInputKeyJustPressed(EKeys::Enter)||PC->WasInputKeyJustPressed(EKeys::SpaceBar)) Clicked=MenuIndex;
+  if(PC->WasInputKeyJustPressed(EKeys::One)) Clicked=0;
+  if(PC->WasInputKeyJustPressed(EKeys::Two)) Clicked=1;
+  if(PC->WasInputKeyJustPressed(EKeys::Three)) Clicked=2;
+  if(CanResume&&V.MenuAge>.15f&&(PC->WasInputKeyJustPressed(EKeys::Escape)||PC->WasInputKeyJustPressed(EKeys::M))) {M->CloseMenu(); return;}
+ }
+ if(Clicked<0||V.MenuAge<.15f) return;
+ switch(Items[Clicked].Action){
+  case 1: M->ChooseMode(EZSPlay::Competitive); break;
+  case 2: M->ChooseMode(EZSPlay::FreeRoam); break;
+  case 3: M->ChooseMode(EZSPlay::Range); break;
+  case 4: M->CloseMenu(); break;
+  case 5: if(PC) PC->ConsoleCommand(TEXT("quit")); break;
  }
 }

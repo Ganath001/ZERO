@@ -18,6 +18,8 @@ FTexture* GWhiteTexture=nullptr; UEngine* GEngine=nullptr;
 UWorld* UObject::GetWorld()const{return nullptr;} bool AZSLightRig::IsDarkAt(const UWorld*,const FVector&){return false;}
 void AZSMode::InitGame(const FString&,const FString&,FString&){} void AZSMode::Tick(float){}
 FVector AZSRunner::EyeLocation()const{return {};}
+void AZSMode::OpenMenu(){} void AZSMode::CloseMenu(){} void AZSMode::ChooseMode(EZSPlay){}
+APlayerController PCStub; APlayerController* GPCStub=&PCStub;
 #ifdef CODEX
 AZSMode::AZSMode(){}
 #else
@@ -39,5 +41,8 @@ int main(int argc,char** argv){
  else if(scene==2){ V.Buy=18.4f; V.HasDrill=true; V.Credits=1300; V.Wins=1; V.Losses=0; V.Left=5; }
  else if(scene==3){ V.Result=true; V.Left=0; H.LastWon=true; H.ResultAge=.6f; H.ResultKills=5; V.Contacts=14; V.Attempts=31; V.HasDrill=true; V.Wins=2; V.Losses=1; for(int i=0;i<5;i++)H.WasDown[i]=1; V.Clock=31; }
  else if(scene==4){ V.Live=true; V.Clock=8.2f; V.Left=2; V.HP=24; H.ShownHP=24; H.TrailHP=24; V.HurtFlash=.15f; H.bDark=true; H.NearBreaker=1; V.Loading=.6f; V.Mag=0; H.RoundAge=.9f; H.RoundNumber=3; V.Slot=2; V.Capacity=5; V.Loc=FVector(900,360,100); for(int i=0;i<3;i++)H.WasDown[i]=1; V.HasDrill=true; V.Zone=1; V.Hold=1.7f; V.Live=true; V.Wins=2;V.Losses=2;}
+ if(scene==5||scene==6){ V.MenuOpen=true; V.MenuAge=2; V.RP=310; V.Dt=1; V.Play=scene==6?1:0; PCStub.MouseX=scene==6?300:900; PCStub.MouseY=scene==6?560:600; H.LastMouse=FVector2D(-5,-5); H.DrawMenu(V,&M); return 0; }
+ if(scene==7){ V.Play=3; V.ModeAge=1; V.RangeKills=7; V.Contacts=23; V.Attempts=31; V.Left=5; }
+ if(scene==8){ V.Play=2; V.ModeAge=9; V.Left=0; for(int i=0;i<5;i++)H.WasDown[i]=1; }
  H.DrawVignettes(V); H.DrawMinimap(V,&M); H.DrawTopStrip(V); H.DrawKillFeed(V); H.DrawVitals(V); H.DrawAbilities(V); H.DrawWeapon(V); H.DrawPrompts(V); H.DrawCards(V); H.DrawCrosshair(V); H.DrawBanners(V);
 }

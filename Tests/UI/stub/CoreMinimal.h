@@ -32,7 +32,7 @@ struct FLinearColor{ float R=0,G=0,B=0,A=1; FLinearColor(){} FLinearColor(float 
 struct FMath{ template<class T> static T Clamp(T v,T a,T b){return v<a?a:v>b?b:v;} template<class T> static T Max(T a,T b){return a>b?a:b;} template<class T> static T Min(T a,T b){return a<b?a:b;}
  static float Sin(float x){return sinf(x);} static float Cos(float x){return cosf(x);} static float Abs(float x){return fabsf(x);} static float Pow(float a,float b){return powf(a,b);} static float Sqrt(float x){return sqrtf(x);}
  template<class T> static T Square(T x){return x*x;} static int32 CeilToInt(float x){return (int32)ceilf(x);} static float RoundToFloat(float x){return roundf(x);}
- static float FInterpTo(float a,float,float,float){return a;} static float FInterpConstantTo(float a,float,float,float){return a;} static float DegreesToRadians(double x){return (float)x;}
+ static float FInterpTo(float a,float b,float d,float s){float t=std::min(1.f,d*s);return a+(b-a)*t;} static float FInterpConstantTo(float a,float,float,float){return a;} static float DegreesToRadians(double x){return (float)x;}
  static FLinearColor Lerp(const FLinearColor& a,const FLinearColor& b,float t){return FLinearColor(a.R+(b.R-a.R)*t,a.G+(b.G-a.G)*t,a.B+(b.B-a.B)*t,a.A+(b.A-a.A)*t);} };
 template<class T> struct TArray{ std::vector<T> v; int32 Num()const{return (int32)v.size();} void SetNum(int32 n){v.resize(n);} void SetNumZeroed(int32 n){v.resize(n);} T& operator[](int32 i){return v[i];} const T& operator[](int32 i)const{return v[i];}
  void Insert(const T& x,int32 i){v.insert(v.begin()+i,x);} void Add(const T& x){v.push_back(x);} template<class P> void RemoveAll(P p){v.erase(std::remove_if(v.begin(),v.end(),p),v.end());} void Reset(){v.clear();}

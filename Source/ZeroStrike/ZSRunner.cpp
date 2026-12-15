@@ -63,7 +63,7 @@ void AZSRunner::BeginPlay(){
 }
 
 void AZSRunner::ResetForRound(){
- SetActorLocation(ZSArena::PlayerStart);
+ SetActorLocation(Spawn);
  GetCharacterMovement()->StopMovementImmediately();
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
@@ -86,6 +86,18 @@ void AZSRunner::Tick(float Dt){
  if(!P||!Mode||Mode->IsShowingResult()) return;
  auto Down=[P](FKey K){return P->IsInputKeyDown(K);};
  auto Tap=[P](FKey K){return P->WasInputKeyJustPressed(K);};
+
+ // Main menu: the HUD draws it and handles clicks. Before the first pick the camera drifts
+ // slowly as a backdrop; mid-game the view holds still.
+ if(Mode->bMenuOpen){
+  if(Mode->Play==EZSPlay::None){
+   FRotator R=P->GetControlRotation().GetNormalized();
+   R.Yaw+=Dt*4; R.Pitch=FMath::FInterpTo(R.Pitch,-3.,Dt,1.f);
+   P->SetControlRotation(R);
+  }
+  return;
+ }
+ if(Tap(EKeys::Escape)||Tap(EKeys::M)){Mode->OpenMenu(); return;}
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
@@ -132,7 +144,8 @@ void AZSRunner::Tick(float Dt){
  }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Gun.Capacity) Loading=ZSWeapons::ReloadSeconds;
 
  // Fire a hitscan shot from the eyes.
- if(Down(EKeys::LeftMouseButton)&&Cool<=0&&Loading<=0&&Rounds[Slot]){
+ // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
+ if(Down(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Gun.Interval;
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
