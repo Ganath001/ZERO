@@ -4,6 +4,14 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-15: Lighting quality pass (research bunker)
+
+Branch `claude/project-thread-svgk02`. **Not compiled or run yet.** See [docs/RENDERING.md](docs/RENDERING.md).
+
+- `ZSRender`: cove LED strips with shadowless up-facing rect lights along every Stillpoint wall face (lit ceilings), teal guide strips, fixtures retoned to neutral/warm white with contact shadows, grade shifted to graphite/teal. Uses the kit's `MI_Kit_LedWarm`, `MI_Kit_LedTeal`, `MI_Kit_Graphite` when present.
+- Presets: Ultra sharpens shadows, light shafts, TSR history and metal reflections.
+- Config: PSO precaching, softer local shadow sampling, Lumen short-range AO. `Tools/Render/enable_nanite.py` for meshes outside the kit's baked Stillpoint set.
+
 ## 2026-12-15: Stillpoint shelter kit (materials and dressing)
 
 Branch `claude/project-thread-bs7pb1`. ganath wants Stillpoint to stay underground with a retro bunker / fallout-shelter look (not military, not futuristic). **Not compiled or played yet** (no Unreal on Claude's machine). See `Tools/EnvKit/README.md`.
