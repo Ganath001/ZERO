@@ -7,6 +7,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "DrawDebugHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 AZSRunner::AZSRunner(){
  PrimaryActorTick.bCanEverTick=true;
@@ -20,6 +23,42 @@ AZSRunner::AZSRunner(){
 
 void AZSRunner::BeginPlay(){
  Super::BeginPlay();
+ // Cosmetic first-person Vermillion prototype; never participates in collision.
+ auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+ auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+ if(Sphere && Mat){
+  auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
+   auto* C=NewObject<UStaticMeshComponent>(this);
+   AddInstanceComponent(C);
+   C->SetupAttachment(View);
+   C->SetStaticMesh(Sphere);
+   C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+   C->SetCastShadow(false);
+   C->SetRelativeLocation(P+FVector(36,16,-16));
+   C->SetRelativeScale3D(S/100);
+   C->SetRelativeRotation(FRotator(Pitch,0,0));
+   auto* M=UMaterialInstanceDynamic::Create(Mat,C);
+   M->SetVectorParameterValue(TEXT("Color"),Color);
+   C->SetMaterial(0,M);
+   C->ComponentTags.Add(TEXT("Vermillion"));
+   C->RegisterComponent();
+  };
+  const FLinearColor Pearl(.85f,.81f,.78f), Black(.018f,.021f,.028f), Red(.65f,.012f,.035f);
+  Part({0,0,0},{38,7,8},0,Black);
+  Part({8,0,2},{34,8,5},5,Pearl);
+  Part({15,0,-1},{30,8,2},-5,Red);
+  Part({30,0,0},{24,4,4},0,Black);
+  Part({32,0,1},{18,5,2},0,Red);
+  Part({-16,0,0},{20,6,6},-8,Pearl);
+  Part({-8,0,-7},{5,5,14},30,Black);
+  Part({4,0,-8},{7,6,15},-22,Pearl);
+  Part({5,0,-10},{4,6,12},-22,Red);
+  for(float Side : {-1.f,1.f}){
+   Part({0,Side*3.6f,0},{19,1.2f,2},8,Red);
+   Part({-6,Side*3.7f,1},{5,1.5f,5},0,Red);
+  }
+ }
+
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->BeginSession(this);
 }
 
@@ -84,6 +123,8 @@ void AZSRunner::Tick(float Dt){
  // Switch weapon, reload by key or automatically when empty.
  int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)?1:Tap(EKeys::Three)?2:Slot;
  if(Pick!=Slot){Slot=Pick; Loading=0;}
+ TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
+ for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Slot==1);
  const FZSWeapon& Gun=ZSWeapons::List[Slot];
  if(Loading>0){
   Loading-=Dt;
