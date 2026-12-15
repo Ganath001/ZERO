@@ -240,7 +240,7 @@ void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
   if(!S) continue;
   const bool Down=S->IsDown();
   if(Down&&!WasDown[I]&&V.Play!=2){  // Free Roam hides the bots, which isn't a kill
-   FFeed F; F.Victim=FString::Printf(V.Play==3?TEXT("TARGET %02d"):TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name;
+   FFeed F; F.Victim=V.Play==3?FString::Printf(TEXT("TARGET %02d"),I+1):FString::Printf(TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name;
    Feed.Insert(F,0); if(Feed.Num()>5) Feed.SetNum(5);
    Streak=StreakTimer>0?Streak+1:1; StreakTimer=4; KillPulse=1; ++RoundKills;
   }
@@ -403,7 +403,7 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   const FVector2D A0=P({B.L,B.T}),A1=P({B.R,B.B});
   DrawRect(Alpha(Bone,B.H>1.5f?.32f:.18f),A0.X,A0.Y,A1.X-A0.X,A1.Y-A0.Y);
  }
- for(const FPoly& W:Walls){
+ for(const FZSPoly& W:Walls){
   for(int32 I=0;I<W.N-(W.Closed?0:1);++I){
    const FVector2D A0=P(W.P[I]),A1=P(W.P[(I+1)%W.N]);
    DrawLine(A0.X,A0.Y,A1.X,A1.Y,Alpha(Bone,.6f),1.5f*S);

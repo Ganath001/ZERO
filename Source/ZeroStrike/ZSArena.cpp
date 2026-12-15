@@ -108,7 +108,7 @@ struct FBuilder {
 
  // A wall along a polyline: concrete face with a darker lower band, panel seams every 3 m,
  // a kick strip, a trim line under the ceiling, and a pillar at each corner.
- void WallLine(const FPoly& P){
+ void WallLine(const FZSPoly& P){
   int32 Segs=P.Closed?P.N:P.N-1;
   for(int32 I=0;I<Segs;I++){
    FPx A=P.P[I], B=P.P[(I+1)%P.N];
@@ -133,7 +133,7 @@ struct FBuilder {
 
  // Pipes along the inside face of a closed polygon. Inside=true for the outer wall (the
  // room is inside the loop), false for rock masses (the room is outside the loop).
- void PipesAlong(const FPoly& P,bool Inside,bool Two){
+ void PipesAlong(const FZSPoly& P,bool Inside,bool Two){
   for(int32 I=0;I<P.N;I++){
    FPx A=P.P[I], B=P.P[(I+1)%P.N];
    FVector2D D=ToWorld(B)-ToWorld(A); double Len=D.Size(); if(Len<1) continue;
@@ -239,7 +239,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  for(double X=Lo.X+250;X<=Hi.X;X+=500) B.Box(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,Beam,false);
 
  // Walls, and pipes running along the outer wall and the big rock faces.
- for(const FPoly& P:Walls) B.WallLine(P);
+ for(const FZSPoly& P:Walls) B.WallLine(P);
  B.PipesAlong(Walls[0],true,true);
  B.PipesAlong(Walls[3],false,false);  // RockEast
 
@@ -253,7 +253,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  }
 
  // Sites: orange boundary, big letters, and hidden markers for the objective rules.
- for(const FPoly& Site:{FPoly{SiteB,Count(SiteB),true},FPoly{SiteA,Count(SiteA),true}})
+ for(const FZSPoly& Site:{FZSPoly{SiteB,Count(SiteB),true},FZSPoly{SiteA,Count(SiteA),true}})
   for(int32 I=0;I<Site.N;I++) B.Stroke(Site.P[I],Site.P[(I+1)%Site.N],12,SitePaint);
  Glyph(B,LetterB,'B',40,110,BPaint);
  Glyph(B,LetterA,'A',40,110,SitePaint);

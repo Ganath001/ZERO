@@ -136,7 +136,7 @@ static FPx Pixel(FZSNavPoint W){return {W.Y/PxToCm+MapCentre.X,MapCentre.Y-W.X/P
 static bool SightBlocked(FPx P){
  const float Half=(WallThick/2+25)/PxToCm;  // wall half-thickness plus half a cell
  if(!FZSNav::InPoly(P,Outer,Count(Outer))) return true;
- for(const FPoly& Wall:Walls){
+ for(const FZSPoly& Wall:Walls){
   if(Wall.Closed&&Wall.P!=Outer&&FZSNav::InPoly(P,Wall.P,Wall.N)) return true;
   int Segs=Wall.Closed?Wall.N:Wall.N-1;
   for(int I=0;I<Segs;I++) if(FZSNav::SegDist2(P,Wall.P[I],Wall.P[(I+1)%Wall.N])<Half*Half) return true;

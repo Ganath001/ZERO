@@ -34,7 +34,7 @@ struct FZSNav {
  static bool Standable(FPx P){
   using namespace ZSStillpointLayout;
   if(!InPoly(P,Outer,Count(Outer))) return false;
-  for(const FPoly& Wall:Walls){
+  for(const FZSPoly& Wall:Walls){
    if(Wall.Closed&&Wall.P!=Outer&&InPoly(P,Wall.P,Wall.N)) return false;
    int Segs=Wall.Closed?Wall.N:Wall.N-1;
    for(int I=0;I<Segs;I++) if(SegDist2(P,Wall.P[I],Wall.P[(I+1)%Wall.N])<ClearPx*ClearPx) return false;

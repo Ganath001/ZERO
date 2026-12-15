@@ -5,7 +5,7 @@
 // See docs/STILLPOINT.md.
 namespace ZSStillpointLayout {
 struct FPx {float X,Y;};
-struct FPoly {const FPx* P; int N; bool Closed;};
+struct FZSPoly {const FPx* P; int N; bool Closed;};
 struct FBlock {float L,T,R,B,H;};  // pixel rectangle and height in metres
 
 constexpr float PxToCm=9;             // 1 pixel = 9 cm, so the map is about 94 x 73 m
@@ -36,9 +36,9 @@ inline constexpr FPx RunBLink[]={{430,315},{430,385}};            // B link divi
 inline constexpr FPx RunADoorN[]={{690,680},{690,710}};           // A main door, north post
 inline constexpr FPx RunADoorS[]={{690,770},{690,800}};           // A main door, south post
 
-#define ZS_POLY(A,C) FPoly{A,int(sizeof(A)/sizeof(A[0])),C}
+#define ZS_POLY(A,C) FZSPoly{A,int(sizeof(A)/sizeof(A[0])),C}
 // Every wall in the map, as polylines.
-inline constexpr FPoly Walls[]={
+inline constexpr FZSPoly Walls[]={
  ZS_POLY(Outer,true),
  ZS_POLY(RockBLink,true),ZS_POLY(RockBTop,true),ZS_POLY(RockEast,true),ZS_POLY(RockSouthW,true),ZS_POLY(RockSouthE,true),
  ZS_POLY(RunAtkL,false),ZS_POLY(RunAtkR,false),ZS_POLY(RunAtkS,false),ZS_POLY(RunDefN,false),ZS_POLY(RunDefS,false),
