@@ -16,7 +16,8 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Navigation | `ZSNav.h`, `Tests/NavTest.cpp` | Grid path finding over the layout, with a test that runs without Unreal. |
 | Advanced AI | `ZSTactics.h/.cpp`, `ZSNavGrid.h`, `ZSBrain.h`, `Tests/AI/` | Runs the sentinels when `zs.ai.Advanced` is 1 (the default): a navigation and sight grid sampled from the built level, squad callouts, hearing, roles, utility decisions, cover, flanking and aim. `ZSNavGrid.h` and `ZSBrain.h` have no Unreal code and are tested in `Tests/AI`. With `zs.ai.Advanced 0` the sentinel's own hold/hunt code in `ZSSentinel.cpp` runs instead. |
 | Lighting events | `ZSLights.h/.cpp` | Alert pulse, breaker blackouts, emergency lamps, and the "is it dark here" check bots use. |
-| HUD | `ZSHud.h/.cpp` | Everything drawn on screen. |
+| HUD and main menu | `ZSHudPro.h/.cpp` | Everything drawn on screen, and the mode select (Competitive, Free Roam, Range). |
+| Firing range | `ZSRange.h/.cpp` | The Range mode's lanes, targets spots and lights. |
 | Module | `ZeroStrike.h/.cpp`, `ZeroStrike.Build.cs` | Engine boilerplate. Only touch this to add an engine module dependency. |
 
 ## How the parts talk to each other

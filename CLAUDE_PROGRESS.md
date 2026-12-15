@@ -2,7 +2,29 @@
 
 What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can see it at a glance. Newest first.
 
-**Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, HUD, menus, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
+**Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
+
+## 2026-12-15: New HUD, main menu and game modes (replaces the old HUD)
+
+Branch `claude/project-thread-sq9rbi`. ganath asked Claude to redo the UI (the old HUD was "too boxy, simple") and add a main menu with mode select, so this replaces Pooja's `ZSHud` and changes `ZSMode` and `ZSRunner`. **Not compiled or played yet** (no Unreal on Claude's machine). `ZSHudPro.cpp` was syntax-checked as C++20 with GCC against stand-in headers and rendered to pictures ([menu](docs/ui-preview-menu.png), [live round](docs/ui-preview-live.png), [other states](docs/ui-preview-states.png)); see `Tests/UI/README.md`. `ZSMode`, `ZSRunner` and `ZSRange` changes were reviewed by hand only.
+
+- **`ZSHud.h/.cpp` removed**; `AZSMode::HUDClass` is now `AZSHudPro` (`ZSHudPro.h/.cpp`), drawn with the Canvas only (no assets): angled gradient panels in ink, bone, teal (you), red (enemies), gold (objective, weapon) and amber (power).
+- **Main menu** (opens at launch; Esc, or M in the editor, mid-game): big ZERO STRIKE title, mode cards COMPETITIVE / FREE ROAM / RANGE with hover and click, an info panel with a Play button, rank badge (RECRUIT, OPERATIVE, SPECIALIST, VETERAN, ELITE, ZERO by RP), Resume and Quit. Keys: W/S + Enter, or 1/2/3. Mouse cursor shows while it's open (`AZSMode::ApplyMenuInput`). Before the first pick the camera drifts slowly as a backdrop. A competitive round pauses while the menu is open.
+- **Modes** (`EZSPlay`, `AZSMode::ChooseMode`):
+  - Competitive: the existing 2 min rounds against the 5 sentinels with RP (no Enter-to-start warmup any more).
+  - Free Roam: Stillpoint with the sentinels removed and no clock.
+  - Range: a new firing range (`ZSRange.h/.cpp`) built next to Stillpoint at X 9000-14000 cm: 5 lanes, the sentinels as still targets at 10/15/20/30/40 m that never shoot (no round is live), stand back up 1.5 s after going down; distance stripes and wall labels; elims, hits and accuracy on the HUD.
+- **HUD in play**: score strip with clock and enemy pips (Range: elims, accuracy, hits; Free Roam: no hostiles), Stillpoint minimap with spotted enemies, kill feed, health/shield with damage chip, Q dash and E breaker cards, ammo with magazine ticks and weapon slots, dynamic crosshair (`zs.ui.Crosshair 0..3`), hit/kill markers, multi-kill and ACE banners, breaker and site-link prompts, blackout tag, damage and low-health vignettes, a mode intro card for 6 s, ROUND N and VICTORY/DEFEAT banners, buy-phase card.
+- `ZSRunner`: `Spawn` (where `ResetForRound` puts the player), menu gate at the top of `Tick`, Esc/M opens the menu, no shot for 0.25 s after the menu closes (so the click that picked a mode doesn't fire).
+- `ZeroStrike.Build.cs`: added `Slate`, `SlateCore`, `RenderCore`.
+- The HUD still reads codex/gameplay's buy phase, shield, credits, site link and camera settings if they're merged in later (C++20 `requires` checks); without them those panels stay hidden.
+
+### Needs from a real build
+- Compile (Development Editor / Win64), then check: menu clicks work (cursor visible), each mode starts in the right place, Range targets stand back up, Esc pauses and resumes a round. In the editor, Esc stops Play-In-Editor, so use M there.
+- Font is `/Engine/EngineFonts/Roboto.Roboto`, typefaces "Bold" and "Regular".
+
+### For Pooja
+- codex/gameplay changes `ZSHud.cpp`, `ZSMode.*` and `ZSRunner.*`, which this replaces or changes, so merging it will conflict there. Keep this branch's menu, modes and HUD; bring over the drill, buy phase and camera settings on top.
 
 ## 2026-12-15: Advanced enemy AI
 
