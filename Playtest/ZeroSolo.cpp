@@ -244,6 +244,7 @@ LRESULT CALLBACK events(HWND win,UINT m,WPARAM a,LPARAM b){
 int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int){
  layout();resetRound();
  if(strstr(args,"--test")){
+  _set_error_mode(_OUT_TO_STDERR);
   assert(walls.size()==18&&clearAt(x,z)&&!clearAt(0,18));
   menu=false;keys['B']=keys['F']=true;tick(.01f);
   assert(match.Shield==50&&!match.Buy);
@@ -253,6 +254,24 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR args,int){
   keys['W']=false;keys['E']=true;x=12.5f;z=-12.f;
   for(int i=0;i<301;i++)tick(.01f);
   assert(match.Link>11);
+  for(int i=0;i<1201;i++){hp=100;tick(.01f);}
+  assert(match.Wins==1&&endTime>0);
+  for(int i=0;i<301;i++)tick(.01f);
+  assert(match.Buy>0&&hp==100&&match.Shield==0&&match.Credits==1200);
+  keys['E']=false;keys['F']=true;tick(.01f);keys['F']=false;
+  float closest=99;
+  for(int i=0;i<3200;i++){
+   hp=100;tick(.01f);
+   for(auto bot:bots)closest=min(closest,hypot(bot.x-x,bot.z-z));
+  }
+  assert(closest<12);
+  x=0;z=5;bots[0]={0,-3,1,100};
+  slot=2;keys[VK_LBUTTON]=true;tick(.01f);
+  assert(bots[0].hp<=0&&leftCount==4&&ammo[2]==4);
+  keys[VK_LBUTTON]=false;keys['R']=true;tick(.01f);keys['R']=false;
+  for(int i=0;i<127;i++)tick(.01f);
+  assert(ammo[2]==5);
+  hp=0;tick(.01f);assert(match.Losses==1&&endTime>0);
   return 0;
  }
  WNDCLASSA wc={};wc.style=CS_OWNDC;wc.hInstance=instance;wc.lpfnWndProc=events;wc.lpszClassName="ZeroSolo";
