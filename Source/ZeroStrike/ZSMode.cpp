@@ -1,5 +1,6 @@
-#include "ZSMode.h"
+﻿#include "ZSMode.h"
 #include "ZSArena.h"
+#include "ZSCapture.h"
 #include "ZSHudPro.h"
 #include "ZSRange.h"
 #include "ZSRunner.h"
@@ -26,6 +27,7 @@ void AZSMode::BeginSession(AZSRunner* InPlayer){
  ZSRange::Build(GetWorld());
  GConfig->GetInt(TEXT("ZeroStrike"),TEXT("Rating"),RP,GGameUserSettingsIni);
  ResetRound();
+ ZSCapture::Begin(this);  // -ZSPlay / -ZSShots command-line options (ZSCapture.h)
 }
 
 void AZSMode::StartMatch(){
@@ -100,6 +102,7 @@ void AZSMode::Tick(float Dt){
  Super::Tick(Dt);
  if(!Player) return;
  ApplyMenuInput();
+ ZSCapture::Tick(this,Dt);
  MenuAge+=Dt; ModeAge+=Dt;
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam) return;

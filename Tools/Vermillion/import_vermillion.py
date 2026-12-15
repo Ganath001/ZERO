@@ -1,4 +1,4 @@
-"""One-time import of the AK-9 Vermillion into the Zero Strike project.
+﻿"""One-time import of the AK-9 Vermillion into the Zero Strike project.
 
 Run inside the Unreal Editor (Tools > Execute Python Script, or the Output Log in Python mode):
     py "<project>/Tools/Vermillion/import_vermillion.py"
@@ -53,7 +53,7 @@ if tex_r:
 # ---------- mesh ----------
 imported = import_file(os.path.join(SRC, MESH_NAME + ".glb"), DEST + "/Import")
 mesh = None
-for p in imported + assets.list_assets(DEST + "/Import", recursive=True):
+for p in list(imported) + list(assets.list_assets(DEST + "/Import", recursive=True)):
     a = unreal.load_asset(p.split(".")[0]) if isinstance(p, str) else None
     if isinstance(a, unreal.StaticMesh):
         mesh = a
