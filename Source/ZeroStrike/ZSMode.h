@@ -63,5 +63,4 @@ public:
 private:
  void EndRound();
  void PlaceForMode();
- void ApplyMenuInput();
 };

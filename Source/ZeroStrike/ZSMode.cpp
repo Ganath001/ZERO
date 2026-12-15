@@ -83,23 +83,9 @@ void AZSMode::OnSentinelDown(){
  Left--;
 }
 
-// Shows the mouse cursor and lets clicks through while the menu is up; hides it in play.
-void AZSMode::ApplyMenuInput(){
- auto* PC=Player?Cast<APlayerController>(Player->GetController()):nullptr;
- if(!PC||bool(PC->bShowMouseCursor)==bMenuOpen) return;
- PC->bShowMouseCursor=bMenuOpen;
- if(bMenuOpen){
-  FInputModeGameAndUI In;
-  In.SetHideCursorDuringCapture(false);
-  In.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-  PC->SetInputMode(In);
- }else PC->SetInputMode(FInputModeGameOnly());
-}
-
 void AZSMode::Tick(float Dt){
  Super::Tick(Dt);
  if(!Player) return;
- ApplyMenuInput();
  MenuAge+=Dt; ModeAge+=Dt;
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam) return;
