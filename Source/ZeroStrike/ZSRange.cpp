@@ -1,4 +1,5 @@
 #include "ZSRange.h"
+#include "ZSInstancer.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -101,4 +102,5 @@ void ZSRange::Build(UWorld* W){
   Light(FVector(X,0,Height-45),150,1800,FLinearColor(1,.96,.9),X<X0+400);
  }
  Light(FVector(X0+Len-300,0,350),120,1400,FLinearColor(1,.85,.7),false);
+ ZSInstancer::Consolidate(W);  // the range is built after Stillpoint
 }

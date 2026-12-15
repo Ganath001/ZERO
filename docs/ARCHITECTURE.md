@@ -18,6 +18,7 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Lighting events | `ZSLights.h/.cpp` | Alert pulse, breaker blackouts, emergency lamps, and the "is it dark here" check bots use. |
 | HUD and main menu | `ZSHudPro.h/.cpp` | Everything drawn on screen, and the mode select (Competitive, Free Roam, Range). |
 | Firing range | `ZSRange.h/.cpp` | The Range mode's lanes, targets spots and lights. |
+| Rendering | `ZSRender.h/.cpp`, `ZSInstancer.h/.cpp` | Fixture tones, haze, camera look, graphics presets, instancing. See [RENDERING.md](RENDERING.md). |
 | Module | `ZeroStrike.h/.cpp`, `ZeroStrike.Build.cs` | Engine boilerplate. Only touch this to add an engine module dependency. |
 
 ## How the parts talk to each other
