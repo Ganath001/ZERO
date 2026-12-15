@@ -1,0 +1,92 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "ZSNavGrid.h"
+#include "ZSBrain.h"
+#include "ZSTactics.generated.h"
+
+class AZSSentinel;
+class AZSMode;
+
+// Per-bot and squad memory for UZSTactics (plain C++, not reflected).
+struct FZSIntel {
+ bool bValid=false;
+ FZSNavPoint Pos;
+ double Time=-1e9;  // world seconds
+};
+
+struct FZSBotRun {
+ bool bReady=false;
+ FZSBotMind Mind;
+ FZSNavPoint Post;           // where it holds
+ FVector WatchDir=FVector::ForwardVector;
+ FZSIntel Intel;               // own sightings, sounds and hits
+ double ArrivedIntelTime=-1; // the intel time it already searched
+ std::vector<FZSNavPoint> Path;
+ int32 PathStep=0;
+ FZSNavPoint PathGoal;
+ bool bAtGoal=false;         // reached PathGoal (or found it unreachable)
+ float RepathIn=0;
+ float ThinkIn=0;
+ float StuckFor=0;
+ float StrafeDir=1, StrafeFor=0;
+ FZSNavPoint Cover; bool bHasCover=false; float CoverCheckIn=0;
+ FZSNavPoint PatrolGoal; bool bHasPatrol=false;
+ FVector LastLocation=FVector::ZeroVector;
+ int32 LastLife=100;
+ float Speed=0;              // actual speed last frame, cm/s
+ bool bHurt=false;
+};
+
+
+// Advanced sentinel AI (Claude). One per world, created by the engine automatically.
+//
+// - Navigation: samples the runtime-built level into a 50 cm grid (ZSNavGrid.h) once per
+//   session, then plans A* paths around walls and cover.
+// - Perception: a 130 degree view cone with line-of-sight traces, blackout darkness (only
+//   6 m sight into a dark circuit), hearing gunshots and sprinting footsteps, and feeling
+//   where a hit came from.
+// - Squad: bots call out what they see, so the others investigate, rotate or flank.
+// - Decisions: per-bot utility scoring (ZSBrain.h) with roles: anchors on the sites, a
+//   rotator and a lurker.
+// - Combat: reaction time, aim that settles, accuracy that drops with range and movement,
+//   strafing that stops to shoot, and retreating to real cover when hurt.
+//
+// AZSSentinel::Tick calls Drive first. When zs.ai.Advanced is 0, Drive returns false and the
+// sentinel's own hold/hunt behaviour runs instead.
+UCLASS()
+class UZSTactics : public UWorldSubsystem {
+ GENERATED_BODY()
+public:
+ // Runs this bot for one frame. Returns true when it handled the bot.
+ static bool Drive(AZSSentinel* Bot,float DeltaSeconds);
+
+ const FZSNavGrid& Grid() const {return Nav;}
+
+private:
+ void Setup(AZSMode* Mode);
+ void BuildGrid(AZSMode* Mode);
+ void ResetBot(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode);
+ void Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt);
+ void FrameUpdate(AZSMode* Mode);
+ bool CanSee(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode) const;
+ void Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode);
+ FZSIntel Known(const FZSBotRun& B) const;
+ bool MoveTo(AZSSentinel* Bot,FZSBotRun& B,const FZSNavPoint& Goal,float Speed,float Dt,const std::vector<float>* Extra=nullptr);
+ void Step(AZSSentinel* Bot,FZSBotRun& B,const FVector& Move,float Dt);
+ void Face(AZSSentinel* Bot,const FVector& Dir,float Dt,float DegPerSec);
+ FZSNavPoint SiteNear(const FZSNavPoint& P) const;
+ void DrawDebug(AZSSentinel* Bot,const FZSBotRun& B) const;
+
+ FZSNavGrid Nav;
+ bool bGridReady=false;
+ std::vector<FZSBotRun> Bots;      // by sentinel Index (std::vector: FBot holds std::vectors)
+ uint64 LastFrame=0;
+ FZSIntel Squad;                 // the freshest callout
+ FZSNavPoint Sites[2];
+ bool bSitesReady=false;
+ int32 LastAttempts=0;
+ float LastClock=0;
+ std::vector<float> FlankField;
+ FZSNavPoint FlankFieldAt; double FlankFieldTime=-1e9;
+};

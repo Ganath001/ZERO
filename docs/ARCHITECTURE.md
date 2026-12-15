@@ -8,9 +8,13 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | --- | --- | --- |
 | Player | `ZSRunner.h/.cpp` | Mouse look, movement, sprint, jump, dash, weapon switching, reloading and shooting. Player health. |
 | Weapons | `ZSWeapons.h` | Weapon names, magazine size, damage, fire rate, reload time and range. Balance changes go here. |
-| Enemies | `ZSSentinel.h/.cpp` | Sentinel bot behaviour: chasing, strafing, shooting back, taking damage, headshots. |
+| Enemies | `ZSSentinel.h/.cpp` | Sentinel bot behaviour: holding a post, hunting along routes, strafing, shooting back, taking damage, headshots. |
 | Match rules | `ZSMode.h/.cpp` | Practice mode, the round clock, win and loss, RP rating, saving RP, resetting rounds. |
-| Level | `ZSArena.h/.cpp` | The Stillpoint map: walls, cover, lights, site markings and where everyone spawns. See [STILLPOINT.md](STILLPOINT.md). |
+| Level | `ZSArena.h/.cpp` | Builds the Stillpoint map: walls, cover, lights, site markings, where everyone spawns, and route finding for bots. See [STILLPOINT.md](STILLPOINT.md). |
+| Map data | `ZSStillpointLayout.h` | Stillpoint's layout as pixel positions on the reference image. No Unreal code, so tests can use it. |
+| Navigation | `ZSNav.h`, `Tests/NavTest.cpp` | Grid path finding over the layout, with a test that runs without Unreal. |
+| Advanced AI | `ZSTactics.h/.cpp`, `ZSNavGrid.h`, `ZSBrain.h`, `Tests/AI/` | Runs the sentinels when `zs.ai.Advanced` is 1 (the default): a navigation and sight grid sampled from the built level, squad callouts, hearing, roles, utility decisions, cover, flanking and aim. `ZSNavGrid.h` and `ZSBrain.h` have no Unreal code and are tested in `Tests/AI`. With `zs.ai.Advanced 0` the sentinel's own hold/hunt code in `ZSSentinel.cpp` runs instead. |
+| Lighting events | `ZSLights.h/.cpp` | Alert pulse, breaker blackouts, emergency lamps, and the "is it dark here" check bots use. |
 | HUD | `ZSHud.h/.cpp` | Everything drawn on screen. |
 | Module | `ZeroStrike.h/.cpp`, `ZeroStrike.Build.cs` | Engine boilerplate. Only touch this to add an engine module dependency. |
 
@@ -19,7 +23,9 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 - `AZSMode` (match rules) is the hub. It holds the player (`Player`), the sentinels (`Sentinels`) and the match state (`Warmup`, `Clock`, `Left`, `RP`, `Finish`, hit stats).
 - When the player spawns, `AZSRunner::BeginPlay` calls `AZSMode::BeginSession`, which builds the level with `ZSArena::Build` and resets the round.
 - The player's shot calls `AZSSentinel::TakeShot`. When that returns true, the player calls `AZSMode::OnSentinelDown`.
-- A sentinel's shot calls `AZSRunner::ReceiveHit`.
+- `AZSSentinel::Tick` first calls `UZSTactics::Drive`, which returns true when the advanced AI handled the bot. The advanced AI reads `AZSMode` (`Player`, `Sentinels`, `Clock`, `Attempts`, `IsRoundLive`) and never writes it.
+- A sentinel's shot calls `AZSRunner::ReceiveHit`. Sentinels walk routes from `ZSArena::FindPath` and ask `AZSLightRig::IsDarkAt` before they can see the player.
+- `AZSLightRig` reads `AZSMode::IsRoundLive()` to run the alert pulse when a round goes live. Breakers use the E key, the same key as holding a site; the breakers sit outside the site zones.
 - Sentinels only act while `AZSMode::IsRoundLive()` is true. The player is frozen while `IsShowingResult()` is true.
 - The HUD only reads. It never changes game state.
 
@@ -36,5 +42,5 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 ## Not done yet
 
 - Input is read key by key in `AZSRunner::Tick`, not through Enhanced Input, so controls can't be rebound.
-- The level is generated when you press Play, so it can't be edited in the Unreal editor yet.
+- The level is generated when you press Play, so it can't be edited in the Unreal editor yet. Edit `ZSStillpointLayout.h` instead.
 - Tracers are debug lines, which don't appear in a packaged Shipping build.

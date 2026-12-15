@@ -1,6 +1,6 @@
 # Stillpoint (underground)
 
-The first Zero Strike map, built from `docs/stillpoint-reference.png`. All of it lives in `Source/ZeroStrike/ZSArena.cpp`.
+The first Zero Strike map, built from `docs/stillpoint-reference.png`. The layout data is in `Source/ZeroStrike/ZSStillpointLayout.h`, and `ZSArena.cpp` builds it.
 
 ![Overview](stillpoint-preview/overview.png)
 
@@ -11,7 +11,19 @@ The first Zero Strike map, built from `docs/stillpoint-reference.png`. All of it
 - **Site B**, top left, and **site A**, bottom right, each with an orange painted boundary, a big floor letter and concrete cover.
 - **Mid**: the open area in the middle with low cover, the two chevron lanes heading south, and the big wall block in the south corridor.
 - Five walled-in **rock masses** that shape the lanes, all walls 6 m high under a ceiling.
-- 28 white ceiling strip lights and 10 red alarm lamps, all tagged (`CeilingLight`, `AlarmLight`) so a later feature can flicker or kill them.
+- 28 ceiling strip lights, 10 red alarm lamps with amber emergency lamps under them, and 4 breaker panels (green lamp = ready).
+- Detail: wall panels with seams, a darker lower band and trim, corner pillars with caps, pipes with clamps along the outer wall and the big east rock, ceiling beams, light housings, crate lids, spawn numbers on the floor.
+- Camera look: bloom, vignette, ambient occlusion, light film grain, muted colour, and volumetric haze that catches the light.
+
+## Lighting events
+
+- **Alert pulse**: when the round goes live (barriers drop), every alarm pulses red and the ceiling lights stutter for 1.6 s.
+- **Blackout**: stand at a breaker panel and press E. Lights in that breaker's local circuit (about 23 m around it) pulse, then go dark for 2 s while the amber emergency lamps come on, then flicker back by themselves. The breaker turns red and needs 25 s to reset.
+- Bots can't see you if you're standing in a dark circuit, unless they're within 6 m. Use it to cross a sightline.
+
+## Bots
+
+Each bot holds its post (two at defender spawn, two at A, one at B). It starts hunting when it sees you, when you shoot it, or when its hold time runs out (18 s for the first bot, 7 s more for each next one). It walks a route around walls and cover, heads to where it last saw you, and fights when it has sight. Routes come from a grid over the layout (`ZSNav.h`); `Tests/NavTest.cpp` checks every key spot can reach every other.
 
 Scale: 1 pixel on the reference image = 9 cm, so the map is about 94 m by 73 m. Corridors are 5 to 7 m wide.
 
@@ -19,16 +31,20 @@ Scale: 1 pixel on the reference image = 9 cm, so the map is about 94 m by 73 m. 
 
 Every wall, crate, light and spawn point in `ZSArena.cpp` is written as a **pixel position on the reference image**. To move something, open the image in any editor that shows pixel coordinates, find the new spot and change the numbers. Pixel up is the game's +X and pixel right is +Y.
 
+All of these are in `ZSStillpointLayout.h`:
+
 - `Outer`: the facility's outer wall, one closed loop.
 - `RockBLink`, `RockBTop`, `RockEast`, `RockSouthW`, `RockSouthE`: walled rock masses.
-- `WallRuns`: short open walls (spawn rooms, doorways, mid dividers, A door posts).
+- `Run...` arrays: short open walls (spawn rooms, doorways, mid dividers, A door posts). Add a new one to `Walls` too.
 - `Blocks`: cover, as left, top, right, bottom pixel and height in metres.
-- `Lights`, `Alarms`, `SentinelSpots`, `SiteA`, `SiteB`.
-- `PxToCm`, `WallHeight`, `LightCandela`: overall scale, height and brightness.
+- `Lights`, `Alarms`, `Breakers`, `SentinelSpots`, `SiteA`, `SiteB`.
+- `PxToCm`, `WallHeight`: overall scale and height. Brightness is `LightCandela` in `ZSArena.cpp`.
+
+After moving walls, run the navigation test (`g++ -std=c++17 Tests/NavTest.cpp -o navtest && ./navtest`, or `cl /std:c++17 /EHsc Tests\NavTest.cpp` on Windows). It fails if a spot became unreachable.
 
 ## Not done yet
 
-- The spawn barriers are visual only. They don't block anyone, and nothing lowers them when the round starts.
-- The right-hand panels of the reference image (alert pulse, 2-second blackout) are lighting events, not built yet. The lights are tagged so they can be added.
-- Sentinels walk straight at the player, so in this maze they get stuck on walls. They need navigation (a NavMesh) next.
+- The spawn barriers are visual; the game mode freezes the player during the buy phase instead.
+- Materials are flat colours on Unreal's basic shape material. Real concrete, metal and rock need material assets made in the editor.
+- Nothing here has been compiled or played yet.
 - It's still generated when you press Play, so you can't edit it in the Unreal editor's viewport yet.
