@@ -1,6 +1,8 @@
 # Claude progress log
 
-## Base character models (2026-12-15)
+## Base character models (paused 2026-12-15)
+
+Paused by the person right after this first pass; effort moved to the map and AI. Draft PR #3 holds it. Do not merge until the person picks models back up.
 
 Scope set by the person: base models only. No animation and no visual design yet; the person will direct both later.
 
