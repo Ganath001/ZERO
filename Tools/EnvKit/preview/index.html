@@ -1,0 +1,76 @@
+<!DOCTYPE html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script>window.NSH=+(new URLSearchParams(location.search).get("sh")||0)</script><script type="module">
+import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+const scene=await (await fetch('scene.json')).json(), looks=await (await fetch('looks.json')).json();
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(1600,900); r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=0.95; r.outputColorSpace=THREE.SRGBColorSpace;
+r.shadowMap.enabled=true; r.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const S=new THREE.Scene(); S.fog=new THREE.FogExp2(0x1a1712,0.00011); S.background=new THREE.Color(0x0b0a09);
+const TL=new THREE.TextureLoader();
+// UE (X fwd, Y right, Z up) -> three (x=Y, y=Z, z=-X)
+const ue2t=(x,y,z)=>[y,z,-x];
+function rot(v,p,yw,rl){ // UE FRotator
+ let [x,y,z]=v; const R=rl*Math.PI/180,P=p*Math.PI/180,Y=yw*Math.PI/180;
+ [y,z]=[y*Math.cos(R)-z*Math.sin(R),y*Math.sin(R)+z*Math.cos(R)];
+ [x,z]=[x*Math.cos(P)-z*Math.sin(P),x*Math.sin(P)+z*Math.cos(P)];
+ [x,y]=[x*Math.cos(Y)-y*Math.sin(Y),x*Math.sin(Y)+y*Math.cos(Y)];
+ return [x,y,z];
+}
+const baseBox=new THREE.BoxGeometry(1,1,1), baseCyl=new THREE.CylinderGeometry(.5,.5,1,28);
+function build(sh){
+ const g=(sh.t==='b'?baseBox:baseCyl).clone().toNonIndexed();
+ const pos=g.attributes.position, nor=g.attributes.normal, n=pos.count;
+ const uv=new Float32Array(n*2), P=new Float32Array(n*3), N=new Float32Array(n*3);
+ const rr=sh.rot||[0,sh.yaw||0,0], tile=(looks[sh.look]||[0,100])[1];
+ for(let i=0;i<n;i++){
+  let lx=pos.getX(i),ly=pos.getY(i),lz=pos.getZ(i), nx=nor.getX(i),ny=nor.getY(i),nz=nor.getZ(i);
+  let l,nn; if(sh.t==='b'){l=[lx,ly,lz];nn=[nx,ny,nz];} else {l=[lx,lz,ly];nn=[nx,nz,ny];} // cylinder axis -> UE Z
+  l=[l[0]*sh.s[0],l[1]*sh.s[1],l[2]*sh.s[2]];
+  // normal under non-uniform scale
+  nn=[nn[0]/sh.s[0],nn[1]/sh.s[1],nn[2]/sh.s[2]]; let m=Math.hypot(...nn); nn=nn.map(a=>a/m);
+  const w=rot(l,...rr), wn=rot(nn,...rr); const X=w[0]+sh.c[0],Y=w[1]+sh.c[1],Z=w[2]+sh.c[2];
+  const a=wn.map(Math.abs); let u,v;
+  if(a[2]>=Math.max(a[0],a[1])){u=X;v=Y;} else if(a[0]>=a[1]){u=Y*Math.sign(wn[0]);v=-Z;} else {u=-X*Math.sign(wn[1]);v=-Z;}
+  uv[i*2]=u/tile; uv[i*2+1]=-v/tile;
+  P.set(ue2t(X,Y,Z),i*3); N.set(ue2t(...wn),i*3);
+ }
+ // UE->three is a mirror (left- to right-handed), so flip each triangle's winding.
+ for(const A of [P,N]) for(let t=0;t<n;t+=3) for(let k=0;k<3;k++){const a=(t+1)*3+k,b=(t+2)*3+k;[A[a],A[b]]=[A[b],A[a]];}
+ for(let t=0;t<n;t+=3) for(let k=0;k<2;k++){const a=(t+1)*2+k,b=(t+2)*2+k;[uv[a],uv[b]]=[uv[b],uv[a]];}
+ const o=new THREE.BufferGeometry(); o.setAttribute('position',new THREE.BufferAttribute(P,3)); o.setAttribute('normal',new THREE.BufferAttribute(N,3)); o.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+ return o;
+}
+const groups={};
+for(const sh of scene.shapes){(groups[sh.look]??=[]).push(build(sh));}
+const texCache={};
+function tex(f,srgb){ if(texCache[f]) return texCache[f]; const t=TL.load(f); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; if(srgb) t.colorSpace=THREE.SRGBColorSpace; return texCache[f]=t;}
+for(const [look,geos] of Object.entries(groups)){
+ let mat;
+ if(looks[look]){
+  const set=looks[look][0], orm=tex(`tex/T_${set}_ORM.png`);
+  mat=new THREE.MeshStandardMaterial({map:tex(`look_${look}.jpg`,true),normalMap:tex(`tex/T_${set}_N.png`),normalScale:new THREE.Vector2(1,-1),roughnessMap:orm,metalnessMap:orm,aoMap:orm,aoMapIntensity:.8,roughness:1,metalness:1});
+  if(look==='Screen'){mat.emissive=new THREE.Color(0.15,1,0.35);mat.emissiveIntensity=2.5;}
+ } else if(look==='Tube'){ mat=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xfff2dc,emissiveIntensity:6}); }
+ else { const c=new THREE.Color(look); mat=new THREE.MeshStandardMaterial({color:c,roughness:.5}); if(look==='#ff2020'){mat.emissive=c;mat.emissiveIntensity=1.5;} if(look==='#ff6a10'){mat.emissive=c;mat.emissiveIntensity=.25;}}
+ const m=new THREE.Mesh(mergeGeometries(geos),mat); m.castShadow=m.receiveShadow=true; S.add(m);
+}
+S.add(new THREE.HemisphereLight(0xb8b2a6,0x4a4036,0.55));
+const views={
+ spawn:{p:[-1710,-3890,165],t:[2000,-3600,150]},
+ vault:{p:[-2100,-4300,170],t:[-3600,-3720,230]},
+ mid:{p:[-450,-500,165],t:[2600,-900,120]},
+ siteA:{p:[-2400,1050,165],t:[-2250,3600,100]},
+ siteB:{p:[-500,-1600,165],t:[2400,-2500,100]},
+};
+const v=views[location.hash.slice(1)||'spawn'];
+const cam=new THREE.PerspectiveCamera(70,16/9,5,20000);
+cam.position.set(...ue2t(...v.p)); cam.lookAt(new THREE.Vector3(...ue2t(...v.t)));
+// lights: nearest 6 to the camera cast shadows
+const ls=scene.lights.map(l=>({l,d:Math.hypot(l[0]-v.p[0],l[1]-v.p[1])})).sort((a,b)=>a.d-b.d);
+ls.forEach((o,i)=>{const L=new THREE.PointLight(0xfff0d8,160*1e4*1.4,2200,2); L.position.set(...ue2t(...o.l));
+ if(i<window.NSH){L.castShadow=true;L.shadow.mapSize.set(1024,1024);L.shadow.bias=-0.002;L.shadow.radius=4;L.shadow.camera.near=10;L.shadow.camera.far=2200;} S.add(L);});
+THREE.DefaultLoadingManager.onLoad=()=>{r.render(S,cam);r.render(S,cam);window.DONE=1;};
+</script></body></html>

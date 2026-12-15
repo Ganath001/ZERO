@@ -1,0 +1,6 @@
+node_modules/
+tex/
+scene.json
+shot_*.png
+look_*.jpg
+looks.json

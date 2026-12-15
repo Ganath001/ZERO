@@ -205,11 +205,11 @@ def concrete():  # 4 m tile, form panels
     edge, bid, u, v = bricks(2, 4, .1, 70, offset=0)
     seam = np.clip(1 - edge / .0012, 0, 1)
     lo = fbm(5, 5, 71); fine = fbm(96, 2, 72)
-    pores = np.clip((fbm(128, 1, 73) - .78) * 8, 0, 1)
+    pores = np.clip((fbm(256, 1, 73) - .8) * 5, 0, 1) * .6  # fine, low-contrast air holes
     tone = np.random.default_rng(74).random(65521).astype(np.float32)[bid]
     bc = col(0xa8a39a) * (.88 + .12 * lo + .05 * tone)[..., None] * (.96 + .04 * fine)[..., None]
-    bc = mix(bc, col(0x6d6a64), pores * .6 + seam * .5)
-    h = lo * .3 + fine * .1 - pores * .3 - seam * .4
+    bc = mix(bc, col(0x6d6a64), pores * .5 + seam * .5)
+    h = lo * .3 + fine * .1 - pores * .06 - seam * .4
     save("Concrete", bc, h, .86 - .05 * lo, 0, 4)
 
 
@@ -306,7 +306,7 @@ def chips(seed, scale=10, amount=.6):
 
 def shelterwall():  # 2 m tile, painted poured concrete; the instance tints the paint (cream, teal, olive)
     lo = fbm(5, 5, 200); fine = fbm(96, 2, 201)
-    pores = np.clip((fbm(128, 1, 202) - .8) * 8, 0, 1)
+    pores = np.clip((fbm(256, 1, 202) - .8) * 5, 0, 1) * .6
     chip = chips(203, 9, .64)
     stain = np.clip((fbm(3, 4, 204) - .5) * 2.5, 0, 1)
     x, y = grid()
@@ -316,7 +316,7 @@ def shelterwall():  # 2 m tile, painted poured concrete; the instance tints the 
     conc = col(0x8c877e) * (.85 + .2 * lo)[..., None]
     bc = mix(paint, conc, chip)
     bc = mix(bc, col(0x6a6257), np.clip(stain * .35 + drip * .4, 0, .7))
-    h = lo * .3 + fine * .08 - pores * .2 + (1 - chip) * .25
+    h = lo * .3 + fine * .08 - pores * .05 + (1 - chip) * .25
     rough = .7 + .15 * chip + .05 * fine
     # BC here is near-white paint so the material Tint colours it; masked chips stay concrete grey.
     save("ShelterWall", bc, h, rough, 0, 4)
@@ -333,7 +333,7 @@ def cinderblock():  # 2 m tile, painted block wall, 5 blocks x 10 courses (40 x 
     bc = mix(bc, col(0x7d786f), chip)
     bc = mix(bc, col(0xa49d90), 1 - face)
     bc = mix(bc, col(0x5f5a52), pores * .35)
-    h = bev * .6 - pores * .15 + lo * .1
+    h = bev * .6 - pores * .05 + lo * .1
     save("CinderBlock", bc, h, .8 + .1 * chip, 0, 7)
     Image.fromarray((np.clip((1 - chip) * face, 0, 1) * 255).astype(np.uint8)).save(os.path.join(OUT, "T_CinderBlock_M.png"), optimize=True)
 
