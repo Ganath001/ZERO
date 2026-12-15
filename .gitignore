@@ -1,8 +1,20 @@
+# Unreal Engine build output and caches (regenerated on build)
 Binaries/
-DerivedDataCache/
 Intermediate/
 Saved/
+DerivedDataCache/
+Build/
 .vs/
+.idea/
 *.sln
 *.suo
+*.sdf
 *.VC.db
+*.VC.opendb
+*.opensdf
+*.xcworkspace
+*.code-workspace
+
+# Plugin build output
+Plugins/**/Binaries/
+Plugins/**/Intermediate/

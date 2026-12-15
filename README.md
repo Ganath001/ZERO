@@ -26,3 +26,5 @@ Clear five sentinels before time or health runs out. Cover blocks sight. A win e
 - Check that the next round resets health and ammo and preserves RP.
 
 Source prototype only. Build and runtime validation are pending.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for which file owns which part of the game.
