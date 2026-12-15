@@ -1,7 +1,7 @@
 #include "ZSKit.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace {
 struct FLook {const TCHAR* Name; uint32 Fallback;};
@@ -14,19 +14,21 @@ const FLook Looks[]={
 };
 static_assert(UE_ARRAY_COUNT(Looks)==int32(EZSKit::Count),"one entry per EZSKit look");
 
-TStrongObjectPtr<UMaterialInterface> Cache[int32(EZSKit::Count)];
+// Weak: the level's components keep the materials loaded; a static strong pointer would
+// outlive the object system at shutdown.
+TWeakObjectPtr<UMaterialInterface> Cache[int32(EZSKit::Count)];
 bool Tried[int32(EZSKit::Count)]={};
 }
 
 UMaterialInterface* ZSKit::Get(EZSKit Look){
  const int32 I=int32(Look);
  if(I<0||I>=int32(EZSKit::Count)) return nullptr;
- if(!Cache[I].IsValid()&&!Tried[I]){
+ if(!Cache[I].IsValid()&&!Tried[I]){  // Tried stops repeated disk checks within one build
   Tried[I]=true;
   const FString Pkg=FString::Printf(TEXT("/Game/Environment/Kit/Materials/MI_Kit_%s"),Looks[I].Name);
   if(FPackageName::DoesPackageExist(Pkg)){
    const FString Obj=Pkg+TEXT(".MI_Kit_")+Looks[I].Name;
-   Cache[I].Reset(LoadObject<UMaterialInterface>(nullptr,*Obj,nullptr,LOAD_NoWarn|LOAD_Quiet));
+   Cache[I]=LoadObject<UMaterialInterface>(nullptr,*Obj,nullptr,LOAD_NoWarn|LOAD_Quiet);
   }
  }
  return Cache[I].Get();

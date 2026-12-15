@@ -1,6 +1,8 @@
 #include "ZSArena.h"
+#include "ZSInstancer.h"
 #include "ZSKit.h"
 #include "ZSLights.h"
+#include "ZSRender.h"
 #include "ZSNav.h"
 #include "ZSSentinel.h"
 #include "ZSStillpointLayout.h"
@@ -349,38 +351,6 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  B.Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
  Nav();  // build the navigation grid now rather than on the first bot's first step
 
- // A very dim, shadowless fill so nothing is pitch black, plus a thin dark haze that
- // catches the light cones (volumetric fog).
- auto* Fill=W->SpawnActor<ADirectionalLight>();
- auto* FL=CastChecked<UDirectionalLightComponent>(Fill->GetLightComponent());
- FL->SetMobility(EComponentMobility::Movable);
- Fill->SetActorRotation(FRotator(-70,30,0));
- FL->SetIntensity(.35f);
- FL->SetLightColor(FLinearColor(.7,.8,1));
- FL->SetCastShadows(false);
- FL->SetVolumetricScatteringIntensity(0);
- auto* Fog=W->SpawnActor<AExponentialHeightFog>()->GetComponent();
- Fog->SetMobility(EComponentMobility::Movable);
- Fog->SetFogDensity(.015f);
- Fog->SetFogHeightFalloff(.05f);
- Fog->SetFogInscatteringColor(FLinearColor(.02,.02,.025));
- Fog->SetVolumetricFog(true);
- Fog->SetVolumetricFogScatteringDistribution(.6f);
- Fog->SetVolumetricFogExtinctionScale(.5f);
-
- // Camera look: gentle bloom on the lights, vignette, ambient occlusion, a touch of grain
- // and slightly muted colour. Applies everywhere (unbound).
- auto* PP=W->SpawnActor<APostProcessVolume>();
- PP->bUnbound=true;
- FPostProcessSettings& S=PP->Settings;
- S.bOverride_BloomIntensity=true; S.BloomIntensity=.8f;
- S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.55f;
- S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.85f;
- S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=120;
- S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=.12f;
- S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(.88,.9,.95,1);
- S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.08,1.08,1.08,1);
-
  // Floor and ceiling slabs over the whole map, and riveted steel ceiling beams. With the
  // shelter kit imported the floor is poured concrete (its texture carries the slab joints),
  // the spawn rooms and sites get worn two-tone vinyl tile, and the ceiling is dark concrete.
@@ -541,4 +511,8 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   V->AttachToActor(Bot,FAttachmentTransformRules::KeepWorldTransform);
   if(!Bot->HasActorBegunPlay()) Bot->DispatchBeginPlay();
  }
+ // Fill light, fixture tones, haze and camera look live in ZSRender (rendering thread's file).
+ ZSRender::SetupEnvironment(W);
+ // Merge the hundreds of repeated pieces into instanced meshes. Keep this last.
+ ZSInstancer::Consolidate(W);
 }

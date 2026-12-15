@@ -13,6 +13,15 @@ Branch `claude/project-thread-bs7pb1`. ganath wants Stillpoint to stay undergrou
 - `ZSKit.h/.cpp`: looks by name with flat-colour fallbacks. `ZSArena.cpp`: walls, pillars, floor, ceiling, beams, cover, pipes, breakers use the kit; new vault doors in both spawns and wall props (`Dress`); `zs.kit.PropCollision`. Layout, lanes, cover footprints and heights unchanged.
 - `Config/DefaultGame.ini`: always cook `/Game/Environment/Kit` and `/Game/Weapons` (loaded by name at runtime).
 
+## 2026-12-15: Rendering, presets and instancing (shelter look)
+
+Branch `claude/project-thread-svgk02`, merged to main. **Not compiled or run yet** (no Unreal on Claude's machine). Details in [docs/RENDERING.md](docs/RENDERING.md).
+
+- New `ZSRender.h/.cpp`: `ZSRender::SetupEnvironment` (fluorescent/sodium fixture tones, shadowless fill, haze, exposure, grade; no sky, per ganath's underground shelter direction) and `UZSGraphics` presets Low/Medium/High/Ultra with `zs.gfx.*` console commands.
+- New `ZSInstancer.h/.cpp`: merges repeated map cubes into instanced meshes.
+- `ZSArena.cpp`: the fill light / fog / post-process block moved out to ZSRender; Build now ends with `ZSRender::SetupEnvironment(W)` and `ZSInstancer::Consolidate(W)`. `ZSRange.cpp`: one `Consolidate` call at the end.
+- Config: Lumen, virtual shadow maps, Nanite, TSR, auto exposure on; `DefaultScalability.ini` keeps motion blur and chromatic aberration off at every level.
+
 ## 2026-12-15: New HUD, main menu and game modes (replaces the old HUD)
 
 Branch `claude/project-thread-sq9rbi`. ganath asked Claude to redo the UI (the old HUD was "too boxy, simple") and add a main menu with mode select, so this replaces Pooja's `ZSHud` and changes `ZSMode` and `ZSRunner`. **Not compiled or played yet** (no Unreal on Claude's machine). `ZSHudPro.cpp` was syntax-checked as C++20 with GCC against stand-in headers and rendered to pictures ([menu](docs/ui-preview-menu.png), [live round](docs/ui-preview-live.png), [other states](docs/ui-preview-states.png)); see `Tests/UI/README.md`. `ZSMode`, `ZSRunner` and `ZSRange` changes were reviewed by hand only.
