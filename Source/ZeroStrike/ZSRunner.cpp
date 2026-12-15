@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ZSViewWeapon.h"
 
 AZSRunner::AZSRunner(){
  PrimaryActorTick.bCanEverTick=true;
@@ -23,10 +24,12 @@ AZSRunner::AZSRunner(){
 
 void AZSRunner::BeginPlay(){
  Super::BeginPlay();
- // Cosmetic first-person Vermillion prototype; never participates in collision.
+ // AK-9 Vermillion view model (default rifle, slot 2). Until the mesh is imported, fall back
+ // to the cosmetic sphere stand-in below; neither participates in collision.
+ ViewWeapon=UZSViewWeapon::Attach(this,View);
  auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
  auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
- if(Sphere && Mat){
+ if(!ViewWeapon && Sphere && Mat){
   auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
@@ -151,7 +154,7 @@ void AZSRunner::Tick(float Dt){
   FVector Eye=EyeLocation();
   FHitResult H;
   if(W->LineTraceSingleByChannel(H,Eye,Eye+R.Vector()*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
-   DrawDebugLine(W,Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
+   DrawDebugLine(W,ViewWeapon&&Slot==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
     if(Bot->TakeShot(Gun.Damage,H.ImpactPoint,Mode->Warmup)) Mode->OnSentinelDown();

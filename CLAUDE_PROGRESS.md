@@ -76,3 +76,16 @@ Branch `claude/project-thread-a626ze`. **Not compiled or played yet.** Claude's 
 ### Next
 - Real materials (concrete, metal, rock) need assets made in the editor.
 - Spatial audio for alarms, breakers and the blackout.
+
+## 2026-12-15: AK-9 Vermillion is the default rifle
+
+Branch `claude/project-thread-xtah62`. **Not compiled or played yet** (no Unreal on Claude's machine).
+
+- **Model**: `Content/Weapons/Vermillion/Source/SM_AK9_Vermillion.glb`, built by Claude from the person's reference: pearl armour, black metal, crimson trim, glowing veins and core, charm, and a sculpted dragon wrapped along both sides with its head bursting out over the handguard. About 114k triangles, five material slots. Pictures in `docs/vermillion/`. Source script lives in the project files (`vermillion/vermillion.js`).
+- **Import**: `Tools/Vermillion/import_vermillion.py` (run in the editor) imports the mesh and textures, builds `M_Vermillion_Master` (pulsing emissive, `ShotBoost`) and one instance per slot. The `.uproject` now enables the Python Editor Script and Editor Scripting Utilities plugins.
+- **Game code**: new `UZSViewWeapon` (`ZSViewWeapon.h/.cpp`) attached by `AZSRunner::BeginPlay`. If the mesh isn't imported, the old sphere stand-in is used. Tracers start at the real muzzle. Slot 2 renamed `AK-9 VERMILLION` in `ZSWeapons.h`; damage, ammo, fire rate and reload are unchanged.
+- **Git LFS**: `.gitattributes` tracks `*.uasset` and `*.umap` (editor assets you save). The rifle source files (9 MB .glb, textures) are plain git: this cloud box cannot reach GitHub's LFS server.
+
+### Needs from a real build
+- Compile, run the import script, play: check the rifle faces the right way (console fixes `zs.vm.*`, see `Tools/Vermillion/README.md`), ADS lines up, recoil/reload/inspect feel right, frame rate is fine.
+- The 114k-triangle mesh may want a lighter LOD later.

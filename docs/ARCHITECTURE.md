@@ -7,6 +7,7 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Part | Files | Owns |
 | --- | --- | --- |
 | Player | `ZSRunner.h/.cpp` | Mouse look, movement, sprint, jump, dash, weapon switching, reloading and shooting. Player health. |
+| Rifle view model | `ZSViewWeapon.h/.cpp` | AK-9 Vermillion in first person: fits the imported mesh, aim, sway, bob, recoil, reload dip, inspect (Y), muzzle flash. Reads `Slot`, `Cool`, `Loading` only. Import with `Tools/Vermillion`. |
 | Weapons | `ZSWeapons.h` | Weapon names, magazine size, damage, fire rate, reload time and range. Balance changes go here. |
 | Enemies | `ZSSentinel.h/.cpp` | Sentinel bot behaviour: holding a post, hunting along routes, strafing, shooting back, taking damage, headshots. |
 | Match rules | `ZSMode.h/.cpp` | Practice mode, the round clock, win and loss, RP rating, saving RP, resetting rounds. |
