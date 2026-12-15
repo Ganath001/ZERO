@@ -1,6 +1,6 @@
 # ZERO / Zero Strike
 
-Unreal Engine 5.8 C++ prototype of the v04 courtyard. The level is generated at runtime using engine shapes. The empty Entry map before Play is expected.
+Unreal Engine 5.8 C++ prototype on the Stillpoint underground map (see [docs/STILLPOINT.md](docs/STILLPOINT.md)). The level is generated at runtime using engine shapes. The empty Entry map before Play is expected.
 
 ## Windows playtest
 
@@ -20,7 +20,8 @@ Clear five sentinels before time or health runs out. Cover blocks sight. A win e
 
 ## Playtest checklist
 
-- Verify the player starts facing the central gate, the clock stays at 2 minutes in practice and targets stay active.
+- Verify the player starts in attacker spawn (01) facing the blue barrier, the clock stays at 2 minutes in practice and targets stay active.
+- Walk the map: both spawns, both sites, mid and the south corridor. Note any wall you can walk through or spot that's too dark.
 - Press Enter. Check five moving sentinels, health, ammo and a running clock.
 - Check that cover blocks hits, Q displays a cooldown and the summary reports accuracy.
 - Check that the next round resets health and ammo and preserves RP.
