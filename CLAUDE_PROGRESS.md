@@ -1,22 +1,91 @@
-# Claude progress: performance (paused)
+# Claude's progress
 
-Paused on 2026-12-15 at ganath's request: only the Stillpoint map and enemy AI continue for now.
-No code was written on this branch. This is the plan to pick up later.
+What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can see it at a glance. Newest first.
 
-## Findings (main at 9557e81)
-- ZSArena::Build spawns every wall, kick strip, pillar, seam, paint stroke, crate and barrier bar
-  as its own AStaticMeshActor (several hundred actors, one draw call or more each).
-- 28 ceiling + 10 alarm point lights are Movable; only 2 cast shadows.
-- No scalability presets, frame cap or frame-time tracking exist yet.
+**Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
-## Plan
-1. `ZSInstancer.h/.cpp`: `ZSInstancer::Consolidate(UWorld*)` merges plain AStaticMeshActors
-   (no parent/children, not a subclass, no `ZS.` marker tag, no `ZS.NoInstance` tag) into one
-   static HISM actor per (mesh, material, collision, shadow, first tag). The group keeps the tag,
-   so codex/gameplay's `SpawnBarrier` hiding still works. Hook: one call at the end of ZSArena::Build.
-2. `ZSPerformance` game-instance subsystem: Competitive/Low/Medium/High/Ultra presets over the
-   engine scalability groups, saved in GameUserSettings; `zs.Quality` console command; uncapped
-   or capped `t.MaxFPS`, VSync off; optional dynamic resolution. Settings UI stays Pooja's; she
-   calls the API.
-3. Frame budget: 144 fps competitive target (6.9 ms), 60 fps minimum spec; a `zs.PerfStats`
-   overlay with rolling average and 1% lows, using on-screen debug messages (no ZSHud change).
+## 2026-12-15: New HUD, main menu and game modes (replaces the old HUD)
+
+Branch `claude/project-thread-sq9rbi`. ganath asked Claude to redo the UI (the old HUD was "too boxy, simple") and add a main menu with mode select, so this replaces Pooja's `ZSHud` and changes `ZSMode` and `ZSRunner`. **Not compiled or played yet** (no Unreal on Claude's machine). `ZSHudPro.cpp` was syntax-checked as C++20 with GCC against stand-in headers and rendered to pictures ([menu](docs/ui-preview-menu.png), [live round](docs/ui-preview-live.png), [other states](docs/ui-preview-states.png)); see `Tests/UI/README.md`. `ZSMode`, `ZSRunner` and `ZSRange` changes were reviewed by hand only.
+
+- **`ZSHud.h/.cpp` removed**; `AZSMode::HUDClass` is now `AZSHudPro` (`ZSHudPro.h/.cpp`), drawn with the Canvas only (no assets): angled gradient panels in ink, bone, teal (you), red (enemies), gold (objective, weapon) and amber (power).
+- **Main menu** (opens at launch; Esc, or M in the editor, mid-game): big ZERO STRIKE title, mode cards COMPETITIVE / FREE ROAM / RANGE with hover and click, an info panel with a Play button, rank badge (RECRUIT, OPERATIVE, SPECIALIST, VETERAN, ELITE, ZERO by RP), Resume and Quit. Keys: W/S + Enter, or 1/2/3. Mouse cursor shows while it's open (`AZSMode::ApplyMenuInput`). Before the first pick the camera drifts slowly as a backdrop. A competitive round pauses while the menu is open.
+- **Modes** (`EZSPlay`, `AZSMode::ChooseMode`):
+  - Competitive: the existing 2 min rounds against the 5 sentinels with RP (no Enter-to-start warmup any more).
+  - Free Roam: Stillpoint with the sentinels removed and no clock.
+  - Range: a new firing range (`ZSRange.h/.cpp`) built next to Stillpoint at X 9000-14000 cm: 5 lanes, the sentinels as still targets at 10/15/20/30/40 m that never shoot (no round is live), stand back up 1.5 s after going down; distance stripes and wall labels; elims, hits and accuracy on the HUD.
+- **HUD in play**: score strip with clock and enemy pips (Range: elims, accuracy, hits; Free Roam: no hostiles), Stillpoint minimap with spotted enemies, kill feed, health/shield with damage chip, Q dash and E breaker cards, ammo with magazine ticks and weapon slots, dynamic crosshair (`zs.ui.Crosshair 0..3`), hit/kill markers, multi-kill and ACE banners, breaker and site-link prompts, blackout tag, damage and low-health vignettes, a mode intro card for 6 s, ROUND N and VICTORY/DEFEAT banners, buy-phase card.
+- `ZSRunner`: `Spawn` (where `ResetForRound` puts the player), menu gate at the top of `Tick`, Esc/M opens the menu, no shot for 0.25 s after the menu closes (so the click that picked a mode doesn't fire).
+- `ZeroStrike.Build.cs`: added `Slate`, `SlateCore`, `RenderCore`.
+- The HUD still reads codex/gameplay's buy phase, shield, credits, site link and camera settings if they're merged in later (C++20 `requires` checks); without them those panels stay hidden.
+
+### Needs from a real build
+- Compile (Development Editor / Win64), then check: menu clicks work (cursor visible), each mode starts in the right place, Range targets stand back up, Esc pauses and resumes a round. In the editor, Esc stops Play-In-Editor, so use M there.
+- Font is `/Engine/EngineFonts/Roboto.Roboto`, typefaces "Bold" and "Regular".
+
+### For Pooja
+- codex/gameplay changes `ZSHud.cpp`, `ZSMode.*` and `ZSRunner.*`, which this replaces or changes, so merging it will conflict there. Keep this branch's menu, modes and HUD; bring over the drill, buy phase and camera settings on top.
+
+## 2026-12-15: Advanced enemy AI
+
+Branch `claude/project-thread-jvpv4r`, built on top of the Stillpoint branch (`claude/project-thread-a626ze`, PR 4). **Not compiled or played yet.** No Unreal on Claude's machine. The engine-independent parts (pathfinding, cover, flanking, decisions, accuracy) are tested for real (see below); the Unreal glue is reviewed by hand only.
+
+- **New `UZSTactics` world subsystem** (`ZSTactics.h/.cpp`) runs the sentinels. `AZSSentinel::Tick` calls `UZSTactics::Drive` first (one line); console variable `zs.ai.Advanced 0` hands the bots back to the hold/hunt code in `ZSSentinel.cpp`.
+- **Navigation** (`ZSNavGrid.h`): when the session starts it samples the built level into a 50 cm grid with two layers: where a bot's body fits (1 m crates block walking) and what blocks sight at eye height (walls and 1.6 m cover, not waist-high crates). A* with no corner cutting, a preference for the middle of corridors, and straightened routes. It also finds the nearest cover hidden from a threat, and builds an "exposure field" so a route can avoid the player's sight lines. Because it samples the world rather than the layout data, it works on future maps unchanged. `ZSNav.h` (PR 4) stays as the route finder for the fallback bots.
+- **Perception**: a 130 degree view cone with line-of-sight traces; 6 m sight into a blacked-out circuit (`AZSLightRig::IsDarkAt`); hears gunshots within 35 m and sprinting within 13 m (far sounds are placed roughly); a bot that's hit knows where the shot came from.
+- **Squad callouts**: after half a second of contact a bot shares the player's position with the others.
+- **Roles and decisions** (`ZSBrain.h`): bot 0 is a rotator, bot 1 a lurker, bots 2 to 4 anchor the sites. Five times a second each bot scores Hold, Patrol, Investigate, Engage, Flank, Retreat and Rotate (utility AI) and switches with some stickiness. Anchors only investigate within 22 m of their post; the lurker flanks out of sight; the rotator runs to the called-out site; hurt bots under fire (below 35 health) break off to cover and hold the angle from there. Arriving at a last-known spot, a bot searches around for a few seconds.
+- **Combat**: reaction time before the first shot (0.17 to 0.55 s depending on skill), aim that settles over about 0.6 s, accuracy that falls with range, the player's speed, the bot's own movement and flinching from hits; ADAD strafing that stops for each shot; near misses drawn as orange tracers. Roughly 72% per shot at 5 m, 35% at 25 m, 46% at 5 m against a sprinting player (skill 0.5). Damage per shot is unchanged (`AZSSentinel::ShotDamage`).
+- **Debug and tuning**: `zs.ai.Debug 1` draws each bot's state, health, route and facing; `zs.ai.Skill 0..1` (default 0.5) sets reaction and accuracy from the next round.
+- **Tests**: `Tests/AI/NavBrainTest.cpp` runs 99 checks without Unreal (`g++ -std=c++17 -O2 Tests/AI/NavBrainTest.cpp -o aitest && ./aitest`): routes around walls and through gaps, sight, cover, no corner cutting, flank routes that avoid sight lines, every decision rule, reaction, accuracy, and routes from every sentinel post across the real Stillpoint layout. **It passes.** `Tests/AI/render_paths.py` draws the routes to a picture ([docs/ai-routes.png](docs/ai-routes.png)).
+
+### Shared interfaces touched
+- `ZSSentinel.cpp`: one include and one line at the top of `Tick`. Nothing else in Pooja's or the Stillpoint files changes.
+- Reads `AZSMode::Player`, `Sentinels`, `Clock`, `Attempts` and `IsRoundLive()`; reads `ZSArena::PlayerStart`, the `Floor`, `ZS.SiteA` and `ZS.SiteB` actor tags, and `AZSLightRig::IsDarkAt`. Writes nothing outside the bots.
+
+### Needs from a real build
+- Compile (Development Editor / Win64). Check the output log for `ZSTactics: nav grid ...` and that the first frame of play doesn't hitch badly (the grid takes about 58,000 overlap tests, once).
+- Tune by feel: `ZSBrain.h` (`FZSBotTuning`, `HitChance`) and the speeds and ranges at the top of `ZSTactics.cpp`.
+
+### Next
+- Bots don't crouch, jump or use the objective yet; there is no plant/defuse to defend.
+- Per-bot animation and footstep audio, once character models land.
+
+## 2026-12-15: Stillpoint playable, lighting events, realism pass
+
+Branch `claude/project-thread-a626ze`. **Not compiled or played yet.** Claude's machine has no Unreal; the code was syntax-checked against stand-in headers only, and the navigation was tested for real (see below).
+
+- **Layout data split out**: `ZSStillpointLayout.h` holds every wall, crate, light, breaker and spawn spot as pixels on `docs/stillpoint-reference.png`, with no Unreal code.
+- **Bot navigation**: `ZSNav.h` builds a 90 cm grid over the layout (with clearance for the bot's body) and finds routes with A*, then straightens them. `ZSArena::FindPath` and `ZSArena::IsWalkableLine` expose it in world units. `Tests/NavTest.cpp` checks 15 key spots (spawns, sites, every bot post, mid, lanes) can all reach each other with walkable legs. **It passes** (`g++ -std=c++17 Tests/NavTest.cpp && ./a.out`).
+- **Bot decisions** (`ZSSentinel`): hold post → hunt (when it sees you, is shot, or its staggered hold time ends) → walk route to last known position → fight in sight. Can't see a player in a dark circuit beyond 6 m.
+- **Lighting events** (`ZSLights.h/.cpp`, new `AZSLightRig`): alert pulse at round start; 4 breaker panels, press E within 2 m to black out that local circuit (pulse 1.6 s, dark 2 s with amber emergency lamps, flicker back, 25 s reset).
+- **Realism pass** (`ZSArena.cpp`): wall panels, seams, lower band, trim, pillar caps, pipes with clamps, ceiling beams, light housings, crate lids, spawn numbers, volumetric haze, post-processing (bloom, vignette, AO, grain, muted colour).
+- **Fixes**: the south-corridor block no longer plugs the corridor; one A-site bot no longer starts inside a crate.
+- **For Pooja's objective code** (`codex/gameplay`): hidden markers tagged `ZS.SiteA` / `ZS.SiteB` sit at the site centres, and the barrier bars keep the `SpawnBarrier` tag your `ShowGates` looks for. No changes to your files.
+
+### Shared interfaces touched
+- `ZSArena.h`: added `FindPath`, `IsWalkableLine`; `SentinelStart` and `PlayerStart` unchanged.
+- `ZSSentinel.h`: new private members and constants only; the public functions the player and mode call are unchanged.
+- `ZSLights.cpp` reads `AZSMode::IsRoundLive()` (read only).
+- Breakers use **E**, the same key as holding a site. They're placed outside the site zones, but tell Claude if E gets another use.
+
+### Needs from a real build
+- Compile (Development Editor / Win64) and walk the playtest checklist in the README.
+- Tune by eye: `LightCandela` in `ZSArena.cpp`, fog density, post-process values. Brightness can't be judged without the engine.
+
+### Next
+- Real materials (concrete, metal, rock) need assets made in the editor.
+- Spatial audio for alarms, breakers and the blackout.
+
+## 2026-12-15: AK-9 Vermillion is the default rifle
+
+Branch `claude/project-thread-xtah62`. **Not compiled or played yet** (no Unreal on Claude's machine).
+
+- **Model**: `Content/Weapons/Vermillion/Source/SM_AK9_Vermillion.glb`, built by Claude from the person's reference: pearl armour, black metal, crimson trim, glowing veins and core, charm, and a sculpted dragon wrapped along both sides with its head bursting out over the handguard (angular black skull, red eyes, fangs, swept-back horns; redone after feedback that the first head looked wrong). About 114k triangles, five material slots. Pictures in `docs/vermillion/`. Source script lives in the project files (`vermillion/vermillion.js`).
+- **Import**: `Tools/Vermillion/import_vermillion.py` (run in the editor) imports the mesh and textures, builds `M_Vermillion_Master` (pulsing emissive, `ShotBoost`) and one instance per slot. The `.uproject` now enables the Python Editor Script and Editor Scripting Utilities plugins.
+- **Game code**: new `UZSViewWeapon` (`ZSViewWeapon.h/.cpp`) attached by `AZSRunner::BeginPlay`. If the mesh isn't imported, the old sphere stand-in is used. Tracers start at the real muzzle. Slot 2 renamed `AK-9 VERMILLION` in `ZSWeapons.h`; damage, ammo, fire rate and reload are unchanged.
+- **Git LFS**: `.gitattributes` tracks `*.uasset` and `*.umap` (editor assets you save). The rifle source files (9 MB .glb, textures) are plain git: this cloud box cannot reach GitHub's LFS server.
+
+### Needs from a real build
+- Compile, run the import script, play: check the rifle faces the right way (console fixes `zs.vm.*`, see `Tools/Vermillion/README.md`), ADS lines up, recoil/reload/inspect feel right, frame rate is fine.
+- The 114k-triangle mesh may want a lighter LOD later.

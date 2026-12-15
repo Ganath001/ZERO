@@ -2,9 +2,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "ZSWeapons.h"
+#include "ZSArena.h"
 #include "ZSRunner.generated.h"
 
 class UCameraComponent;
+class UZSViewWeapon;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 UCLASS()
@@ -22,7 +24,10 @@ public:
  FVector EyeLocation() const;
 
  UPROPERTY() TObjectPtr<UCameraComponent> View;
+ // AK-9 Vermillion first-person model; null until the mesh is imported (then the stand-in shows).
+ UPROPERTY() TObjectPtr<UZSViewWeapon> ViewWeapon;
 
+ FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
  int32 HP=100;
  int32 Slot=1;                       // index into ZSWeapons::List
  int32 Rounds[ZSWeapons::Count]={};  // ammo left in each magazine

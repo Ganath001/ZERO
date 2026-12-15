@@ -3,8 +3,10 @@
 #include "Engine/StaticMeshActor.h"
 #include "ZSSentinel.generated.h"
 
-// Enemy bot. Walks toward the player until close, strafes side to side,
-// and fires a hitscan shot whenever it can see the player.
+// Enemy bot. Each round it holds its post (defender spawn, A or B). It starts hunting when it
+// spots the player or when its hold time runs out, and walks a route around walls and cover
+// (ZSArena::FindPath). Once it can see the player it closes to StopDistance, strafes, and
+// fires a hitscan shot. It can't see a player standing in a blacked-out circuit unless close.
 UCLASS()
 class AZSSentinel : public AStaticMeshActor {
  GENERATED_BODY()
@@ -25,5 +27,20 @@ public:
  static constexpr int32 ShotDamage=5;
  static constexpr float HeadHeight=135;   // cm; hits above this count double
  static constexpr float SightRange=2200;  // cm
+ static constexpr float DarkSight=600;    // cm; sight range at a player standing in the dark
  static constexpr float StopDistance=800; // cm; stops closing in at this range
+ static constexpr float HuntSpeed=330;    // cm/s while walking a route
+ static constexpr float FightSpeed=175;   // cm/s while it can see the player
+ static constexpr float HoldSeconds=18;   // first bot leaves its post after this; others later
+
+private:
+ bool CanSee(const FVector& Eye) const;
+ void Walk(const FVector& Move,float Dt);
+
+ bool bHunting=false;
+ bool bHasLastSeen=false;
+ FVector LastSeen=FVector::ZeroVector;
+ float Held=0;           // seconds held at the post this round
+ float Repath=0;         // seconds until the route is recomputed
+ TArray<FVector> Route;  // remaining route points
 };

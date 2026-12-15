@@ -1,0 +1,394 @@
+#include "ZSTactics.h"
+#include "ZSSentinel.h"
+#include "ZSMode.h"
+#include "ZSRunner.h"
+#include "ZSArena.h"
+#include "ZSLights.h"
+#include "Engine/World.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
+#include "CollisionQueryParams.h"
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+#include "CoreGlobals.h"
+
+static TAutoConsoleVariable<int32> CVarAdvanced(TEXT("zs.ai.Advanced"),1,TEXT("1: sentinels use the advanced AI (navigation, squad, utility decisions). 0: basic sentinels."));
+static TAutoConsoleVariable<float> CVarSkill(TEXT("zs.ai.Skill"),.5f,TEXT("Sentinel skill 0..1: reaction time and accuracy."));
+static TAutoConsoleVariable<int32> CVarDebug(TEXT("zs.ai.Debug"),0,TEXT("1: draw sentinel paths, states and sight lines."));
+
+namespace {
+constexpr float CellSize=50;          // cm
+constexpr float BodyInflate=35;       // cm added round each cell when testing for walls
+constexpr float EyeOffset=60;         // above the actor centre, as in the basic sentinel
+constexpr float ViewRange=3000;       // cm
+constexpr float ViewHalfAngle=65;     // degrees
+constexpr float CloseSense=350;       // cm: noticed even from behind
+constexpr float GunshotRange=3500;    // cm
+constexpr float FootstepRange=1300;   // cm, sprinting only
+constexpr float SprintSpeed=500;      // cm/s; the player's walk is 450
+constexpr float ThinkInterval=.2f;    // seconds
+constexpr float WalkSpeed=175, PushSpeed=230, RunSpeed=330, StrafeSpeed=210;
+
+FVector To3(const FZSNavPoint& P,double Z){return FVector(P.X,P.Y,Z);}
+FZSNavPoint To2(const FVector& V){return FZSNavPoint((float)V.X,(float)V.Y);}
+}
+
+// ---------------------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------------------
+
+bool UZSTactics::Drive(AZSSentinel* Bot,float Dt){
+ if(!Bot||CVarAdvanced.GetValueOnGameThread()==0) return false;
+ UWorld* W=Bot->GetWorld();
+ auto* Mode=W?W->GetAuthGameMode<AZSMode>():nullptr;
+ auto* Self=W?W->GetSubsystem<UZSTactics>():nullptr;
+ if(!Mode||!Self) return false;
+ Self->Setup(Mode);
+ if(Bot->Index<0) return false;
+ if((int32)Self->Bots.size()<=Bot->Index) Self->Bots.resize(Bot->Index+1);
+ FZSBotRun& B=Self->Bots[Bot->Index];
+
+ // A jump in position means AZSMode reset the round and put the bot back on its spot.
+ FVector Loc=Bot->GetActorLocation();
+ if(!B.bReady||FVector::Dist2D(Loc,B.LastLocation)>300) Self->ResetBot(Bot,B,Mode);
+ B.Speed=0;
+
+ if(Mode->IsRoundLive()&&Mode->Player&&!Bot->IsDown()){
+  Self->FrameUpdate(Mode);
+  Self->Run(Bot,B,Mode,Dt);
+ }
+ B.LastLife=Bot->Life;
+ B.LastLocation=Bot->GetActorLocation();
+ return true;
+}
+
+// Once per frame, whichever bot ticks first: round changes and what the squad hears.
+void UZSTactics::FrameUpdate(AZSMode* Mode){
+ if(LastFrame==GFrameCounter) return;
+ LastFrame=GFrameCounter;
+ if(Mode->Clock>LastClock+.5f||Mode->Attempts<LastAttempts){Squad=FZSIntel{};LastAttempts=Mode->Attempts;}
+ LastClock=Mode->Clock;
+
+ AZSRunner* P=Mode->Player;
+ FVector PL=P->GetActorLocation();
+ double Now=GetWorld()->GetTimeSeconds();
+ float Loud=0;
+ if(Mode->Attempts>LastAttempts) Loud=GunshotRange;                      // the player fired
+ else if(P->GetVelocity().Size2D()>SprintSpeed) Loud=FootstepRange;      // the player is running
+ LastAttempts=Mode->Attempts;
+ if(Loud<=0) return;
+ for(TObjectPtr<AZSSentinel> Other:Mode->Sentinels){
+  if(!Other||Other->IsDown()||Other->Index<0||Other->Index>=(int32)Bots.size()) continue;
+  float D=(float)FVector::Dist2D(Other->GetActorLocation(),PL);
+  if(D>Loud) continue;
+  // Far sounds are only roughly placed.
+  float Blur=FMath::Clamp((D-800)/Loud,0.f,1.f)*350;
+  FZSIntel& I=Bots[Other->Index].Intel;
+  I.bValid=true; I.Time=Now; I.Pos=To2(PL)+FZSNavPoint(FMath::FRandRange(-Blur,Blur),FMath::FRandRange(-Blur,Blur));
+ }
+}
+
+// ---------------------------------------------------------------------------------------
+// Setup: navigation grid, sites, per-round reset
+// ---------------------------------------------------------------------------------------
+
+void UZSTactics::Setup(AZSMode* Mode){
+ if(!bGridReady) BuildGrid(Mode);
+}
+
+void UZSTactics::BuildGrid(AZSMode* Mode){
+ UWorld* W=GetWorld();
+ // The map's extent is the floor slab ZSArena builds (tagged "Floor").
+ FBox Bounds(FVector(-6000,-6000,0),FVector(6000,6000,0));
+ for(TActorIterator<AStaticMeshActor> It(W);It;++It)
+  if(It->ActorHasTag(TEXT("Floor"))){Bounds=It->GetComponentsBoundingBox();break;}
+ Nav.Init((float)Bounds.Min.X,(float)Bounds.Min.Y,(float)Bounds.Max.X,(float)Bounds.Max.Y,CellSize);
+
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSNavGrid),false);
+ for(TObjectPtr<AZSSentinel> S:Mode->Sentinels) if(S) Q.AddIgnoredActor(S);
+ if(Mode->Player) Q.AddIgnoredActor(Mode->Player);
+ FCollisionObjectQueryParams Obj;
+ Obj.AddObjectTypesToQuery(ECC_WorldStatic);
+ Obj.AddObjectTypesToQuery(ECC_WorldDynamic);
+ // Body: 40 cm to 170 cm above the floor, so a 1 m crate blocks walking.
+ FCollisionShape Body=FCollisionShape::MakeBox(FVector(CellSize/2+BodyInflate,CellSize/2+BodyInflate,65));
+ // Eyes: 150 to 160 cm. Walls and tall (1.6 m) cover block sight; waist-high crates don't.
+ FCollisionShape Eye=FCollisionShape::MakeBox(FVector(CellSize/2,CellSize/2,5));
+ for(int32 I=0;I<Nav.W*Nav.H;I++){
+  FZSNavPoint C=Nav.Centre(I);
+  Nav.Blocked[I]=W->OverlapAnyTestByObjectType(To3(C,105),FQuat::Identity,Obj,Body,Q);
+  Nav.Opaque[I]=W->OverlapAnyTestByObjectType(To3(C,155),FQuat::Identity,Obj,Eye,Q);
+ }
+ Nav.Finish();
+ bGridReady=true;
+
+ // Sites: tagged markers if the level has them (the drill's ZS.SiteA / ZS.SiteB convention).
+ for(TActorIterator<AActor> It(W);It;++It){
+  if(It->ActorHasTag(TEXT("ZS.SiteA"))){Sites[0]=To2(It->GetActorLocation());bSitesReady=true;}
+  if(It->ActorHasTag(TEXT("ZS.SiteB"))){Sites[1]=To2(It->GetActorLocation());bSitesReady=true;}
+ }
+ UE_LOG(LogTemp,Log,TEXT("ZSTactics: nav grid %dx%d, %d walkable cells"),Nav.W,Nav.H,(int32)std::count(Nav.Blocked.begin(),Nav.Blocked.end(),0));
+}
+
+void UZSTactics::ResetBot(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode){
+ int32 Index=Bot->Index;
+ // Roles: the two defender-spawn bots rotate and lurk, the rest anchor their sites.
+ EZSBotRole Role=Index==0?EZSBotRole::Rotator:(Index==1?EZSBotRole::Lurker:EZSBotRole::Anchor);
+ float Skill=FMath::Clamp(CVarSkill.GetValueOnGameThread(),0.f,1.f);
+ B=FZSBotRun{};
+ B.Mind.Tune.Skill=Skill;
+ B.Mind.Reset(Role,0x9E3779B9u*(Index+1)+(uint32)FMath::Rand());
+ B.bReady=true;
+ B.Post=To2(Bot->GetActorLocation());
+ // A start spot hard against cover can fall in a blocked cell; hold from the nearest open one.
+ if(!Nav.Walkable(B.Post)){int32 C=Nav.NearestWalkable(B.Post,400); if(C>=0) B.Post=Nav.Centre(C);}
+ B.ThinkIn=Index*ThinkInterval/5;  // spread the thinking over frames
+ B.LastLife=Bot->Life;
+
+ // Without site markers, the anchors' start spots stand in for the sites.
+ if(!bSitesReady&&Mode->Sentinels.Num()>=5){
+  FVector A=(Mode->Sentinels[2]->GetActorLocation()+Mode->Sentinels[3]->GetActorLocation())/2;
+  Sites[0]=To2(A); Sites[1]=To2(Mode->Sentinels[4]->GetActorLocation());
+ }
+
+ // Watch the way attackers arrive: follow the path toward the player's spawn for 8 m.
+ std::vector<FZSNavPoint> Route;
+ if(Nav.FindPath(B.Post,To2(ZSArena::PlayerStart),Route)){
+  FZSNavPoint Prev=B.Post; float Walked=0; FZSNavPoint Look=Route.back();
+  for(const FZSNavPoint& P:Route){
+   float Seg=FZSNavPoint::Dist(Prev,P);
+   if(Walked+Seg>=800){Look=Prev+(P-Prev)*((800-Walked)/FMath::Max(Seg,1.f));break;}
+   Walked+=Seg; Prev=P;
+  }
+  FVector Dir=To3(Look-B.Post,0).GetSafeNormal2D();
+  if(!Dir.IsNearlyZero()) B.WatchDir=Dir;
+ }
+}
+
+// ---------------------------------------------------------------------------------------
+// The per-frame brain
+// ---------------------------------------------------------------------------------------
+
+FZSIntel UZSTactics::Known(const FZSBotRun& B) const {
+ return B.Intel.Time>=Squad.Time?B.Intel:Squad;
+}
+
+FZSNavPoint UZSTactics::SiteNear(const FZSNavPoint& P) const {
+ return FZSNavPoint::Dist(P,Sites[0])<=FZSNavPoint::Dist(P,Sites[1])?Sites[0]:Sites[1];
+}
+
+void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
+ UWorld* W=GetWorld();
+ double Now=W->GetTimeSeconds();
+ AZSRunner* Player=Mode->Player;
+ FVector Pos=Bot->GetActorLocation(), PL=Player->GetActorLocation();
+ FZSNavPoint Me=To2(Pos), Them=To2(PL);
+ float Dist=(float)FVector::Dist2D(Pos,PL);
+
+ // Hit: the bot knows roughly where the shot came from, and flinches.
+ B.bHurt=Bot->Life<B.LastLife;
+ if(B.bHurt){B.Intel.bValid=true;B.Intel.Time=Now;B.Intel.Pos=Them;}
+
+ bool Sees=CanSee(Bot,B,Mode);
+ B.Mind.Tick(Dt,Sees);
+ if(Sees){
+  B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=Them;
+  if(B.Mind.Visible>.5f){Squad=B.Intel;}  // callout after half a second of contact
+ }
+
+ // Decide.
+ B.ThinkIn-=Dt;
+ bool Hurt=B.bHurt;
+ if(B.ThinkIn<=0||Hurt||(Sees&&B.Mind.State!=EZSBotState::Engage&&B.Mind.State!=EZSBotState::Retreat)){
+  B.ThinkIn=ThinkInterval;
+  FZSIntel K=Known(B);
+  FZSSenses S;
+  S.SeesPlayer=Sees; S.PlayerDist=Dist; S.Hurt=Hurt; S.Health=Bot->Life;
+  S.HasIntel=K.bValid; S.IntelAge=K.bValid?(float)(Now-K.Time):999.f;
+  S.IntelDist=K.bValid?FZSNavPoint::Dist(Me,K.Pos):0;
+  S.IntelFromPost=K.bValid?FZSNavPoint::Dist(B.Post,K.Pos):0;
+  S.IntelNearSite=K.bValid&&FZSNavPoint::Dist(K.Pos,SiteNear(K.Pos))<1800;
+  S.ArrivedAtIntel=K.bValid&&B.ArrivedIntelTime>=K.Time;
+  S.AtPost=FZSNavPoint::Dist(Me,B.Post)<150;
+  // Cover is only worth looking for when it might be needed.
+  B.CoverCheckIn-=ThinkInterval;
+  if(Bot->Life<B.Mind.Tune.RetreatHealth&&B.CoverCheckIn<=0){
+   B.CoverCheckIn=1;
+   int32 C=Nav.FindCover(Me,K.bValid?K.Pos:Them,1600);
+   B.bHasCover=C>=0; if(B.bHasCover) B.Cover=Nav.Centre(C);
+  }
+  S.CoverAvailable=B.bHasCover;
+  if(B.Mind.Think(S)){B.Path.clear();B.RepathIn=0;B.bAtGoal=false;B.bHasPatrol=false;}
+ }
+
+ // Act.
+ FZSIntel K=Known(B);
+ FVector LookDir=B.WatchDir;
+ switch(B.Mind.State){
+ case EZSBotState::Engage:{
+  FVector ToP=(PL-Pos).GetSafeNormal2D(), Side(-ToP.Y,ToP.X,0);
+  LookDir=ToP;
+  if(Dist>AZSSentinel::StopDistance){
+   MoveTo(Bot,B,Them,PushSpeed,Dt);
+  }else{
+   // ADAD strafe, but stand still for the moment of each shot.
+   B.StrafeFor-=Dt;
+   if(B.StrafeFor<=0){B.StrafeDir=B.Mind.Rand()<.5f?-1:1;B.StrafeFor=.35f+.55f*B.Mind.Rand();}
+   if(!Nav.CanWalkStraight(Me,Me+To2(Side*B.StrafeDir*120))) B.StrafeDir*=-1;
+   bool Settling=B.Mind.FireWait<.2f&&B.Mind.ReactLeft<.2f;
+   if(!Settling) Step(Bot,B,Side*B.StrafeDir*StrafeSpeed,Dt);
+  }
+  Fire(Bot,B,Mode);
+  break;}
+ case EZSBotState::Retreat:
+  if(B.bHasCover&&MoveTo(Bot,B,B.Cover,RunSpeed,Dt)) LookDir=To3(B.Cover-Me,0).GetSafeNormal2D();
+  else LookDir=(PL-Pos).GetSafeNormal2D();
+  if(B.bHasCover&&FZSNavPoint::Dist(Me,B.Cover)<120) B.Post=B.Cover;  // hold from cover
+  if(Sees) Fire(Bot,B,Mode);
+  break;
+ case EZSBotState::Investigate:
+ case EZSBotState::Flank:{
+  if(!K.bValid) break;
+  const std::vector<float>* Extra=nullptr;
+  if(B.Mind.State==EZSBotState::Flank){
+   if(Now-FlankFieldTime>3||FZSNavPoint::Dist(FlankFieldAt,K.Pos)>300){
+    Nav.ExposureField(K.Pos,2800,6,FlankField);
+    FlankFieldAt=K.Pos; FlankFieldTime=Now;
+   }
+   Extra=&FlankField;
+  }
+  bool Moving=MoveTo(Bot,B,K.Pos,B.Mind.State==EZSBotState::Flank?PushSpeed+30:PushSpeed,Dt,Extra);
+  if(!Moving&&B.ArrivedIntelTime<K.Time){B.ArrivedIntelTime=K.Time;B.Mind.BeginSearch();}
+  if(B.Mind.SearchLeft>0){
+   // Look around: sweep left and right.
+   float Yaw=FMath::Sin((float)Now*1.7f+Bot->Index)*80;
+   LookDir=To3(K.Pos-Me,0).GetSafeNormal2D().RotateAngleAxis(Yaw,FVector::UpVector);
+   if(LookDir.IsNearlyZero()) LookDir=Bot->GetActorForwardVector()*-1;
+  }else if(Moving&&B.PathStep<(int32)B.Path.size()) LookDir=To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D();
+  break;}
+ case EZSBotState::Rotate:{
+  FZSNavPoint Site=SiteNear(K.bValid?K.Pos:B.Post);
+  if(MoveTo(Bot,B,Site,RunSpeed,Dt)) LookDir=To3(Site-Me,0).GetSafeNormal2D();
+  else{B.Post=Site; LookDir=To3((K.bValid?K.Pos:Them)-Me,0).GetSafeNormal2D();}
+  break;}
+ case EZSBotState::Patrol:{
+  if(!B.bHasPatrol){
+   // Pick a site or a random open spot within 25 m of the bot.
+   float R=B.Mind.Rand();
+   FZSNavPoint Goal=R<.35f?Sites[0]:(R<.7f?Sites[1]:Me+FZSNavPoint(FMath::FRandRange(-2500.f,2500.f),FMath::FRandRange(-2500.f,2500.f)));
+   int32 C=Nav.NearestWalkable(Goal,600);
+   if(C>=0){B.PatrolGoal=Nav.Centre(C);B.bHasPatrol=true;}
+  }
+  if(B.bHasPatrol&&!MoveTo(Bot,B,B.PatrolGoal,WalkSpeed,Dt)) B.bHasPatrol=false;
+  if(B.PathStep<(int32)B.Path.size()) LookDir=To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D();
+  break;}
+ case EZSBotState::Hold:
+ default:
+  if(MoveTo(Bot,B,B.Post,WalkSpeed,Dt)&&B.PathStep<(int32)B.Path.size()) LookDir=To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D();
+  else{
+   // Watch the approach (or the last callout), with a slow scan either side.
+   FVector Base=K.bValid&&Now-K.Time<B.Mind.Tune.IntelMemory?To3(K.Pos-Me,0).GetSafeNormal2D():B.WatchDir;
+   if(Base.IsNearlyZero()) Base=B.WatchDir;
+   LookDir=Base.RotateAngleAxis(FMath::Sin((float)Now*.6f+Bot->Index*1.3f)*25,FVector::UpVector);
+  }
+  if(Sees) Fire(Bot,B,Mode);
+  break;
+ }
+ Face(Bot,LookDir,Dt,B.Mind.State==EZSBotState::Engage?540:300);
+ if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B);
+}
+
+// ---------------------------------------------------------------------------------------
+// Perception and shooting
+// ---------------------------------------------------------------------------------------
+
+bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode) const {
+ AZSRunner* P=Mode->Player;
+ FVector Eye=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Target=P->EyeLocation();
+ float D=(float)FVector::Dist2D(Eye,Target);
+ if(D>ViewRange) return false;
+ // A player standing in a blacked-out circuit is only visible up close (ZSLights).
+ if(D>AZSSentinel::DarkSight&&AZSLightRig::IsDarkAt(GetWorld(),Target)) return false;
+ // The visor is on the -X face, so the bot faces -X.
+ FVector Facing=-Bot->GetActorForwardVector();
+ FVector To=(Target-Eye).GetSafeNormal2D();
+ bool InCone=FVector::DotProduct(Facing.GetSafeNormal2D(),To)>=FMath::Cos(FMath::DegreesToRadians(ViewHalfAngle));
+ bool Tracking=B.Mind.Visible>0;  // already locked on: keep tracking as it turns
+ if(!InCone&&!Tracking&&D>CloseSense) return false;
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSight),false,Bot);
+ Q.AddIgnoredActor(P);
+ return !GetWorld()->LineTraceTestByChannel(Eye,Target,ECC_Visibility,Q);
+}
+
+void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode){
+ if(!B.Mind.TryFire()) return;
+ AZSRunner* P=Mode->Player;
+ UWorld* W=GetWorld();
+ FVector Origin=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Eye=P->EyeLocation();
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot); Q.AddIgnoredActor(P);
+ if(W->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q)) return;  // lost the line
+ float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
+ if(B.Mind.RollHit(Chance)){
+  P->ReceiveHit(AZSSentinel::ShotDamage);
+  DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
+ }else{
+  // A near miss the player can see go past.
+  FVector Off=FVector(FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-.5f,.5f)).GetSafeNormal()*FMath::FRandRange(45.f,110.f);
+  DrawDebugLine(W,Origin,Eye+Off+(Eye-Origin).GetSafeNormal()*300,FColor(255,140,60),false,.1f,0,1.5f);
+ }
+}
+
+// ---------------------------------------------------------------------------------------
+// Movement
+// ---------------------------------------------------------------------------------------
+
+// Follows a path to Goal. Returns true while still moving, false once there (or unreachable).
+bool UZSTactics::MoveTo(AZSSentinel* Bot,FZSBotRun& B,const FZSNavPoint& Goal,float Speed,float Dt,const std::vector<float>* Extra){
+ FZSNavPoint Me=To2(Bot->GetActorLocation());
+ if(FZSNavPoint::Dist(Me,Goal)<90){B.Path.clear();B.PathGoal=Goal;B.bAtGoal=true;return false;}
+ B.RepathIn-=Dt;
+ bool GoalMoved=FZSNavPoint::Dist(B.PathGoal,Goal)>150;
+ if(B.bAtGoal&&!GoalMoved) return false;  // arrived, or unreachable, and the goal hasn't moved
+ if(B.Path.empty()||GoalMoved||B.RepathIn<=0||B.StuckFor>.8f){
+  B.PathGoal=Goal; B.PathStep=0; B.StuckFor=0; B.RepathIn=2.f; B.bAtGoal=false;
+  if(!Nav.FindPath(Me,Goal,B.Path,Extra)||B.Path.empty()){B.Path.clear();B.bAtGoal=true;return false;}
+ }
+ while(B.PathStep<(int32)B.Path.size()&&FZSNavPoint::Dist(Me,B.Path[B.PathStep])<60) B.PathStep++;
+ if(B.PathStep>=(int32)B.Path.size()){B.Path.clear();B.bAtGoal=true;return false;}
+ FVector Dir=To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D();
+ FVector Before=Bot->GetActorLocation();
+ Step(Bot,B,Dir*Speed,Dt);
+ float Moved=(float)FVector::Dist2D(Before,Bot->GetActorLocation());
+ B.StuckFor=Moved<Speed*Dt*.15f?B.StuckFor+Dt:0;
+ return true;
+}
+
+void UZSTactics::Step(AZSSentinel* Bot,FZSBotRun& B,const FVector& Move,float Dt){
+ FVector Before=Bot->GetActorLocation();
+ FHitResult Block;
+ Bot->AddActorWorldOffset(Move*Dt,true,&Block);
+ if(Block.bBlockingHit) Bot->AddActorWorldOffset(FVector::VectorPlaneProject(Move,Block.Normal)*Dt*(1-Block.Time),true);
+ B.Speed=Dt>0?(float)FVector::Dist2D(Before,Bot->GetActorLocation())/Dt:0.f;
+}
+
+void UZSTactics::Face(AZSSentinel* Bot,const FVector& Dir,float Dt,float DegPerSec){
+ if(Dir.IsNearlyZero()) return;
+ float Want=(float)Dir.Rotation().Yaw+180;  // visor on -X
+ float Now=(float)Bot->GetActorRotation().Yaw;
+ float Delta=FMath::FindDeltaAngleDegrees(Now,Want);
+ float Turn=FMath::Clamp(Delta,-DegPerSec*Dt,DegPerSec*Dt);
+ Bot->SetActorRotation(FRotator(0,Now+Turn,0));
+}
+
+void UZSTactics::DrawDebug(AZSSentinel* Bot,const FZSBotRun& B) const {
+ UWorld* W=GetWorld();
+ FVector Pos=Bot->GetActorLocation();
+ DrawDebugString(W,Pos+FVector(0,0,120),FString::Printf(TEXT("%s %d"),ANSI_TO_TCHAR(ZSBotStateName(B.Mind.State)),Bot->Life),nullptr,FColor::White,0,true);
+ FVector Prev=Pos;
+ for(size_t I=B.PathStep;I<B.Path.size();I++){
+  FVector P=To3(B.Path[I],20);
+  DrawDebugLine(W,Prev,P,FColor::Cyan,false,0,0,3);
+  Prev=P;
+ }
+ DrawDebugLine(W,Pos+FVector(0,0,EyeOffset),Pos+FVector(0,0,EyeOffset)-Bot->GetActorForwardVector()*300,FColor::Yellow,false,0,0,1);
+}
