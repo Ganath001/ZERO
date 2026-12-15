@@ -1,5 +1,8 @@
 #include "ZSArena.h"
+#include "ZSLights.h"
+#include "ZSNav.h"
 #include "ZSSentinel.h"
+#include "ZSStillpointLayout.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -10,201 +13,192 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
-// ---------------------------------------------------------------------------------------
-// Layout data. Every point is a pixel on docs/stillpoint-reference.png (1671 x 941; the map
-// is the left 1120 pixels). Edit a number here and the wall moves the same way it would on
-// the picture. Pixel "up" becomes +X in the game, pixel "right" becomes +Y.
-// ---------------------------------------------------------------------------------------
 namespace ZSStillpoint {
-constexpr double PxToCm=9;                 // 1 pixel = 9 cm, so the map is about 94 x 73 m
-const FVector2D MapCentre(560,470);         // this pixel becomes the world origin
-constexpr double WallHeight=600;            // cm, floor to ceiling
-constexpr double WallThick=100;             // cm
-constexpr float LightCandela=160;           // brightness of each ceiling strip light
-constexpr float LightRadius=1800;           // cm
+using namespace ZSStillpointLayout;
 
-// Outer wall of the whole facility, clockwise from the bottom-left corner of attacker spawn.
-const TArray<FVector2D> Outer={{45,730},{45,385},{100,355},{100,310},{150,290},{150,160},{205,95},{205,45},{425,45},{555,125},{650,125},{860,290},{960,290},{960,265},{1085,265},{1085,690},{1010,750},{1000,800},{905,850},{700,850},{700,795},{375,795},{260,705},{205,705},{205,730}};
-
-// Solid rock masses inside the facility, each walled in. These shape the lanes.
-const TArray<FVector2D> RockBLink={{165,350},{235,280},{290,315},{360,330},{360,370},{330,440},{200,440},{165,405}};     // between B and mid
-const TArray<FVector2D> RockBTop={{505,250},{540,225},{690,225},{780,300},{780,320},{700,365},{560,365},{505,330}};      // right of B
-const TArray<FVector2D> RockEast={{665,465},{735,385},{880,385},{960,440},{1010,470},{1010,610},{970,650},{880,590},{760,590},{700,530},{665,505}}; // between mid, A and defenders
-const TArray<FVector2D> RockSouthW={{265,560},{300,525},{415,520},{415,690},{305,690},{265,640}};                        // left of the chevron lane
-const TArray<FVector2D> RockSouthE={{470,535},{640,535},{665,560},{665,630},{545,630},{510,660},{510,690},{470,690}};    // right of the chevron lane
-
-// Short wall runs that are not closed loops: spawn room walls with their doorways, mid
-// dividers, and the posts either side of the A main door.
-const TArray<FVector2D> WallRuns[]={
- {{45,575},{85,575}},       // attacker spawn, left of the barrier
- {{175,575},{195,575},{195,605}},    // attacker spawn, right of the barrier, down to the side door
- {{195,685},{195,705}},    // attacker spawn, below the side door
- {{960,265},{960,335}},    // defender spawn, above the side door
- {{960,425},{960,450},{985,450}},    // defender spawn, below the side door, to the barrier
- {{1065,450},{1085,450}}, // defender spawn, right of the barrier
- {{355,385},{355,500}},    // mid divider
- {{430,315},{430,385}},    // B link divider
- {{690,680},{690,710}},    // A main door, north post
- {{690,770},{690,800}},    // A main door, south post
-};
-
-// Cover and solid blocks: left, top, right, bottom pixel, then height in metres.
-struct FBlockDef {double L,T,R,B,H;};
-const TArray<FBlockDef> Blocks={
- {405,705,575,800,3.2},  // the big wall block in the south corridor
- // B site
- {320,120,380,145,1.1},{405,120,440,145,1.6},{260,180,315,205,1.1},{420,200,470,225,1.1},
- {262,235,285,260,1.6},{280,258,302,282,1.0},{350,258,412,282,1.1},{185,235,230,270,1.3},
- // mid and lanes
- {420,420,490,445,1.1},{555,420,625,445,1.1},{485,480,555,505,1.1},{555,555,625,575,1.0},
- {60,430,110,455,1.0},{600,665,655,690,1.0},
- // A site
- {775,640,835,665,1.1},{880,655,920,690,1.6},{720,715,775,740,1.1},{785,790,845,815,1.1},
- {880,745,940,770,1.1},{730,785,770,820,1.6},{635,775,665,805,1.3},{820,690,845,715,1.0},
-};
-
-// Orange site boundaries painted on the floor.
-const TArray<FVector2D> SiteB={{240,105},{285,70},{440,70},{490,120},{490,260},{440,305},{285,305},{240,260}};
-const TArray<FVector2D> SiteA={{710,680},{745,625},{900,625},{955,680},{955,800},{900,850},{745,850},{710,800}};
-const FVector2D LetterB(368,195), LetterA(825,725);
-
-// Spawn barriers (blue light curtains) and spawn rooms.
-const TArray<FVector2D> Barriers[]={{{85,575},{175,575}},{{985,450},{1065,450}}};
-const FVector2D SpawnAttack(128,660), SpawnDefend(1022,355);
-
-// White ceiling lights and red alarm lamps.
-const TArray<FVector2D> Lights={{128,650},{1022,350},{130,520},{75,420},{130,320},{200,130},{320,70},{440,250},{360,200},{560,170},{700,210},{810,280},{920,315},{1040,520},{1045,650},{950,760},{780,700},{800,820},{620,520},{520,450},{420,350},{440,600},{230,620},{320,750},{580,740},{685,600},{260,480},{470,390}};
-const TArray<FVector2D> Alarms={{300,60},{475,70},{590,155},{800,245},{370,385},{330,520},{580,640},{905,650},{100,385},{1080,500}};
-
-// Sentinel start spots.
-const TArray<FVector2D> SentinelSpots={{1000,350},{1045,385},{850,700},{760,670},{330,220}};
+constexpr float LightCandela=160;   // brightness of each ceiling light
+constexpr float LightRadius=1800;   // cm
 
 // Colours, 0xRRGGBB.
-constexpr uint32 Concrete=0x8a8681, Pillar=0x6f6c68, Floor=0xb5b0a8, Ceiling=0x2e2c2a, Trim=0x3b3a38,
- Crate=0x7b7771, CrateBand=0xe0a020, SitePaint=0xff6a10, BPaint=0x3d5566, Barrier=0x3aa0ff,
- Fixture=0xf4f4f0, Alarm=0xff2020, SpawnPad=0x2b2b2d;
+constexpr uint32 Concrete=0x8a8681, ConcreteLow=0x6e6a65, Seam=0x4a4845, Pillar=0x6f6c68, Floor=0xb5b0a8,
+ FloorSeam=0x8f8a83, Ceiling=0x2e2c2a, Beam=0x3a3835, Trim=0x3b3a38, Crate=0x7b7771, CrateLid=0x5d5a55,
+ CrateBand=0xe0a020, SitePaint=0xff6a10, BPaint=0x3d5566, SpawnPaint=0xd8d8d2, Barrier=0x3aa0ff,
+ Fixture=0xf4f4f0, Alarm=0xff2020, SpawnPad=0x2b2b2d, PipeSteel=0x4a4f55, PipeCopper=0x7a5a3c, Panel=0x3c4248;
 
-FVector2D ToWorld(const FVector2D& Px){
- return FVector2D(-(Px.Y-MapCentre.Y)*PxToCm,(Px.X-MapCentre.X)*PxToCm);
+FVector2D ToWorld(FPx P){
+ return FVector2D(-(P.Y-MapCentre.Y)*PxToCm,(P.X-MapCentre.X)*PxToCm);
+}
+FPx ToPixel(const FVector& V){
+ return {float(V.Y/PxToCm+MapCentre.X),float(-V.X/PxToCm+MapCentre.Y)};
+}
+
+const FZSNav& Nav(){
+ static FZSNav N=[]{FZSNav B; B.Build(); return B;}();
+ return N;
 }
 
 struct FBuilder {
  UWorld* W=nullptr;
  UStaticMesh* Cube=nullptr;
+ UStaticMesh* Cylinder=nullptr;
  UMaterialInterface* Mat=nullptr;
  TMap<uint32,UMaterialInstanceDynamic*> Palette;
 
- // Spawns a coloured cube. Centre and sizes are in cm, world space. Yaw in degrees.
+ UMaterialInstanceDynamic* Paint(uint32 Tint){
+  if(!Mat) return nullptr;
+  auto*& M=Palette.FindOrAdd(Tint);
+  if(!M){
+   M=UMaterialInstanceDynamic::Create(Mat,W);
+   M->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Tint>>16,Tint>>8,Tint,255)));
+  }
+  return M;
+ }
+
+ // Spawns a coloured shape. Centre and sizes are in cm, world space.
  template<class T=AStaticMeshActor>
- T* Box(const TCHAR* Label,const FVector& Centre,const FVector& Size,double Yaw,uint32 Tint,bool Solid=true){
-  T* A=W->SpawnActor<T>(Centre,FRotator(0,Yaw,0));
+ T* Shape(UStaticMesh* Mesh,const TCHAR* Label,const FVector& Centre,const FVector& Size,const FRotator& Rot,uint32 Tint,bool Solid){
+  T* A=W->SpawnActor<T>(Centre,Rot);
   auto* C=A->GetStaticMeshComponent();
   C->SetMobility(EComponentMobility::Movable);
-  C->SetStaticMesh(Cube);
+  C->SetStaticMesh(Mesh);
   A->SetActorScale3D(Size/100);
   C->SetCollisionProfileName(Solid?TEXT("BlockAll"):TEXT("NoCollision"));
   if(!Solid) C->SetCastShadow(false);
-  if(Mat){
-   auto*& M=Palette.FindOrAdd(Tint);
-   if(!M){
-    M=UMaterialInstanceDynamic::Create(Mat,W);
-    M->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Tint>>16,Tint>>8,Tint,255)));
-   }
-   C->SetMaterial(0,M);
-  }
+  if(auto* M=Paint(Tint)) C->SetMaterial(0,M);
   A->Tags.Add(FName(Label));
 #if WITH_EDITOR
   A->SetActorLabel(Label);
 #endif
   return A;
  }
+ template<class T=AStaticMeshActor>
+ T* Box(const TCHAR* Label,const FVector& Centre,const FVector& Size,double Yaw,uint32 Tint,bool Solid=true){
+  return Shape<T>(Cube,Label,Centre,Size,FRotator(0,Yaw,0),Tint,Solid);
+ }
 
- // A box stretched between two image pixels. Bottom and Height in cm; Width across the run.
- AStaticMeshActor* Run(const TCHAR* Label,FVector2D PA,FVector2D PB,double Bottom,double Height,double Width,uint32 Tint,bool Solid,double Overhang=0){
+ // A box stretched between two pixels. Bottom and Height in cm; Width across the run.
+ // Offset slides it sideways (cm, to the right of the A->B direction in world space).
+ AStaticMeshActor* Run(const TCHAR* Label,FPx PA,FPx PB,double Bottom,double Height,double Width,uint32 Tint,bool Solid,double Overhang=0,double Offset=0){
   FVector2D A=ToWorld(PA), B=ToWorld(PB), D=B-A;
   double Len=D.Size();
   if(Len<1) return nullptr;
-  FVector2D Mid=(A+B)/2;
+  FVector2D Dir=D/Len, Right(-Dir.Y,Dir.X), Mid=(A+B)/2+Right*Offset;
   double Yaw=FMath::RadiansToDegrees(FMath::Atan2(D.Y,D.X));
   return Box(Label,FVector(Mid.X,Mid.Y,Bottom+Height/2),FVector(Len+Overhang,Width,Height),Yaw,Tint,Solid);
  }
 
- // A wall along a list of pixels: concrete face, a dark kick strip, and a pillar at each corner.
- void Walls(const TArray<FVector2D>& P,bool Closed){
-  int32 N=P.Num(), Segs=Closed?N:N-1;
+ // A pipe along a run, Offset cm to the right of A->B, centre Height cm above the floor.
+ void Pipe(FPx PA,FPx PB,double Height,double Offset,double Diameter,uint32 Tint){
+  FVector2D A=ToWorld(PA), B=ToWorld(PB), D=B-A;
+  double Len=D.Size();
+  if(Len<200) return;
+  FVector2D Dir=D/Len, Right(-Dir.Y,Dir.X), Mid=(A+B)/2+Right*Offset;
+  double Yaw=FMath::RadiansToDegrees(FMath::Atan2(D.Y,D.X));
+  // The cylinder's long axis is its local Z; pitching it 90 degrees lays it along X.
+  Shape(Cylinder,TEXT("Pipe"),FVector(Mid.X,Mid.Y,Height),FVector(Diameter,Diameter,Len-160),FRotator(90,Yaw,0),Tint,false);
+  for(double T=120;T<Len-120;T+=300){  // clamps
+   FVector2D C=A+Dir*T+Right*Offset;
+   Box(TEXT("PipeClamp"),FVector(C.X,C.Y,Height),FVector(8,Diameter+8,Diameter+8),Yaw,Panel,false);
+  }
+ }
+
+ // A wall along a polyline: concrete face with a darker lower band, panel seams every 3 m,
+ // a kick strip, a trim line under the ceiling, and a pillar at each corner.
+ void WallLine(const FPoly& P){
+  int32 Segs=P.Closed?P.N:P.N-1;
   for(int32 I=0;I<Segs;I++){
-   const FVector2D& A=P[I]; const FVector2D& B=P[(I+1)%N];
-   Run(TEXT("Wall"),A,B,0,WallHeight,WallThick,Concrete,true,WallThick);
-   Run(TEXT("Kick"),A,B,0,30,WallThick+12,Trim,false,WallThick);
+   FPx A=P.P[I], B=P.P[(I+1)%P.N];
+   uint32 Tint=Concrete+((I*37)%5)*0x010101-0x020202;  // slight panel-to-panel variation
+   Run(TEXT("Wall"),A,B,0,WallHeight,WallThick,Tint,true,WallThick);
+   Run(TEXT("WallLow"),A,B,0,120,WallThick+4,ConcreteLow,false,WallThick-30);
+   Run(TEXT("Kick"),A,B,0,18,WallThick+10,Trim,false,WallThick-30);
+   Run(TEXT("Cornice"),A,B,WallHeight-35,10,WallThick+8,Trim,false,WallThick-30);
+   FVector2D WA=ToWorld(A), WB=ToWorld(B);
+   double Len=(WB-WA).Size();
+   for(double T=300;T<Len-150;T+=300){
+    FPx S={float(A.X+(B.X-A.X)*T/Len),float(A.Y+(B.Y-A.Y)*T/Len)};
+    Run(TEXT("PanelSeam"),S,{S.X+(B.X-A.X)/float(Len)*.5f,S.Y+(B.Y-A.Y)/float(Len)*.5f},0,WallHeight,WallThick+5,Seam,false,4);
+   }
   }
-  for(int32 I=0;I<N;I++){
-   FVector2D C=ToWorld(P[I]);
-   Box(TEXT("Pillar"),FVector(C.X,C.Y,WallHeight/2),FVector(WallThick+50,WallThick+50,WallHeight),0,Pillar);
+  for(int32 I=0;I<P.N;I++){
+   FVector2D C=ToWorld(P.P[I]);
+   Box(TEXT("Pillar"),FVector(C.X,C.Y,WallHeight/2),FVector(PillarSize,PillarSize,WallHeight),0,Pillar);
+   Box(TEXT("PillarCap"),FVector(C.X,C.Y,WallHeight-40),FVector(PillarSize+16,PillarSize+16,20),0,Trim,false);
   }
  }
 
- // A painted line on the floor between two pixels.
- void Paint(FVector2D A,FVector2D B,double Width,uint32 Tint){
-  Run(TEXT("Paint"),A,B,0,1.2,Width,Tint,false,Width);
+ // Pipes along the inside face of a closed polygon. Inside=true for the outer wall (the
+ // room is inside the loop), false for rock masses (the room is outside the loop).
+ void PipesAlong(const FPoly& P,bool Inside,bool Two){
+  for(int32 I=0;I<P.N;I++){
+   FPx A=P.P[I], B=P.P[(I+1)%P.N];
+   FVector2D D=ToWorld(B)-ToWorld(A); double Len=D.Size(); if(Len<1) continue;
+   FVector2D Right=FVector2D(-D.Y,D.X)/Len;
+   // Which side is the room? Test a pixel just to the right of the segment's middle.
+   FVector2D Probe=(ToWorld(A)+ToWorld(B))/2+Right*150;
+   FPx PP=ToPixel(FVector(Probe.X,Probe.Y,0));
+   bool RightIsIn=FZSNav::InPoly(PP,P.P,P.N);
+   double Side=(RightIsIn==Inside)?1:-1;
+   Pipe(A,B,520,Side*(WallThick/2+20),22,PipeSteel);
+   if(Two) Pipe(A,B,478,Side*(WallThick/2+16),14,PipeCopper);
+  }
  }
 
- void CeilingLight(const FVector2D& Px,bool Shadows){
-  FVector2D C=ToWorld(Px);
-  Box(TEXT("LightStrip"),FVector(C.X,C.Y,WallHeight-8),FVector(30,180,10),0,Fixture,false);
-  auto* PL=W->SpawnActor<APointLight>(FVector(C.X,C.Y,WallHeight-40),FRotator::ZeroRotator);
-  auto* L=CastChecked<UPointLightComponent>(PL->GetLightComponent());
-  L->SetMobility(EComponentMobility::Movable);
-  L->SetIntensityUnits(ELightUnits::Candelas);
-  L->SetIntensity(LightCandela);
-  L->SetAttenuationRadius(LightRadius);
-  L->SetLightColor(FLinearColor(1,.96,.9));
-  L->SetCastShadows(Shadows);
-  PL->Tags.Add(TEXT("CeilingLight"));
- }
-
- void AlarmLamp(const FVector2D& Px){
-  FVector2D C=ToWorld(Px);
-  Box(TEXT("AlarmLamp"),FVector(C.X,C.Y,320),FVector(40,40,40),0,Alarm,false);
-  auto* PL=W->SpawnActor<APointLight>(FVector(C.X,C.Y,320),FRotator::ZeroRotator);
-  auto* L=CastChecked<UPointLightComponent>(PL->GetLightComponent());
-  L->SetMobility(EComponentMobility::Movable);
-  L->SetIntensityUnits(ELightUnits::Candelas);
-  L->SetIntensity(25);
-  L->SetAttenuationRadius(600);
-  L->SetLightColor(FLinearColor(1,.08,.05));
-  L->SetCastShadows(false);
-  PL->Tags.Add(TEXT("AlarmLight"));
+ void Stroke(FPx A,FPx B,double Width,uint32 Tint){
+  Run(TEXT("FloorPaint"),A,B,0,1.2,Width,Tint,false,Width);
  }
 };
 
-// Big site letters painted on the floor, drawn as strokes in pixel space.
-void PaintLetter(FBuilder& B,const FVector2D& C,bool IsA){
- auto S=[&](double X1,double Y1,double X2,double Y2){B.Paint(C+FVector2D(X1,Y1),C+FVector2D(X2,Y2),110,IsA?SitePaint:BPaint);};
- if(IsA){
-  S(-30,40,0,-40); S(0,-40,30,40); S(-16,12,16,12);
- }else{
-  S(-25,-40,-25,40); S(-25,-40,15,-40); S(-25,0,15,0); S(-25,40,15,40);
-  S(22,-33,22,-7); S(22,7,22,33);
+// Floor glyphs drawn as strokes in pixel space around C. Size is the half-height in pixels.
+void Glyph(FBuilder& B,FPx C,char G,float Size,double Width,uint32 Tint){
+ auto S=[&](float X1,float Y1,float X2,float Y2){B.Stroke({C.X+X1*Size,C.Y+Y1*Size},{C.X+X2*Size,C.Y+Y2*Size},Width,Tint);};
+ switch(G){
+  case 'A': S(-.75f,1,0,-1); S(0,-1,.75f,1); S(-.4f,.3f,.4f,.3f); break;
+  case 'B': S(-.6f,-1,-.6f,1); S(-.6f,-1,.4f,-1); S(-.6f,0,.4f,0); S(-.6f,1,.4f,1); S(.55f,-.85f,.55f,-.15f); S(.55f,.15f,.55f,.85f); break;
+  case '0': S(-.5f,-1,.5f,-1); S(-.5f,1,.5f,1); S(-.5f,-1,-.5f,1); S(.5f,-1,.5f,1); break;
+  case '1': S(0,-1,0,1); S(-.3f,-.7f,0,-1); break;
+  case '2': S(-.5f,-1,.5f,-1); S(.5f,-1,.5f,0); S(.5f,0,-.5f,0); S(-.5f,0,-.5f,1); S(-.5f,1,.5f,1); break;
  }
 }
 }
-using namespace ZSStillpoint;
 
 FVector ZSArena::SentinelStart(int32 Index){
- FVector2D C=ToWorld(SentinelSpots[FMath::Clamp(Index,0,SentinelSpots.Num()-1)]);
+ using namespace ZSStillpointLayout; using namespace ZSStillpoint;
+ FVector2D C=ToWorld(SentinelSpots[FMath::Clamp(Index,0,Count(SentinelSpots)-1)]);
  return FVector(C.X,C.Y,86);  // 1 cm above the floor, so the sliding sweep doesn't snag
 }
 
+bool ZSArena::FindPath(const FVector& From, const FVector& To, TArray<FVector>& OutPath){
+ using namespace ZSStillpointLayout; using namespace ZSStillpoint;
+ OutPath.Reset();
+ for(const FPx& P:Nav().FindPath(ToPixel(From),ToPixel(To))){
+  FVector2D C=ToWorld(P);
+  OutPath.Add(FVector(C.X,C.Y,From.Z));
+ }
+ if(OutPath.Num()) OutPath.Last()=FVector(To.X,To.Y,From.Z);
+ return OutPath.Num()>0;
+}
+
+bool ZSArena::IsWalkableLine(const FVector& From, const FVector& To){
+ using namespace ZSStillpointLayout; using namespace ZSStillpoint;
+ return FZSNav::Clear(ToPixel(From),ToPixel(To));
+}
+
 void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
+ using namespace ZSStillpointLayout; using namespace ZSStillpoint;
  FBuilder B;
  B.W=W;
  B.Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+ B.Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
  B.Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+ Nav();  // build the navigation grid now rather than on the first bot's first step
 
- // A very dim, shadowless fill so nothing is pitch black, plus a thin dark haze.
+ // A very dim, shadowless fill so nothing is pitch black, plus a thin dark haze that
+ // catches the light cones (volumetric fog).
  auto* Fill=W->SpawnActor<ADirectionalLight>();
  auto* FL=CastChecked<UDirectionalLightComponent>(Fill->GetLightComponent());
  FL->SetMobility(EComponentMobility::Movable);
@@ -212,61 +206,135 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  FL->SetIntensity(.35f);
  FL->SetLightColor(FLinearColor(.7,.8,1));
  FL->SetCastShadows(false);
+ FL->SetVolumetricScatteringIntensity(0);
  auto* Fog=W->SpawnActor<AExponentialHeightFog>()->GetComponent();
  Fog->SetMobility(EComponentMobility::Movable);
- Fog->SetFogDensity(.01f);
+ Fog->SetFogDensity(.015f);
+ Fog->SetFogHeightFalloff(.05f);
  Fog->SetFogInscatteringColor(FLinearColor(.02,.02,.025));
+ Fog->SetVolumetricFog(true);
+ Fog->SetVolumetricFogScatteringDistribution(.6f);
+ Fog->SetVolumetricFogExtinctionScale(.5f);
 
- // Floor and ceiling slabs over the whole map, with floor tile seams.
+ // Camera look: gentle bloom on the lights, vignette, ambient occlusion, a touch of grain
+ // and slightly muted colour. Applies everywhere (unbound).
+ auto* PP=W->SpawnActor<APostProcessVolume>();
+ PP->bUnbound=true;
+ FPostProcessSettings& S=PP->Settings;
+ S.bOverride_BloomIntensity=true; S.BloomIntensity=.8f;
+ S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.55f;
+ S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.85f;
+ S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=120;
+ S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=.12f;
+ S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(.88,.9,.95,1);
+ S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.08,1.08,1.08,1);
+
+ // Floor and ceiling slabs over the whole map, floor tile seams and ceiling beams.
  FVector2D Lo=ToWorld({30,870}), Hi=ToWorld({1100,30});
  FVector Mid((Lo.X+Hi.X)/2,(Lo.Y+Hi.Y)/2,0), Span(Hi.X-Lo.X,Hi.Y-Lo.Y,0);
  B.Box(TEXT("Floor"),FVector(Mid.X,Mid.Y,-25),FVector(Span.X,Span.Y,50),0,Floor);
  B.Box(TEXT("Ceiling"),FVector(Mid.X,Mid.Y,WallHeight+25),FVector(Span.X,Span.Y,50),0,Ceiling);
- for(double X=Lo.X;X<=Hi.X;X+=400) B.Box(TEXT("Seam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,0x8f8a83,false);
- for(double Y=Lo.Y;Y<=Hi.Y;Y+=400) B.Box(TEXT("Seam"),FVector(Mid.X,Y,.6),FVector(Span.X,3,1),0,0x8f8a83,false);
+ for(double X=Lo.X;X<=Hi.X;X+=200) B.Box(TEXT("FloorSeam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,FloorSeam,false);
+ for(double Y=Lo.Y;Y<=Hi.Y;Y+=200) B.Box(TEXT("FloorSeam"),FVector(Mid.X,Y,.6),FVector(Span.X,3,1),0,FloorSeam,false);
+ for(double X=Lo.X+250;X<=Hi.X;X+=500) B.Box(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,Beam,false);
 
- // Walls.
- B.Walls(Outer,true);
- B.Walls(RockBLink,true); B.Walls(RockBTop,true); B.Walls(RockEast,true);
- B.Walls(RockSouthW,true); B.Walls(RockSouthE,true);
- for(const auto& R:WallRuns) B.Walls(R,false);
+ // Walls, and pipes running along the outer wall and the big rock faces.
+ for(const FPoly& P:Walls) B.WallLine(P);
+ B.PipesAlong(Walls[0],true,true);
+ B.PipesAlong(Walls[3],false,false);  // RockEast
 
- // Cover: concrete crates with a yellow hazard band; tall ones read as stacked boxes.
- for(const FBlockDef& D:Blocks){
+ // Cover: concrete crates with a darker lid and a yellow hazard band.
+ for(const FBlock& D:Blocks){
   FVector2D C=ToWorld({(D.L+D.R)/2,(D.T+D.B)/2});
   FVector Size((D.B-D.T)*PxToCm,(D.R-D.L)*PxToCm,D.H*100);
   B.Box(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,Crate);
-  B.Box(TEXT("CoverBand"),FVector(C.X,C.Y,Size.Z-12),Size+FVector(4,4,-Size.Z+8),0,CrateBand,false);
+  B.Box(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z+2),FVector(Size.X+6,Size.Y+6,6),0,CrateLid,false);
+  B.Box(TEXT("CoverBand"),FVector(C.X,C.Y,Size.Z-18),FVector(Size.X+4,Size.Y+4,8),0,CrateBand,false);
  }
 
- // Sites: orange boundary and big letters.
- for(const TArray<FVector2D>* Site:{&SiteB,&SiteA})
-  for(int32 I=0;I<Site->Num();I++) B.Paint((*Site)[I],(*Site)[(I+1)%Site->Num()],12,SitePaint);
- PaintLetter(B,LetterB,false);
- PaintLetter(B,LetterA,true);
+ // Sites: orange boundary, big letters, and hidden markers for the objective rules.
+ for(const FPoly& Site:{FPoly{SiteB,Count(SiteB),true},FPoly{SiteA,Count(SiteA),true}})
+  for(int32 I=0;I<Site.N;I++) B.Stroke(Site.P[I],Site.P[(I+1)%Site.N],12,SitePaint);
+ Glyph(B,LetterB,'B',40,110,BPaint);
+ Glyph(B,LetterA,'A',40,110,SitePaint);
+ for(int32 I=0;I<2;I++){
+  FVector2D C=ToWorld(I?LetterB:LetterA);
+  auto* M=B.Box(TEXT("SiteMarker"),FVector(C.X,C.Y,1),FVector(10,10,2),0,SitePaint,false);
+  M->Tags.Add(I?FName(TEXT("ZS.SiteB")):FName(TEXT("ZS.SiteA")));
+  M->SetActorHiddenInGame(true);
+ }
 
- // Spawn rooms: dark floor pads, and the blue barrier curtains (visual only for now).
- for(const FVector2D& S:{SpawnAttack,SpawnDefend}){
-  FVector2D C=ToWorld(S);
+ // Spawn rooms: dark floor pads with their numbers, and the blue barrier curtains. The
+ // game mode shows and hides actors tagged SpawnBarrier during the buy phase.
+ FPx Pads[]={SpawnAttack,SpawnDefend};
+ for(int32 I=0;I<2;I++){
+  FVector2D C=ToWorld(Pads[I]);
   B.Box(TEXT("SpawnPad"),FVector(C.X,C.Y,.8),FVector(1000,1000,1.2),0,SpawnPad,false);
+  Glyph(B,{Pads[I].X-14,Pads[I].Y},'0',14,40,SpawnPaint);
+  Glyph(B,{Pads[I].X+14,Pads[I].Y},I?'2':'1',14,40,SpawnPaint);
  }
  for(const auto& Bar:Barriers){
-  // A see-through grid of thin blue bars, posts at both ends.
   for(int32 H=0;H<=6;H++) B.Run(TEXT("SpawnBarrier"),Bar[0],Bar[1],H*50,4,6,Barrier,false);
-  int32 Cols=FMath::Max(1,FMath::RoundToInt((Bar[1]-Bar[0]).Size()*PxToCm/100));
+  float Len=FMath::Sqrt(FMath::Square(Bar[1].X-Bar[0].X)+FMath::Square(Bar[1].Y-Bar[0].Y));
+  int32 Cols=FMath::Max(1,FMath::RoundToInt(Len*PxToCm/100));
   for(int32 I=0;I<=Cols;I++){
-   FVector2D C=ToWorld(Bar[0]+(Bar[1]-Bar[0])*(double(I)/Cols));
+   float T=float(I)/Cols;
+   FVector2D C=ToWorld({Bar[0].X+(Bar[1].X-Bar[0].X)*T,Bar[0].Y+(Bar[1].Y-Bar[0].Y)*T});
    B.Box(TEXT("SpawnBarrier"),FVector(C.X,C.Y,150),FVector(4,4,300),0,Barrier,false);
   }
-  for(const FVector2D& End:Bar){
+  for(const FPx& End:Bar){
    FVector2D C=ToWorld(End);
    B.Box(TEXT("BarrierPost"),FVector(C.X,C.Y,160),FVector(25,25,320),0,CrateBand);
   }
  }
 
- // Lights. Only the two spawn lights cast shadows, to keep the cost down.
- for(int32 I=0;I<Lights.Num();I++) B.CeilingLight(Lights[I],I<2);
- for(const FVector2D& A:Alarms) B.AlarmLamp(A);
+ // Lights, alarms, emergency lamps and breakers, all handed to the light rig, which runs
+ // the alert pulse and blackouts (ZSLights.h).
+ auto* Rig=W->SpawnActor<AZSLightRig>();
+ auto Light=[&](FVector At,float Candela,float Radius,FLinearColor Color,bool Shadows){
+  auto* PL=W->SpawnActor<APointLight>(At,FRotator::ZeroRotator);
+  auto* L=CastChecked<UPointLightComponent>(PL->GetLightComponent());
+  L->SetMobility(EComponentMobility::Movable);
+  L->SetIntensityUnits(ELightUnits::Candelas);
+  L->SetIntensity(Candela);
+  L->SetAttenuationRadius(Radius);
+  L->SetLightColor(Color);
+  L->SetCastShadows(Shadows);
+  return L;
+ };
+ for(int32 I=0;I<Count(Lights);I++){
+  FVector2D C=ToWorld(Lights[I]);
+  B.Box(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,Panel,false);
+  auto* Tube=B.Box(TEXT("LightTube"),FVector(C.X,C.Y,WallHeight-13),FVector(26,180,5),0,Fixture,false);
+  // Only the two spawn lights cast shadows, to keep the cost down.
+  auto* L=Light(FVector(C.X,C.Y,WallHeight-45),LightCandela,LightRadius,FLinearColor(1,.96,.9),I<2);
+  Tube->Tags.Add(TEXT("ZS.NoInstance"));  // the rig changes it, so it must stay its own actor
+  Rig->AddCeilingLight(L,Tube->GetStaticMeshComponent());
+ }
+ for(const FPx& A:Alarms){
+  FVector2D C=ToWorld(A);
+  auto* Lamp=B.Box(TEXT("AlarmLamp"),FVector(C.X,C.Y,320),FVector(40,40,40),0,Alarm,false);
+  Lamp->Tags.Add(TEXT("ZS.NoInstance"));
+  Rig->AddAlarm(Light(FVector(C.X,C.Y,320),25,600,FLinearColor(1,.08,.05),false),Lamp->GetStaticMeshComponent());
+  // Amber emergency lamp low on the wall below each alarm, dark until a blackout.
+  B.Box(TEXT("EmergencyLamp"),FVector(C.X,C.Y,45),FVector(24,24,14),0,CrateBand,false);
+  Rig->AddEmergencyLight(Light(FVector(C.X,C.Y,55),0,700,FLinearColor(1,.55,.15),false));
+ }
+ for(const FBreaker& K:Breakers){
+  FVector2D C=ToWorld(K.At);
+  FVector2D Face=ToWorld({K.At.X+K.Facing.X,K.At.Y+K.Facing.Y})-C; Face.Normalize();
+  double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Face.Y,Face.X));
+  auto* BreakerBox=B.Box(TEXT("Breaker"),FVector(C.X,C.Y,150),FVector(20,90,120),Yaw,Panel);
+  FVector2D LampAt=C+Face*12;
+  auto* Lamp=B.Box(TEXT("BreakerLamp"),FVector(LampAt.X,LampAt.Y,195),FVector(6,20,12),Yaw,0x30ff60,false);
+  BreakerBox->Tags.Add(TEXT("ZS.NoInstance")); Lamp->Tags.Add(TEXT("ZS.NoInstance"));
+  FVector2D Front=C+Face*120;
+  Rig->AddBreaker(BreakerBox,Lamp->GetStaticMeshComponent(),FVector(Front.X,Front.Y,100),FString(ANSI_TO_TCHAR(K.Name)));
+ }
+ Rig->Finish(CircuitRadiusPx*PxToCm);
+ // Build runs inside the player's BeginPlay, before the world has finished starting play,
+ // so make sure the actors that need to tick have begun play (it's a no-op if they have).
+ if(!Rig->HasActorBegunPlay()) Rig->DispatchBeginPlay();
 
  // Sentinels. AZSMode::ResetRound moves them to their start spots.
  for(int32 I=0;I<SentinelCount;I++){
@@ -275,5 +343,6 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   OutSentinels.Add(Bot);
   auto* V=B.Box(TEXT("Visor"),FVector(-28,0,148),FVector(8,65,22),0,0xffbf37,false);
   V->AttachToActor(Bot,FAttachmentTransformRules::KeepWorldTransform);
+  if(!Bot->HasActorBegunPlay()) Bot->DispatchBeginPlay();
  }
 }
