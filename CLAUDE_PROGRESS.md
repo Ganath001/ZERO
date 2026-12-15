@@ -13,6 +13,15 @@ Branch `claude/project-thread-svgk02`, merged to main. **Not compiled or run yet
 - `ZSArena.cpp`: the fill light / fog / post-process block moved out to ZSRender; Build now ends with `ZSRender::SetupEnvironment(W)` and `ZSInstancer::Consolidate(W)`. `ZSRange.cpp`: one `Consolidate` call at the end.
 - Config: Lumen, virtual shadow maps, Nanite, TSR, auto exposure on; `DefaultScalability.ini` keeps motion blur and chromatic aberration off at every level.
 
+## 2026-12-15: Clickable main menu (Slate) and a cleaner HUD
+
+ganath couldn't click anything in the old Canvas menu (it polled the mouse through the game's input, which didn't get clicks). **Not compiled or played yet.**
+
+- **New `SZSMenu`** (`ZSMenu.h/.cpp`): the main menu is now a real Slate widget. COMPETITIVE / FREE ROAM / RANGE are buttons (hover highlight in the mode's colour, hand cursor, click to start), plus RESUME mid-game and QUIT. Keys 1/2/3 pick a mode, Esc/M resume. Blurred dark column on the left over the live scene; rank and RP at the bottom.
+- `AZSHudPro::SyncMenu` adds it to the viewport while `AZSMode::bMenuOpen` is true, with UI-only input and the cursor showing, and on close removes it, hides the cursor, sets game-only input and gives focus back to the viewport so you can look, move and shoot. `AZSMode::ApplyMenuInput` is gone (the HUD owns input now). The Canvas menu (`DrawMenu`) is removed.
+- HUD: the slanted slabs are replaced with soft gradient fades (flatter, more modern).
+- Checked: `ZSHudPro.cpp` passes a GCC C++20 syntax check with stand-in headers; `ZSMenu.cpp` (Slate) was reviewed by hand only. The menu picture in docs is a mock-up of the Slate layout drawn with the same sizes, not a screenshot.
+
 ## 2026-12-15: New HUD, main menu and game modes (replaces the old HUD)
 
 Branch `claude/project-thread-sq9rbi`. ganath asked Claude to redo the UI (the old HUD was "too boxy, simple") and add a main menu with mode select, so this replaces Pooja's `ZSHud` and changes `ZSMode` and `ZSRunner`. **Not compiled or played yet** (no Unreal on Claude's machine). `ZSHudPro.cpp` was syntax-checked as C++20 with GCC against stand-in headers and rendered to pictures ([menu](docs/ui-preview-menu.png), [live round](docs/ui-preview-live.png), [other states](docs/ui-preview-states.png)); see `Tests/UI/README.md`. `ZSMode`, `ZSRunner` and `ZSRange` changes were reviewed by hand only.

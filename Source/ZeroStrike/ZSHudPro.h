@@ -6,6 +6,8 @@
 #include "ZSHudPro.generated.h"
 
 class UFont;
+class SWidget;
+class SZSMenu;
 class AZSMode;
 class AZSRunner;
 
@@ -16,8 +18,9 @@ class AZSRunner;
 // multi-kill banners, a Stillpoint minimap with spotted enemies, breaker prompts, a blackout
 // tag, round start and VICTORY / DEFEAT banners, and the buy-phase card.
 //
-// The main menu (game start, and Esc / M mid-game) picks the mode: Competitive, Free Roam or
-// Range (AZSMode::ChooseMode). Mouse hover and click, or W/S and Enter, or 1/2/3.
+// The main menu (game start, and Esc / M mid-game) is a Slate widget (ZSMenu.h) that this HUD
+// adds to the viewport with UI-only input and a visible cursor; it picks the mode
+// (AZSMode::ChooseMode). Mouse hover and click, or 1/2/3.
 //
 // Console: zs.ui.Crosshair 0 white, 1 cyan, 2 yellow, 3 red.
 //
@@ -31,6 +34,7 @@ class AZSHudPro : public AHUD {
 public:
  virtual void BeginPlay() override;
  virtual void DrawHUD() override;
+ virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
  // Snapshot of the game state the HUD shows, filled once a frame.
  struct FView {
@@ -75,7 +79,10 @@ private:
  void DrawPrompts(const FView& V);
  void DrawCards(const FView& V);
  void DrawBanners(const FView& V);
- void DrawMenu(const FView& V, AZSMode* M);
+ void SyncMenu(AZSMode* M);
+ void CloseMenuWidget();
+ TSharedPtr<SZSMenu> Menu;
+ TSharedPtr<SWidget> MenuHost;
 
  UPROPERTY() TObjectPtr<UFont> Roboto;
 
@@ -90,6 +97,6 @@ private:
  bool PrevLive=false, PrevResult=false, bDark=false;
  float RoundAge=99, ResultAge=99;
  int32 NearBreaker=-1;
- int32 MenuIndex=0; FVector2D LastMouse=FVector2D(-1,-1); float MenuHover[5]={};  // index into ZSStillpointLayout::Breakers within reach, or -1
+  // index into ZSStillpointLayout::Breakers within reach, or -1
  int32 RoundNumber=0; bool LastWon=false; int32 ResultKills=0;
 };

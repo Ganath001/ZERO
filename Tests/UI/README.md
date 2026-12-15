@@ -10,4 +10,4 @@ g++ -std=c++20 -w -ITests/UI/stub -ISource/ZeroStrike Tests/UI/harness.cpp -o /t
 /tmp/hud 0 > /tmp/s0.txt && python3 Tests/UI/rast.py /tmp/s0.txt /tmp/hud0.png [background.png]
 ```
 Scenes: 0 live fight, 1 practice, 2 buy phase, 3 victory, 4 low health + blackout + reload,
-5 main menu, 6 main menu mid-game, 7 Range, 8 Free Roam.
+7 Range, 8 Free Roam. The main menu is Slate (ZSMenu.cpp) and is not drawn by this harness.

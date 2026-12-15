@@ -18,6 +18,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Rendering/SlateRenderer.h"
 #include "InputCoreTypes.h"
+#include "ZSMenu.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SWeakWidget.h"
 
 static TAutoConsoleVariable<int32> CVarCrosshair(TEXT("zs.ui.Crosshair"),0,
  TEXT("Crosshair colour: 0 white, 1 cyan, 2 yellow, 3 red."));
@@ -190,7 +193,8 @@ void AZSHudPro::DrawHUD(){
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
  Track(V,M,A);
- if(V.MenuOpen){DrawMenu(V,M); return;}
+ SyncMenu(M);
+ if(V.MenuOpen) return;  // the Slate menu covers the screen
  DrawVignettes(V);
  DrawMinimap(V,M);
  DrawTopStrip(V);
@@ -297,9 +301,9 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  const float S=V.S,X=V.CX,Y=14*S,BoxW=150*S,BoxH=58*S,WingW=200*S,WingH=46*S,WY=Y+4*S;
 
  // Wings: you (teal) on the left, the sentinels (red) on the right.
- Panel(X-BoxW/2-WingW-6*S,WY,WingW,WingH,-14*S,Alpha(Ink,.2f),Alpha(Ink,.85f));
+ HGrad(X-BoxW/2-WingW-6*S,WY,WingW,WingH,Alpha(Ink,0),Alpha(Ink,.75f));
  HGrad(X-BoxW/2-WingW-6*S,WY+WingH-3*S,WingW,3*S,Alpha(Teal,0),Teal);
- Panel(X+BoxW/2+6*S,WY,WingW,WingH,14*S,Alpha(Ink,.85f),Alpha(Ink,.2f));
+ HGrad(X+BoxW/2+6*S,WY,WingW,WingH,Alpha(Ink,.75f),Alpha(Ink,0));
  HGrad(X+BoxW/2+6*S,WY+WingH-3*S,WingW,3*S,Red,Alpha(Red,0));
 
  const float MidY=WY+WingH/2-1*S;
@@ -475,7 +479,7 @@ void AZSHudPro::DrawKillFeed(const FView& V){
 
 void AZSHudPro::DrawVitals(const FView& V){
  const float S=V.S,X=22*S,Y=V.H-104*S,W=330*S,H=78*S;
- Panel(X,Y,W,H,10*S,Alpha(Ink,.9f),Alpha(Ink,.55f));
+ HGrad(X,Y,W,H,Alpha(Ink,.75f),Alpha(Ink,0));
  DrawRect(Teal,X,Y+6*S,3*S,H-12*S);
 
  const bool Low=V.HP<35;
@@ -538,7 +542,7 @@ void AZSHudPro::DrawAbilities(const FView& V){
 void AZSHudPro::DrawWeapon(const FView& V){
  const float S=V.S,W=310*S,H=78*S,X=V.W-22*S-W,Y=V.H-104*S;
  const FZSWeapon& Gun=ZSWeapons::List[V.Slot];
- Panel(X,Y,W,H,-10*S,Alpha(Ink,.55f),Alpha(Ink,.9f));
+ HGrad(X,Y,W,H,Alpha(Ink,0),Alpha(Ink,.75f));
  DrawRect(Gold,X+W-3*S,Y+6*S,3*S,H-12*S);
 
  const bool Low=V.Mag<=FMath::Max(1,V.Capacity/4);
@@ -757,163 +761,55 @@ void AZSHudPro::DrawBanners(const FView& V){
 }
 
 // ---------------------------------------------------------------------------------------------
-// Main menu: mode select
+// Main menu: a Slate widget (ZSMenu.h) shown while AZSMode::bMenuOpen is true
 
-namespace {
-struct FRank {int32 From; const TCHAR* Name;};
-const FRank Ranks[]={{0,TEXT("RECRUIT")},{100,TEXT("OPERATIVE")},{250,TEXT("SPECIALIST")},{450,TEXT("VETERAN")},{700,TEXT("ELITE")},{1000,TEXT("ZERO")}};
+void AZSHudPro::SyncMenu(AZSMode* M){
+ APlayerController* PC=GetOwningPlayerController();
+ UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+ if(!PC||!VP) return;
+ const bool Want=M&&M->bMenuOpen;
+ if(Want&&!Menu.IsValid()){
+  TWeakObjectPtr<AZSMode> WeakMode(M);
+  TWeakObjectPtr<APlayerController> WeakPC(PC);
+  Menu=SNew(SZSMenu,[WeakMode,WeakPC](int32 Action){
+    AZSMode* Mode=WeakMode.Get();
+    if(!Mode) return;
+    switch(Action){
+     case 1: Mode->ChooseMode(EZSPlay::Competitive); break;
+     case 2: Mode->ChooseMode(EZSPlay::FreeRoam); break;
+     case 3: Mode->ChooseMode(EZSPlay::Range); break;
+     case 4: Mode->CloseMenu(); break;
+     case 5: if(WeakPC.IsValid()) WeakPC->ConsoleCommand(TEXT("quit")); break;
+    }
+   })
+   .CanResume(M->Play!=EZSPlay::None).RP(M->RP).Current(int32(M->Play));
+  MenuHost=SNew(SWeakWidget).PossiblyNullContent(Menu);
+  VP->AddViewportWidgetContent(MenuHost.ToSharedRef(),100);
+  // UI-only input with the cursor showing: Slate gets every click and hover.
+  FInputModeUIOnly In;
+  In.SetWidgetToFocus(Menu);
+  In.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+  PC->SetInputMode(In);
+  PC->bShowMouseCursor=true;
+ }else if(!Want&&Menu.IsValid()){
+  CloseMenuWidget();
+ }
 }
 
-void AZSHudPro::DrawMenu(const FView& V,AZSMode* M){
- const float S=V.S,W=V.W,H=V.H;
- APlayerController* PC=GetOwningPlayerController();
- const bool CanResume=V.Play!=0;
-
- // Items: three modes, then Resume (mid-game only) and Quit.
- struct FItem {const TCHAR* Title; const TCHAR* Sub; const TCHAR* Tag; FLinearColor C; int32 Action;};
- TArray<FItem> Items;
- Items.Add({TEXT("COMPETITIVE"),TEXT("5 sentinels  -  2 minute rounds  -  ranked RP"),TEXT("RANKED"),Red,1});
- Items.Add({TEXT("FREE ROAM"),TEXT("Stillpoint to yourself  -  no enemies  -  learn the angles"),TEXT("EXPLORE"),Teal,2});
- Items.Add({TEXT("RANGE"),TEXT("Still targets at 10 to 40 m  -  they never shoot back"),TEXT("PRACTICE"),Gold,3});
- if(CanResume) Items.Add({TEXT("RESUME"),TEXT(""),TEXT(""),Bone,4});
- Items.Add({TEXT("QUIT"),TEXT(""),TEXT(""),Dim,5});
- MenuIndex=FMath::Clamp(MenuIndex,0,Items.Num()-1);
-
- // Backdrop: the live scene behind a heavy ink gradient, with slanted accent bands.
- DrawRect(FLinearColor(0,0,0,.35f),0,0,W,H);
- HGrad(0,0,W*.62f,H,WithA(Ink,.97f),WithA(Ink,.6f));
- HGrad(W*.62f,0,W*.38f,H,WithA(Ink,.6f),WithA(Ink,.25f));
- const float Drift=FMath::Sin(V.T*.4f)*12*S;
- auto Band=[&](float X0,float Wd,FLinearColor C){
-  Quad(FVector2D(X0+Drift+160*S,0),FVector2D(X0+Drift+160*S+Wd,0),FVector2D(X0+Drift+Wd,H),FVector2D(X0+Drift,H),Alpha(C,0),Alpha(C,0),C,C);
- };
- Band(W*.60f,46*S,Alpha(Red,.22f));
- Band(W*.60f+60*S,6*S,Alpha(Red,.55f));
- Band(W*.60f+80*S,2*S,Alpha(Teal,.5f));
- DrawRect(Alpha(Red,.9f),0,0,W,3*S);
-
- // Title.
- const float TX=120*S, TY=150*S;
- const float ZW=Text(TEXT("ZERO"),TX,TY,124*S,Bone).X;
- Text(TEXT("STRIKE"),TX+ZW+22*S,TY,124*S,Red);
- DrawRect(Red,TX,TY+64*S,90*S,5*S);
- Text(TEXT("TACTICAL SHOOTER   //   STILLPOINT UNDERGROUND"),TX+104*S,TY+67*S,14*S,Dim,EAlign::Left,false);
-
- // Rating badge, top right.
- int32 Tier=0; for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Ranks);++I) if(V.RP>=Ranks[I].From) Tier=I;
- const int32 Next=Tier+1<(int32)UE_ARRAY_COUNT(Ranks)?Ranks[Tier+1].From:Ranks[Tier].From+500;
- const float BX=W-380*S, BY=60*S;
- Panel(BX,BY,300*S,74*S,-12*S,Alpha(Ink,.6f),Alpha(Ink,.95f));
- Diamond(BX+46*S,BY+37*S,24*S,Alpha(Gold,.25f)); Diamond(BX+46*S,BY+37*S,17*S,Gold); Diamond(BX+46*S,BY+37*S,8*S,Alpha(Ink,1));
- Text(Ranks[Tier].Name,BX+84*S,BY+24*S,20*S,Bone);
- Text(FString::Printf(TEXT("%d RP"),V.RP),BX+276*S,BY+24*S,14*S,Gold,EAlign::Right);
- const float Prog=FMath::Clamp(float(V.RP-Ranks[Tier].From)/FMath::Max(1,Next-Ranks[Tier].From),0.f,1.f);
- DrawRect(Alpha(Bone,.12f),BX+84*S,BY+48*S,192*S,5*S);
- HGrad(BX+84*S,BY+48*S,192*S*Prog,5*S,Alpha(Gold,.5f),Gold);
- Text(FString::Printf(TEXT("NEXT  %d"),Next),BX+276*S,BY+62*S,10*S,Dim,EAlign::Right,false);
-
- // Mouse.
- float MX=-1,MY=-1; const bool HasMouse=PC&&PC->GetMousePosition(MX,MY);
- const bool Moved=HasMouse&&FVector2D::DistSquared(FVector2D(MX,MY),LastMouse)>1;
- if(HasMouse) LastMouse=FVector2D(MX,MY);
- const bool Click=PC&&PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
- int32 Clicked=-1;
-
- // Mode cards.
- const float CX=120*S, CW=620*S, CH=104*S, Gap=14*S, Y0=300*S;
- float SmallY=0;
- for(int32 I=0;I<Items.Num();++I){
-  const FItem& It=Items[I];
-  const bool Big=It.Action<=3;
-  float X,Y,Wd,Ht;
-  if(Big){X=CX; Y=Y0+I*(CH+Gap); Wd=CW; Ht=CH;}
-  else{
-   const int32 K=I-3;  // small buttons share one row
-   X=CX+K*200*S; Y=Y0+3*(CH+Gap)+8*S; Wd=184*S; Ht=48*S; SmallY=Y;
-  }
-  const bool Over=HasMouse&&MX>=X&&MX<=X+Wd&&MY>=Y&&MY<=Y+Ht;
-  if(Over&&Moved) MenuIndex=I;
-  if(Over&&Click) Clicked=I;
-  const bool Sel=I==MenuIndex;
-  float& Hv=MenuHover[FMath::Min(I,4)];
-  Hv=FMath::FInterpTo(Hv,Sel?1.f:0.f,V.Dt,14.f);
-  const float OX=Hv*14*S;
-  const FLinearColor Fill=FMath::Lerp(FLinearColor(.05f,.08f,.11f,.78f),FLinearColor(.1f,.14f,.18f,.95f),Hv);
-  if(Big){
-   Panel(X+OX,Y,Wd,Ht,-16*S,Fill,WithA(Ink,.9f));
-   HGrad(X+OX,Y,Wd*.55f,Ht,Alpha(It.C,.16f*Hv),Alpha(It.C,0));
-   DrawRect(It.C,X+OX+16*S,Y,(4+4*Hv)*S,Ht);
-   Text(FString::Printf(TEXT("0%d"),I+1),X+OX+46*S,Y+30*S,14*S,Alpha(It.C,.6f+.4f*Hv));
-   Text(It.Title,X+OX+82*S,Y+40*S,38*S,FMath::Lerp(Alpha(Bone,.8f),Bone,Hv));
-   Text(It.Sub,X+OX+84*S,Y+76*S,14*S,Dim,EAlign::Left,false);
-   // Tag chip and arrow.
-   const FSlateFontInfo TF=Font(11*S);
-   const float TW=Measure(It.Tag,TF).X+20*S, TXp=X+OX+Wd-TW-50*S;
-   DrawRect(Alpha(It.C,.15f+.2f*Hv),TXp,Y+18*S,TW,22*S);
-   Text(It.Tag,TXp+TW/2,Y+29*S,11*S,It.C,EAlign::Centre,true,0);
-   if(Hv>.05f){
-    const float AX=X+OX+Wd-34*S, AY=Y+Ht/2;
-    Line(AX-6*S,AY-12*S,AX+6*S,AY,3*S,Alpha(It.C,Hv),false); Line(AX+6*S,AY,AX-6*S,AY+12*S,3*S,Alpha(It.C,Hv),false);
-   }
-   if(Sel) Frame(X+OX+16*S,Y,Wd-16*S,Ht,1*S,Alpha(It.C,.35f*Hv));
-  }else{
-   Panel(X+OX*.5f,Y,Wd,Ht,-10*S,Fill,WithA(Ink,.9f));
-   DrawRect(Alpha(It.C,.4f+.6f*Hv),X+OX*.5f+10*S,Y+Ht-3*S,Wd-10*S,3*S);
-   Text(It.Title,X+OX*.5f+Wd/2,Y+Ht/2,18*S,FMath::Lerp(Dim,Bone,Hv),EAlign::Centre);
-  }
+void AZSHudPro::CloseMenuWidget(){
+ if(UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr){
+  if(MenuHost.IsValid()) VP->RemoveViewportWidgetContent(MenuHost.ToSharedRef());
  }
-
- // Info panel for the selected mode.
- const FItem& Pick=Items[MenuIndex];
- if(Pick.Action<=3){
-  const float PX=W-560*S, PY=300*S, PW=440*S, PH=342*S;
-  Panel(PX,PY,PW,PH,0,WithA(Ink,.8f),WithA(Ink,.92f));
-  DrawRect(Pick.C,PX,PY,PW,4*S);
-  Frame(PX,PY,PW,PH,1*S,Alpha(Bone,.12f));
-  Text(Pick.Title,PX+28*S,PY+44*S,30*S,Bone);
-  Text(Pick.Tag,PX+PW-28*S,PY+44*S,12*S,Pick.C,EAlign::Right);
-  const TCHAR* Lines[3][4]={
-   {TEXT("Clear all 5 sentinels before the 2:00 clock runs out."),TEXT("They hold A, B and defender spawn, call you out and flank."),TEXT("Cut a breaker (E) to black out a circuit and blind them."),TEXT("Win +25 RP, lose -15 RP. Rounds roll on automatically.")},
-   {TEXT("Stillpoint with no enemies and no clock."),TEXT("Walk every lane, site and spawn at your own pace."),TEXT("Try the breakers and see the blackout from both sides."),TEXT("Good for learning angles and sight lines.")},
-   {TEXT("Five lanes with targets at 10, 15, 20, 30 and 40 m."),TEXT("Targets stand still and never shoot back."),TEXT("A downed target stands back up after 1.5 seconds."),TEXT("Hits, eliminations and accuracy are tracked live.")}};
-  for(int32 L=0;L<4;++L){
-   const float LY=PY+100*S+L*44*S;
-   Diamond(PX+36*S,LY,4*S,Pick.C);
-   Text(Lines[Pick.Action-1][L],PX+52*S,LY,15*S,Alpha(Bone,.85f),EAlign::Left,false);
-  }
-  // Play button inside the panel.
-  const float BtnY=PY+PH-74*S, BtnW=PW-56*S;
-  const bool OverBtn=HasMouse&&MX>=PX+28*S&&MX<=PX+28*S+BtnW&&MY>=BtnY&&MY<=BtnY+50*S;
-  if(OverBtn&&Click) Clicked=MenuIndex;
-  Panel(PX+28*S,BtnY,BtnW,50*S,-10*S,Alpha(Pick.C,OverBtn?1.f:.85f),Alpha(FLinearColor(Pick.C.R*.7f,Pick.C.G*.7f,Pick.C.B*.7f,1),OverBtn?1.f:.85f));
-  Text(V.Play==Pick.Action?TEXT("RESTART"):TEXT("PLAY"),PX+28*S+BtnW/2,BtnY+25*S,22*S,FLinearColor(.02f,.03f,.04f,1),EAlign::Centre,true,0);
+ Menu.Reset(); MenuHost.Reset();
+ // Give the game the mouse back: hidden cursor, captured for looking, game keys live.
+ if(APlayerController* PC=GetOwningPlayerController()){
+  PC->bShowMouseCursor=false;
+  PC->SetInputMode(FInputModeGameOnly());
  }
+ if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
+}
 
- // Key hints.
- const float HY=H-54*S;
- float HX=120*S;
- HX+=KeyCap(TEXT("W / S"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("SELECT"),HX+12*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
- HX+=KeyCap(TEXT("ENTER"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("PLAY"),HX+10*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
- HX+=KeyCap(TEXT("1 2 3"),HX+24*S,HY,24*S)+10*S; HX+=Text(TEXT("QUICK PICK"),HX+12*S,HY,12*S,Dim,EAlign::Left,false).X+40*S;
- if(CanResume){HX+=KeyCap(TEXT("ESC"),HX+20*S,HY,24*S)+10*S; Text(TEXT("RESUME"),HX+8*S,HY,12*S,Dim,EAlign::Left,false);}
- (void)SmallY;
-
- // Keyboard.
- if(PC){
-  if(PC->WasInputKeyJustPressed(EKeys::W)||PC->WasInputKeyJustPressed(EKeys::Up)) MenuIndex=(MenuIndex+Items.Num()-1)%Items.Num();
-  if(PC->WasInputKeyJustPressed(EKeys::S)||PC->WasInputKeyJustPressed(EKeys::Down)) MenuIndex=(MenuIndex+1)%Items.Num();
-  if(PC->WasInputKeyJustPressed(EKeys::Enter)||PC->WasInputKeyJustPressed(EKeys::SpaceBar)) Clicked=MenuIndex;
-  if(PC->WasInputKeyJustPressed(EKeys::One)) Clicked=0;
-  if(PC->WasInputKeyJustPressed(EKeys::Two)) Clicked=1;
-  if(PC->WasInputKeyJustPressed(EKeys::Three)) Clicked=2;
-  if(CanResume&&V.MenuAge>.15f&&(PC->WasInputKeyJustPressed(EKeys::Escape)||PC->WasInputKeyJustPressed(EKeys::M))) {M->CloseMenu(); return;}
- }
- if(Clicked<0||V.MenuAge<.15f) return;
- switch(Items[Clicked].Action){
-  case 1: M->ChooseMode(EZSPlay::Competitive); break;
-  case 2: M->ChooseMode(EZSPlay::FreeRoam); break;
-  case 3: M->ChooseMode(EZSPlay::Range); break;
-  case 4: M->CloseMenu(); break;
-  case 5: if(PC) PC->ConsoleCommand(TEXT("quit")); break;
- }
+void AZSHudPro::EndPlay(const EEndPlayReason::Type Reason){
+ if(Menu.IsValid()) CloseMenuWidget();
+ Super::EndPlay(Reason);
 }
