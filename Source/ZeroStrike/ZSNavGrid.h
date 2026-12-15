@@ -194,14 +194,14 @@ struct FZSNavGrid {
  int CountReachable(const FZSNavPoint& From) const {
   int S=NearestWalkable(From);
   if(S<0) return 0;
-  std::vector<uint8_t> Seen(W*H,0); std::vector<int> Q{S}; Seen[S]=1;
+  std::vector<uint8_t> Visited(W*H,0); std::vector<int> Q{S}; Visited[S]=1;
   for(size_t K=0;K<Q.size();K++){
    int I=Q[K],X=I%W,Y=I/W;
    for(int D=0;D<4;D++){
     int NX=X+(D==0)-(D==1), NY=Y+(D==2)-(D==3);
     if(!In(NX,NY)) continue;
     int N=Index(NX,NY);
-    if(!Seen[N]&&!Blocked[N]){Seen[N]=1;Q.push_back(N);}
+    if(!Visited[N]&&!Blocked[N]){Visited[N]=1;Q.push_back(N);}
    }
   }
   return (int)Q.size();

@@ -18,7 +18,7 @@ int main(){
  for(auto& S:Spots){char B[96]; std::snprintf(B,96,"%s is standable",S.Name); Check(FZSNav::Standable(S.P),B);}
  for(const FPx& L:Lights){
   bool Ok=FZSNav::InPoly(L,Outer,Count(Outer));
-  for(const FPoly& W:Walls) if(W.Closed&&W.P!=Outer&&FZSNav::InPoly(L,W.P,W.N)) Ok=false;
+  for(const FZSPoly& W:Walls) if(W.Closed&&W.P!=Outer&&FZSNav::InPoly(L,W.P,W.N)) Ok=false;
   Check(Ok,"ceiling light is inside the facility, not over rock");
  }
  // Every spot reaches every other spot, every leg of the path is walkable, and no path is absurdly long.
