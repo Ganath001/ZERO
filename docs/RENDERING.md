@@ -6,12 +6,18 @@ Owned by Claude's rendering thread. Files: `ZSRender.h/.cpp`, `ZSInstancer.h/.cp
 **Status: written without Unreal, not compiled or run yet.** Every number below is a first
 guess to tune by eye in the editor.
 
-## Look: an enclosed retro shelter
+## Look: an underground research bunker
 No sky, sun or clouds. `ZSRender::SetupEnvironment(World)` runs at the end of `ZSArena::Build`:
-- **Fixtures**: every near-white point light becomes a slightly green-white fluorescent tube
-  (about 3 in 4) or a warm sodium lamp (1 in 4), chosen from its position. Tube-sized source
-  for soft shadows, extra Lumen bounce, glow in the haze. Tagged `ZS.Fixture`. Red alarms and
-  amber emergency lamps are left alone.
+- **Fixtures**: every near-white point light becomes a neutral 5000 K panel (about 3 in 4) or
+  a warmer 3800 K one (1 in 4), chosen from its position. Panel-sized source for soft
+  shadows, screen-space contact shadows, extra Lumen bounce, glow in the haze. Tagged
+  `ZS.Fixture`. Red alarms and amber emergency lamps are left alone.
+- **Cove LEDs** (so ceilings are never black): along every closed Stillpoint wall polygon, on
+  the room side, a warm LED strip on a graphite bracket at 550 cm (just under the kit's wall
+  cove lip) with a shadowless rect light per strip of up to 8 m, aimed up and out to wash the
+  ceiling; plus a thin teal guide strip at 34 cm. Emissive looks `MI_Kit_LedWarm`,
+  `MI_Kit_LedTeal`, `MI_Kit_Graphite` from the environment kit when imported, flat colours
+  otherwise. Rect lights tagged `ZS.Cove`. Tune `CoveCandelaPerM` in `ZSRender.cpp`.
 - **Fill**: a 0.25 lux shadowless directional light so corners are never pitch black when
   Lumen is off. It adds no Lumen bounce.
 - **Haze**: thin warm-grey height fog starting at 8 m, volumetric on High/Ultra.
@@ -36,7 +42,9 @@ the editor nothing is applied until you type a command. The settings menu can ca
 | High | 2 | GI + reflections | virtual shadow maps | 100% | 16 | 8.3 ms (120 fps) |
 | Ultra | 3 | GI + reflections, higher quality | virtual shadow maps | 100% | all (up to 64) | 11 ms |
 
-Every preset: TSR, VSync off (latency), no motion blur or chromatic aberration, sharpening.
+Ultra also sharpens virtual shadow maps one level, halves the volumetric haze grid size
+(crisper light shafts), doubles TSR history resolution (less shimmer on thin edges) and
+traces Lumen reflections on rougher metal. Every preset: TSR, VSync off (latency), no motion blur or chromatic aberration, sharpening.
 Target: 120 fps or more at High on a mid-range gaming GPU at 1440p; Low for 240 Hz or old GPUs.
 Budget split at High: ~2 ms base pass and shadows, ~3 ms Lumen, ~1 ms haze and post, rest
 for TSR, UI and headroom. Measure with `stat unit`, `stat gpu` and `ProfileGPU`.
@@ -53,7 +61,10 @@ those tags if gameplay must find or change it on its own. `zs.gfx.Instancing 0` 
 merge off for debugging (takes effect on the next map build).
 
 ## For imported art (environment kit)
-- Enable Nanite on environment meshes on import; give non-Nanite props 3 LODs.
+- Nanite: the kit's import sets it on the baked Stillpoint meshes. For anything else under
+  `/Game/Environment`, run `Tools/Render/enable_nanite.py` in the editor (on above 2,000
+  triangles). Give non-Nanite props 3 LODs.
+- Pipeline-state precaching is on, so first use of a material shouldn't hitch mid-round.
 - Share one material instance per surface type so instancing groups stay few.
 - Textures: 2K max for walls and floors, 1K for props, BC7/BC5 normals, mips on.
 

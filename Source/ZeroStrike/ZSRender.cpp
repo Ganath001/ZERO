@@ -6,6 +6,14 @@
 #include "Engine/GameInstance.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
+#include "Engine/RectLight.h"
+#include "Components/RectLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+#include "ZSNav.h"
+#include "ZSStillpointLayout.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
@@ -25,9 +33,18 @@
 namespace {
 constexpr float FillLux=.25f;  // shadowless top-down fill, keeps shade readable
 
-// Ceiling fixture tones: most are slightly green-white fluorescent tubes, about one in four
-// is an old warm sodium lamp. Picked from the light's position, so it never changes.
-const FLinearColor Fluorescent(.9f,1.f,.93f), Sodium(1.f,.7f,.38f);
+// Ceiling fixture tones: research-facility neutral white (about 5000 K), with about one in
+// four a warmer 3800 K panel so warm concrete reads warm. Picked from the light's position.
+const FLinearColor Neutral(1.f,.97f,.93f), Warm(1.f,.84f,.66f);
+
+// Cove LEDs: a strip under the cornice of every wall face, shining up and out so the
+// ceiling is lit (no black ceilings) and walls get a soft gradient. A thin teal guide strip
+// runs above the kick plate. Emissive looks come from the kit if imported.
+constexpr float CoveDrop=50.f;          // cm below the ceiling: just under the kit wall cove lip
+constexpr float CoveMaxRun=800.f;       // longest strip one rect light covers, cm
+constexpr float CoveCandelaPerM=14.f;   // rect light brightness per metre of strip
+constexpr float CoveRadius=650.f;       // cm
+const FLinearColor CoveColor(1.f,.9f,.78f), TealGuide(.1f,.75f,.72f);
 
 template<class T> T* FindOrSpawn(UWorld* W, TFunctionRef<bool(T*)> Accept){
  for(TActorIterator<T> It(W);It;++It) if(IsValid(*It)&&Accept(*It)) return *It;
@@ -36,6 +53,112 @@ template<class T> T* FindOrSpawn(UWorld* W, TFunctionRef<bool(T*)> Accept){
 template<class T> T* FindOrSpawn(UWorld* W){return FindOrSpawn<T>(W,[](T*){return true;});}
 
 bool IsWhite(const FLinearColor& C){return C.R>.8f&&C.G>.8f&&C.B>.75f;}
+
+// Layout pixel to world cm (same mapping as ZSArena).
+FVector2D CoveToWorld(ZSStillpointLayout::FPx P){
+ using namespace ZSStillpointLayout;
+ return FVector2D(-(P.Y-MapCentre.Y)*PxToCm,(P.X-MapCentre.X)*PxToCm);
+}
+
+// An emissive kit material if the environment kit provides one, else a flat-colour
+// instance of the engine's basic material. Looked up once per name.
+UMaterialInterface* LedMaterial(UWorld* W,const TCHAR* KitName,const FLinearColor& Color){
+ static TMap<FString,TWeakObjectPtr<UMaterialInterface>> Cache;
+ const FString Key=FString::Printf(TEXT("%s_%p"),KitName,W);
+ if(auto* Hit=Cache.Find(Key)) if(Hit->IsValid()) return Hit->Get();
+ const FString Path=FString::Printf(TEXT("/Game/Environment/Kit/Materials/MI_Kit_%s.MI_Kit_%s"),KitName,KitName);
+ UMaterialInterface* M=nullptr;
+ if(FPackageName::DoesPackageExist(FString::Printf(TEXT("/Game/Environment/Kit/Materials/MI_Kit_%s"),KitName)))
+  M=LoadObject<UMaterialInterface>(nullptr,*Path);
+ if(!M)
+  if(auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
+   auto* D=UMaterialInstanceDynamic::Create(Base,W);
+   D->SetVectorParameterValue(TEXT("Color"),Color);
+   M=D;
+  }
+ Cache.Add(Key,M);
+ return M;
+}
+
+AStaticMeshActor* Strip(UWorld* W,UStaticMesh* Cube,const TCHAR* Tag,const FVector& Centre,const FVector& Size,double Yaw,UMaterialInterface* M){
+ auto* A=W->SpawnActor<AStaticMeshActor>(Centre,FRotator(0,Yaw,0));
+ if(!A) return nullptr;
+ auto* C=A->GetStaticMeshComponent();
+ C->SetMobility(EComponentMobility::Movable);
+ C->SetStaticMesh(Cube);
+ A->SetActorScale3D(Size/100);
+ C->SetCollisionProfileName(TEXT("NoCollision"));
+ C->SetCastShadow(false);
+ if(M) C->SetMaterial(0,M);
+ A->Tags.Add(Tag);  // not a "ZS." tag, so ZSInstancer merges the strips
+ return A;
+}
+
+// Spawns cove strips and their up-lights along every closed wall polygon of Stillpoint.
+void BuildCoveLighting(UWorld* W){
+ using namespace ZSStillpointLayout;
+ // Remove the previous set, so re-running the setup doesn't stack them.
+ for(TActorIterator<AActor> It(W);It;++It)
+  if(It->ActorHasTag(TEXT("ZS.Cove"))||It->ActorHasTag(TEXT("CoveStrip"))||It->ActorHasTag(TEXT("CoveBracket"))||It->ActorHasTag(TEXT("GuideStrip")))
+   It->Destroy();  // loose strips, or the instanced groups ZSInstancer made from them
+
+ UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+ if(!Cube) return;
+ UMaterialInterface* Glow=LedMaterial(W,TEXT("LedWarm"),CoveColor);
+ UMaterialInterface* Guide=LedMaterial(W,TEXT("LedTeal"),TealGuide);
+ UMaterialInterface* Bracket=LedMaterial(W,TEXT("Graphite"),FLinearColor(.08f,.085f,.09f));
+ int32 Lights=0;
+ for(const FZSPoly& Poly:Walls){
+  if(!Poly.Closed) continue;
+  const bool Outer=&Poly==&Walls[0];  // the facility shell: lit side faces in; rocks face out
+  for(int32 I=0;I<Poly.N;I++){
+   const FPx PA=Poly.P[I], PB=Poly.P[(I+1)%Poly.N];
+   const FVector2D A=CoveToWorld(PA), B=CoveToWorld(PB), D=B-A;
+   const double Len=D.Size();
+   if(Len<250) continue;
+   const FVector2D Dir=D/Len, Right(-Dir.Y,Dir.X);
+   // Which side is the room? Probe 1.5 m to the right of the middle, in pixels.
+   const FVector2D Probe=(A+B)/2+Right*150;
+   const FPx PP={float(Probe.Y/PxToCm+MapCentre.X),float(-Probe.X/PxToCm+MapCentre.Y)};
+   const bool RightIsInside=FZSNav::InPoly(PP,Poly.P,Poly.N);
+   const FVector2D Into=(RightIsInside==Outer)?Right:-Right;
+   const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Dir.Y,Dir.X));
+   const double FaceYaw=FMath::RadiansToDegrees(FMath::Atan2(Into.Y,Into.X));
+   // Keep clear of the corner pillars.
+   const double Inset=PillarSize/2+20, Usable=Len-2*Inset;
+   if(Usable<150) continue;
+   const int32 Pieces=FMath::CeilToInt(Usable/CoveMaxRun);
+   const double PieceLen=Usable/Pieces;
+   for(int32 K=0;K<Pieces;K++){
+    const FVector2D Mid=A+Dir*(Inset+PieceLen*(K+.5))+Into*(WallThick/2+14);
+    const FVector2D GuideMid=A+Dir*(Inset+PieceLen*(K+.5))+Into*(WallThick/2+3);
+    const float Z=WallHeight-CoveDrop;
+    Strip(W,Cube,TEXT("CoveBracket"),FVector(Mid.X,Mid.Y,Z-5),FVector(PieceLen,26,8),Yaw,Bracket);
+    Strip(W,Cube,TEXT("CoveStrip"),FVector(Mid.X,Mid.Y,Z),FVector(PieceLen-10,8,2),Yaw,Glow);
+    Strip(W,Cube,TEXT("GuideStrip"),FVector(GuideMid.X,GuideMid.Y,34),FVector(PieceLen,2,2.5),Yaw,Guide);
+    // Up-light: faces up and out from the wall, shadowless (cheap), lights the ceiling.
+    auto* RL=W->SpawnActor<ARectLight>(FVector(Mid.X,Mid.Y,Z+3),FRotator(65,FaceYaw,0));
+    if(!RL) continue;
+    auto* L=CastChecked<URectLightComponent>(RL->GetLightComponent());
+    L->SetMobility(EComponentMobility::Movable);
+    L->SetIntensityUnits(ELightUnits::Candelas);
+    L->SetIntensity(CoveCandelaPerM*PieceLen/100);
+    L->SetAttenuationRadius(CoveRadius);
+    L->SetSourceWidth(PieceLen);
+    L->SetSourceHeight(4);
+    L->SetBarnDoorAngle(60);
+    L->SetBarnDoorLength(10);
+    L->SetLightColor(CoveColor);
+    L->SetCastShadows(false);
+    L->SetVolumetricScatteringIntensity(.4f);
+    L->SetIndirectLightingIntensity(1.f);
+    RL->Tags.Add(TEXT("ZS.Cove"));
+    Lights++;
+   }
+  }
+ }
+ UE_LOG(LogTemp,Log,TEXT("ZSRender: %d cove lights"),Lights);
+}
 }
 
 void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
@@ -59,18 +182,23 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
  // light (red alarms and amber emergency lamps are left as the map made them).
  for(TActorIterator<APointLight> It(W);It;++It){
   auto* L=Cast<UPointLightComponent>(It->GetLightComponent());
-  if(!L||!IsWhite(L->GetLightColor())) continue;
+  if(!L||!(It->ActorHasTag(TEXT("ZS.Fixture"))||IsWhite(L->GetLightColor()))) continue;
   const FVector P=It->GetActorLocation();
   const uint32 H=GetTypeHash(FIntVector(FMath::RoundToInt(P.X/100),FMath::RoundToInt(P.Y/100),0));
-  L->SetLightColor(H%4==0?Sodium:Fluorescent);
-  L->SetSourceRadius(12.f);         // tube-sized: softer shadow edges
-  L->SetSourceLength(H%4==0?0.f:150.f);
+  L->SetLightColor(H%4==0?Warm:Neutral);
+  L->SetSourceRadius(10.f);         // panel-sized: softer shadow edges
+  L->SetSourceLength(150.f);
+  L->ContactShadowLength=.04f;      // screen-space contact shadows ground props and bodies
+  L->MarkRenderStateDirty();
   L->SetIndirectLightingIntensity(1.3f);
   L->SetVolumetricScatteringIntensity(1.5f);
   It->Tags.AddUnique(TEXT("ZS.Fixture"));
  }
  if(UZSGraphics* G=W->GetGameInstance()?W->GetGameInstance()->GetSubsystem<UZSGraphics>():nullptr)
   G->ApplyFixtureShadows(W);
+
+ // Cove LEDs along the Stillpoint walls (only for maps built from ZSStillpointLayout).
+ BuildCoveLighting(W);
 
  // Haze: thin, warm-grey, mostly near the floor; volumetric so fixtures throw light cones
  // (r.VolumetricFog is on at High/Ultra only). Starts at 8 m so close fights stay crisp.
@@ -117,13 +245,13 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   // Screen-space AO, used where Lumen is off.
   S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.65f;
   S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=90;
-  // Grade: a worn-shelter look of its own. Warm, slightly creamy highlights, faintly teal
-  // shadows, a touch less saturation in the shadows, gentle contrast.
+  // Grade: an original research-bunker look. Neutral graphite midtones, slightly warm
+  // highlights on concrete, faintly teal shadows, gentle contrast.
   S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(1.f,1.f,1.f,.95f);
   S.bOverride_ColorSaturationShadows=true; S.ColorSaturationShadows=FVector4(1.f,1.f,1.f,.85f);
   S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.f,1.f,1.f,1.06f);
-  S.bOverride_ColorGainHighlights=true; S.ColorGainHighlights=FVector4(1.04f,1.f,.93f,1.f);
-  S.bOverride_ColorGainShadows=true; S.ColorGainShadows=FVector4(.96f,1.f,1.02f,1.f);
+  S.bOverride_ColorGainHighlights=true; S.ColorGainHighlights=FVector4(1.03f,1.f,.95f,1.f);
+  S.bOverride_ColorGainShadows=true; S.ColorGainShadows=FVector4(.95f,1.f,1.03f,1.f);
  }
 }
 
@@ -235,6 +363,13 @@ void UZSGraphics::ApplyPreset(EZSGraphicsPreset P, bool bSave){
  SetCVar(TEXT("r.Shadow.Virtual.Enable"),V.VSM);
  SetCVar(TEXT("r.Tonemapper.Sharpen"),V.Sharpen);
  SetCVar(TEXT("r.DistanceFieldShadowing"),V.DistanceFieldShadow);
+ // Image quality per preset: shadow resolution, haze resolution, TSR history.
+ const int32 L=V.Overall;
+ SetCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),L>=3?-1.f:(L==2?-.5f:0.f));
+ SetCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),L>=3?-.5f:0.f);
+ SetCVar(TEXT("r.VolumetricFog.GridPixelSize"),L>=3?8:16);
+ SetCVar(TEXT("r.TSR.History.ScreenPercentage"),L>=3?200.f:100.f);  // steadier edges, less shimmer
+ SetCVar(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),L>=3?.5f:.4f);  // brushed metal keeps real reflections
  // Competitive clarity on every preset.
  SetCVar(TEXT("r.MotionBlurQuality"),0);
  SetCVar(TEXT("r.SceneColorFringeQuality"),0);

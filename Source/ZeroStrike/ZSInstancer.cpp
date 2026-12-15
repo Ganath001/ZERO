@@ -29,7 +29,7 @@ struct FGroupKey {
  }
 };
 
-bool Keep(const AStaticMeshActor* A){
+bool ShouldKeepActor(const AStaticMeshActor* A){
  if(A->GetClass()!=AStaticMeshActor::StaticClass()) return true;
  if(!IsValid(A)||A->IsHidden()||A->GetAttachParentActor()) return true;
  TArray<AActor*> Kids; A->GetAttachedActors(Kids);
@@ -48,7 +48,7 @@ int32 ZSInstancer::Consolidate(UWorld* World, int32 MinGroup){
  TMap<FGroupKey,TArray<AStaticMeshActor*>> Groups;
  for(TActorIterator<AStaticMeshActor> It(World);It;++It){
   AStaticMeshActor* A=*It;
-  if(Keep(A)) continue;
+  if(ShouldKeepActor(A)) continue;
   UStaticMeshComponent* C=A->GetStaticMeshComponent();
   FGroupKey K;
   K.Mesh=C->GetStaticMesh();
