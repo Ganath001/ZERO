@@ -32,20 +32,20 @@
 // running: tune by eye.
 // ---------------------------------------------------------------------------------------
 namespace {
-constexpr float FillLux=2.1f;  // shadowless top-down fill, keeps shade readable
+constexpr float FillLux=3.6f;  // shadowless top-down fill, keeps shade readable
 
 // Ceiling fixture tones: research-facility neutral white (about 5000 K), with about one in
 // four a warmer 3800 K panel so warm concrete reads warm. Picked from the light's position.
-const FLinearColor Neutral(1.f,.97f,.93f), Warm(1.f,.84f,.66f);
+const FLinearColor Neutral(.86f,.94f,1.f), Warm(1.f,.84f,.66f);
 
 // Cove LEDs: a strip under the cornice of every wall face, shining up and out so the
 // ceiling is lit (no black ceilings) and walls get a soft gradient. A thin teal guide strip
 // runs above the kick plate. Emissive looks come from the kit if imported.
 constexpr float CoveDrop=50.f;          // cm below the ceiling: just under the kit wall cove lip
 constexpr float CoveMaxRun=800.f;       // longest strip one rect light covers, cm
-constexpr float CoveCandelaPerM=19.f;   // rect light brightness per metre of strip
-constexpr float CoveRadius=650.f;       // cm
-const FLinearColor CoveColor(1.f,.74f,.46f), TealGuide(.1f,.75f,.72f);
+constexpr float CoveCandelaPerM=24.f;   // rect light brightness per metre of strip
+constexpr float CoveRadius=795.f;       // cm
+const FLinearColor CoveColor(1.f,.81f,.60f), TealGuide(.1f,.75f,.72f);
 
 template<class T> T* FindOrSpawn(UWorld* W, TFunctionRef<bool(T*)> Accept){
  for(TActorIterator<T> It(W);It;++It) if(IsValid(*It)&&Accept(*It)) return *It;
@@ -138,7 +138,7 @@ void BuildCoveLighting(UWorld* W){
     Strip(W,Cube,TEXT("CoveStrip"),FVector(Mid.X,Mid.Y,Z),FVector(PieceLen-10,8,2),Yaw,Glow);
     Strip(W,Cube,TEXT("GuideStrip"),FVector(GuideMid.X,GuideMid.Y,34),FVector(PieceLen,2,2.5),Yaw,Guide);
     // Up-light: faces up and out from the wall, shadowless (cheap), lights the ceiling.
-    auto* RL=W->SpawnActor<ARectLight>(FVector(Mid.X,Mid.Y,Z+3),FRotator(65,FaceYaw,0));
+    auto* RL=W->SpawnActor<ARectLight>(FVector(Mid.X,Mid.Y,Z+3),FRotator(42,FaceYaw,0));
     if(!RL) continue;
     auto* L=CastChecked<URectLightComponent>(RL->GetLightComponent());
     L->SetMobility(EComponentMobility::Movable);
@@ -146,7 +146,7 @@ void BuildCoveLighting(UWorld* W){
     L->SetIntensity(CoveCandelaPerM*PieceLen/100);
     L->SetAttenuationRadius(CoveRadius);
     L->SetSourceWidth(PieceLen);
-    L->SetSourceHeight(4);
+    L->SetSourceHeight(13);
     L->SetBarnDoorAngle(60);
     L->SetBarnDoorLength(10);
     L->SetLightColor(CoveColor);
@@ -167,7 +167,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
 
  // Fill: reuses a directional light the map spawned. No shadows, so it reaches under the
  // ceiling; no volumetric scattering, so it doesn't light the haze.
- if(ADirectionalLight* FillActor=FindOrSpawn<ADirectionalLight>(W)){
+ if(ADirectionalLight* FillActor=FindOrSpawn<ADirectionalLight>(W,[](ADirectionalLight* D){return !D->ActorHasTag(TEXT("ZS.WallBounce"));})){
   auto* F=CastChecked<UDirectionalLightComponent>(FillActor->GetLightComponent());
   F->SetMobility(EComponentMobility::Movable);
   FillActor->SetActorRotation(FRotator(-54,30,0));
@@ -187,8 +187,9 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   const FVector P=It->GetActorLocation();
   const uint32 H=GetTypeHash(FIntVector(FMath::RoundToInt(P.X/100),FMath::RoundToInt(P.Y/100),0));
   L->SetLightColor(H%4==0?Warm:Neutral);
-  L->SetSourceRadius(10.f);         // panel-sized: softer shadow edges
-  L->SetSourceLength(150.f);
+  L->SetSourceRadius(22.f);         // panel-sized: softer shadow edges
+  L->SetSourceLength(145.f);
+  It->SetActorRotation(FRotator(0,90,0)); // Align the source with the long axis of the tube.
   L->ContactShadowLength=.04f;      // screen-space contact shadows ground props and bodies
   L->MarkRenderStateDirty();
   L->SetIndirectLightingIntensity(1.3f);
@@ -198,6 +199,20 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
  if(UZSGraphics* G=W->GetGameInstance()?W->GetGameInstance()->GetSubsystem<UZSGraphics>():nullptr)
   G->ApplyFixtureShadows(W);
 
+ // Low-angle reflected light from the opposite wall lifts vertical surfaces in shade.
+ const FName BounceTag(TEXT("ZS.WallBounce"));
+ auto* Bounce=FindOrSpawn<ADirectionalLight>(W,[&](ADirectionalLight* D){return D->ActorHasTag(BounceTag);});
+ if(Bounce){
+  Bounce->Tags.AddUnique(BounceTag);
+  auto* ReturnLight=Bounce->GetLightComponent();
+  ReturnLight->SetMobility(EComponentMobility::Movable);
+  Bounce->SetActorRotation(FRotator(-18,211,0));
+  ReturnLight->SetIntensity(2.25f);
+  ReturnLight->SetLightColor(FLinearColor(.80f,.92f,1.f));
+  ReturnLight->SetCastShadows(false);
+  ReturnLight->SetVolumetricScatteringIntensity(0);
+  ReturnLight->SetIndirectLightingIntensity(0.f);
+ }
  // Cove LEDs along the Stillpoint walls (only for maps built from ZSStillpointLayout).
  BuildCoveLighting(W);
 
@@ -227,22 +242,22 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_AutoExposureMethod=true; S.AutoExposureMethod=AEM_Histogram;
   S.bOverride_AutoExposureMinBrightness=true; S.AutoExposureMinBrightness=2.f;
   S.bOverride_AutoExposureMaxBrightness=true; S.AutoExposureMaxBrightness=5.f;
-  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=.65f;
+  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=1.05f;
   S.bOverride_AutoExposureSpeedUp=true; S.AutoExposureSpeedUp=3.f;
   S.bOverride_AutoExposureSpeedDown=true; S.AutoExposureSpeedDown=1.5f;
   // Local exposure: pulls bright tubes and dark corners toward the middle, so enemies in
   // shade stay readable.
   S.bOverride_LocalExposureHighlightContrastScale=true; S.LocalExposureHighlightContrastScale=.75f;
-  S.bOverride_LocalExposureShadowContrastScale=true; S.LocalExposureShadowContrastScale=.7f;
+  S.bOverride_LocalExposureShadowContrastScale=true; S.LocalExposureShadowContrastScale=.58f;
   // Bloom: tubes glow a little, not enough to hide a head in front of them.
-  S.bOverride_BloomIntensity=true; S.BloomIntensity=.4f;
+  S.bOverride_BloomIntensity=true; S.BloomIntensity=.26f;
   S.bOverride_BloomThreshold=true; S.BloomThreshold=1.f;
   // Off for competitive clarity.
   S.bOverride_MotionBlurAmount=true; S.MotionBlurAmount=0;
   S.bOverride_SceneFringeIntensity=true; S.SceneFringeIntensity=0;
   S.bOverride_LensFlareIntensity=true; S.LensFlareIntensity=0;
   S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=0;
-  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.14f;
+  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.06f;
   // Screen-space AO, used where Lumen is off.
   S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.65f;
   S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=90;

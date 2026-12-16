@@ -35,6 +35,8 @@ def _step(name, script, marker):
 def _first_tick(_dt):
     unreal.unregister_slate_post_tick_callback(_handle)
     _step("importing the shelter kit materials", _KIT, "envkit_v%d.done" % KIT_VERSION)
+    architecture = os.path.join(_PROJECT, "Tools", "Stillpoint", "import_arch.py")
+    _step("installing Stillpoint architecture", architecture, "stillpoint_arch_v1.done")
     _step("adding free characters, weapons and props", _FREE, "free_assets_v%d.done" % FREE_VERSION)
     veil = os.path.join(_PROJECT, "Art", "Veil", "import_veil.py")
     _step("building Veil from the rigged FBX", veil, "veil_azure_v1.done")
