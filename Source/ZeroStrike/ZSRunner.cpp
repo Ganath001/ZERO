@@ -39,9 +39,10 @@ AZSRunner::AZSRunner(const FObjectInitializer& ObjectInitializer)
  View->SetRelativeLocation(FVector(0,0,CamZ));
  View->bUsePawnControlRotation=true;
  auto* Move=GetCharacterMovement();
- // 560 cm/s at 1.43x gravity peaks at about 112 cm: enough to get onto the 1 m box stacks.
- Move->JumpZVelocity=560;
- Move->GravityScale=1.43f;
+ // 630 cm/s at 1.8x gravity peaks at about 112 cm (enough for the 1 m box stacks) but is
+ // back on the ground in about 0.71 s instead of 0.8 s: a short, snappy hop like Valorant's.
+ Move->JumpZVelocity=630;
+ Move->GravityScale=1.8f;
  Move->AirControl=.3f;  // enough steering to land on a ledge
  Move->MaxWalkSpeed=RunSpeed;
  Move->MaxWalkSpeedCrouched=CrouchSpeed;
@@ -467,11 +468,25 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const float Step=BobAmount*Scale;
   const float Lower=Loading>0?1.f:0.f;
   LowerPose+=(Lower-LowerPose)*(1.f-FMath::Exp(-12.f*Dt));
+  // Draw: every swap brings the gun up from below the screen in about 0.45 s.
+  if(Weapon()!=HandWeapon){HandWeapon=Weapon(); HandEquip=1; HandInspect=-1;}
+  HandEquip=FMath::Max(0.f,HandEquip-Dt/.45f);
+  const float Draw=HandEquip*HandEquip*HandEquip;
+  // Inspect on Y: a slow turn to show the gun's side, then back. Shooting, aiming or
+  // reloading cancels it.
+  auto* PC=Cast<APlayerController>(GetController());
+  const bool bBusy=Loading>0||(PC&&(PC->IsInputKeyDown(EKeys::RightMouseButton)||PC->IsInputKeyDown(EKeys::LeftMouseButton)));
+  if(PC&&PC->WasInputKeyJustPressed(EKeys::Y)&&HandInspect<0&&!bBusy&&HandEquip<=0) HandInspect=0;
+  if(HandInspect>=0&&(bBusy||(HandInspect+=Dt/2.4f)>=1)) HandInspect=-1;
+  const float In=HandInspect>=0?FMath::Sin(PI*FMath::Min(1.f,HandInspect*1.25f)):0.f;
+  HandAir+=((Grounded?0.f:1.f)-HandAir)*(1.f-FMath::Exp(-10.f*Dt));
   const FVector Carry(-PoseCarry.X-2*KickHeight,-1.25*PoseCarry.Y+.7*Step*FMath::Cos(StepPhase),
    -Step*(.6+.32*FMath::Cos(2*StepPhase))-.85*PoseCarry.Z-6*LowerPose);
   Hands->SetRelativeLocationAndRotation(
-   Carry+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
-   FRotator(HandSway.Y*.7f+KickHeight*2,HandSway.X*1.2f-PoseCarry.Y,-2*PoseCarry.Y-21*LowerPose));
+   Carry+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir)
+    +FVector(-6,3,-24)*Draw+FVector(-6,-5,2)*In,
+   FRotator(HandSway.Y*.7f+KickHeight*2-Draw*36-HandAir*1.5f+In*8,HandSway.X*1.2f-PoseCarry.Y-In*55,
+    -2*PoseCarry.Y-21*LowerPose-Draw*22+In*26));
  }
  LastLook=Look;
 }

@@ -16,7 +16,9 @@ class UAnimSequence;
 // Loads the imported mesh /Game/Weapons/Vermillion/SM_AK9_Vermillion (see
 // Tools/Vermillion/README.md for the one-time import), fits it to rifle size in front of the
 // camera and animates it procedurally: idle sway, look sway, walk bob, sprint tilt, aim down
-// sights (right mouse), recoil on every shot, a reload dip and an inspect spin (Y key).
+// sights (right mouse), recoil on every shot, a reload dip, an inspect spin (Y key), a draw
+// that brings the gun up from below the screen on every swap, a float while airborne and a
+// dip on landing.
 //
 // When Unreal's first-person arms and a rifle have been brought in (ZSAssets, see
 // Tools/FreeAssets), the player sees real arms holding that rifle instead, playing their idle,
@@ -75,6 +77,11 @@ private:
  float Time=0, Aim=0, Kick=0, KickRoll=0, Bob=0, Sprint=0, Reload=0, Inspect=-1, FlashLeft=0;
  FVector Carry=FVector::ZeroVector;
  float Pace=0;
+ // Equip: 1 when the gun is drawn, easing to 0 as it rises into place from below the screen.
+ float Equip=0;
+ // Landing dip (damped spring, cm) and how airborne the gun looks (0..1, floats up a little).
+ float Land=0, LandVel=0, Air=0, FallZ=0;
+ bool bWasGrounded=true;
  float LastCool=0;
  FRotator AppliedFix=FRotator(1000,0,0);   // last orientation fix applied (forces first Fit)
  FVector AppliedOffset=FVector(1e9);

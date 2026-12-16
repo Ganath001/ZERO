@@ -235,6 +235,7 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  if(Shape->IsVisible()!=Shown){
   Pivot->SetVisibility(Shown,true);
   Inspect=-1; Reload=Kick=0;
+  if(Shown) Equip=1;            // draw: rise up from below the screen
   if(Arms&&Shown) ArmsFitIn=2;  // measure the hand again in the current pose
  }
  const bool Fired=Runner->Cool>LastCool+.01f;
@@ -290,6 +291,22 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
 
  const float Speed=Runner->GetVelocity().Size2D();
  const bool Grounded=Runner->GetCharacterMovement()->IsMovingOnGround();
+
+ // Draw: about 0.45 s from below the screen, fast at first and settling softly.
+ Equip=FMath::Max(0.f,Equip-Dt/.45f);
+ const float Draw=Equip*Equip*Equip;   // ease-out as it reaches the hip
+ // Airborne: the gun lags a little upward while you rise and fall.
+ if(!Grounded) FallZ=FMath::Max(FallZ,float(-Runner->GetVelocity().Z));
+ else if(!bWasGrounded){LandVel-=FMath::Clamp(FallZ*.045f,6.f,40.f); FallZ=0;}
+ bWasGrounded=Grounded;
+ Air+=((Grounded?0.f:1.f)-Air)*(1.f-FMath::Exp(-10.f*Dt));
+ {
+  // Landing: critically damped spring, closed form so it never bounces at low FPS.
+  const float Omega=14.f, Decay=FMath::Exp(-Omega*Dt);
+  const float Travel=(LandVel+Omega*Land)*Dt;
+  Land=FMath::Clamp((Land+Travel)*Decay,-6.f,2.f);
+  LandVel=(LandVel-Omega*Travel)*Decay;
+ }
  // Body-relative carry follows real motion, including sideways and backward steps.
  const FVector V=FRotator(0,Runner->GetControlRotation().Yaw,0).UnrotateVector(Runner->GetVelocity());
  const FVector TargetCarry=V.GetClampedToMaxSize(600.)/560.;
@@ -311,12 +328,14 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  Loc+=FVector(-2,2.5f,-10)*Reload;
  Loc+=FVector(-4,4,-4)*Sprint;
  Loc+=FVector(-8,-6,2)*In;
+ Loc+=FVector(-6,3,-26)*Draw;
+ Loc+=FVector(0,0,1.4f*Air+Land)*Loose;
 
  FRotator Rot(0,0,0);
- Rot.Pitch=Kick*(4.5f-2.5f*Aim)-Reload*12-Sprint*14+In*8+Sway.Y*.8f*Loose;
+ Rot.Pitch=Kick*(4.5f-2.5f*Aim)-Reload*12-Sprint*14+In*8+Sway.Y*.8f*Loose-Draw*38+(Land*.9f-Air*1.5f)*Loose;
  Rot.Yaw=Sway.X*1.4f*Loose+Sprint*32+In*-58;
  Rot.Yaw-=1.7f*Carry.Y*Loose;
- Rot.Roll=-2.8f*Carry.Y*Loose+KickRoll*Kick*2.f-Reload*38-Sprint*10+In*28+FMath::Sin(Bob)*1.2f*Walk*Loose;
+ Rot.Roll=-2.8f*Carry.Y*Loose+KickRoll*Kick*2.f-Reload*38-Sprint*10+In*28+FMath::Sin(Bob)*1.2f*Walk*Loose-Draw*24;
  Pivot->SetRelativeLocationAndRotation(Loc,Rot);
 
  // Veins flare on each shot, if the imported material exposes ShotBoost.
