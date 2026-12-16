@@ -71,7 +71,7 @@ AZSVfx* AZSVfx::Get(const UObject* WorldContext){
    M->SetScalarParameterValue(TEXT("Rows"),A.Rows);
    C=V->MakeLayer(*FString::Printf(TEXT("Sprites%d"),L),Plane,M,SpriteFloats,A.bAdditive?2:1);
   }
-  V->Layers.Add(C);
+  V->SpriteLayers.Add(C);
   V->LastCount.Add(0);
  }
 
@@ -599,7 +599,7 @@ void AZSVfx::SimulateSprites(float Dt,const FVector& Cam){
  }
 
  for(int32 L=0;L<(int32)ELayer::Count;++L){
-  UInstancedStaticMeshComponent* C=Layers[L];
+  UInstancedStaticMeshComponent* C=SpriteLayers[L];
   if(!C) continue;
   const int32 N=Xf[L].Num();
   if(N==0&&LastCount[L]==0) continue;

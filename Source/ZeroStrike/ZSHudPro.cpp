@@ -1092,7 +1092,7 @@ void AZSHudPro::DrawSplitWorld(const FView& V,const AZSRunner* A){
   }
   if(Sp->bArcLands){
    const float Pulse=.75f+.25f*FMath::Sin(V.T*9);
-   FVector2D First,PrevR; bool bHave=false;
+   FVector2D PrevR; bool bHave=false;
    for(int32 K=0;K<=24;++K){
     const FVector Pt=Sp->ArcLanding+FRotator(0,K*15.f,0).RotateVector(FVector(45,0,2));
     FVector2D P; if(!ToScreen(Pt,P)){bHave=false; continue;}

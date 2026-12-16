@@ -389,7 +389,7 @@ void AZSRunner::Tick(float Dt){
    const FLinearColor Tint=Weapon()==ZSWeapons::Vermillion?FLinearColor(1,.5f,.32f):FLinearColor(1,.78f,.52f);
    Fx->MuzzleFlash(Muzzle,Fwd,Size,Tint,false);
    Fx->EjectCasing(Muzzle-Fwd*(Held.Primary?24.f:12.f)+Side*2+Up*2,
-    GetVelocity()+Side*FMath::FRandRange(170,250)+Up*FMath::FRandRange(110,190)-Fwd*FMath::FRandRange(10,50),R,!Held.Primary);
+    GetVelocity()+Side*FMath::FRandRange(170.f,250.f)+Up*FMath::FRandRange(110.f,190.f)-Fwd*FMath::FRandRange(10.f,50.f),R,!Held.Primary);
    Fx->Tracer(Muzzle,bHit?H.ImpactPoint:Eye+Aimed*ZSWeapons::Range,FLinearColor(1,.62f,.3f));
   }
   if(bHit){

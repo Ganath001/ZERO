@@ -99,7 +99,7 @@ private:
  void Decal(const FHitResult& Hit,EZSSurface Surface);
  UInstancedStaticMeshComponent* MakeLayer(const TCHAR* Name,UStaticMesh* Mesh,UMaterialInterface* Mat,int32 Floats,int32 SortPriority);
 
- UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Layers;   // by ELayer
+ UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> SpriteLayers;   // by ELayer
  UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cubes;
  UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cylinders;
  UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lamps;
