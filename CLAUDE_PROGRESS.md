@@ -4,6 +4,13 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Higher jump and jump/landing sounds
+
+Branch `claude/project-thread-v0jv10`. **Not compiled or played yet.**
+
+- `ZSRunner.cpp` (Pooja's file, at ganath's request): Space jump already existed but peaked at about 89 cm. `JumpZVelocity` 500 to 560 (peak about 112 cm, enough for the 1 m box stacks), `AirControl` 0.3. Push-off scuff on jump and a landing thud scaled by fall speed (`bWasFalling`, `FallSpeed` added to `ZSRunner.h`).
+- `ZSAudio`: `Jump`, `Land`.
+
 ## 2026-12-16: Gun sounds
 
 Branch `claude/project-thread-v0jv10`. **Not compiled or heard in Unreal yet.** The synth itself compiles natively and the clips were rendered to .wav and checked by spectrum only (no one has listened yet).

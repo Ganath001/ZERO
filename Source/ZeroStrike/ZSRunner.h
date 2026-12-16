@@ -36,6 +36,8 @@ public:
  float DashWait=0;  // seconds until Q dash is ready
  float HitFlash=0;  // HUD hit marker timer
  float HurtFlash=0; // HUD damage flash timer
+ bool bWasFalling=false;  // for the landing sound
+ float FallSpeed=0;        // fastest downward speed this fall, cm/s
 
  static constexpr float DashCooldown=3;
 };

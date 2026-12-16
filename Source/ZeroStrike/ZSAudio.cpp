@@ -110,3 +110,10 @@ void ZSAudio::Hit(const UObject* Ctx,bool bHeadshot,bool bKill){
 void ZSAudio::EnemyShot(const UObject* Ctx,const FVector& At){
  Play(Ctx,ESfx::ShotEnemy,1.f,true,&At);
 }
+
+void ZSAudio::Jump(const UObject* Ctx){ Play(Ctx,ESfx::Jump,.6f,true); }
+
+void ZSAudio::Land(const UObject* Ctx,float FallSpeed){
+ const float Volume=FMath::GetMappedRangeValueClamped(FVector2f(250,900),FVector2f(.15f,.8f),FallSpeed);
+ Play(Ctx,ESfx::Land,Volume,true);
+}

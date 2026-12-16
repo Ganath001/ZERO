@@ -15,7 +15,7 @@ static void Wav(const std::string& Path,const std::vector<int16_t>& S,int Rate){
 }
 int main(int Argc,char** Argv){
  std::string Dir=Argc>1?Argv[1]:".";
- const char* Names[]={"shot_pistol","shot_rifle","shot_sniper","shot_enemy","dry","reload_pistol","reload_rifle","reload_sniper","equip","hit","headshot","kill"};
+ const char* Names[]={"shot_pistol","shot_rifle","shot_sniper","shot_enemy","dry","reload_pistol","reload_rifle","reload_sniper","equip","hit","headshot","kill","jump","land"};
  const int Rate=48000;
  for(int K=0;K<int(ESfx::Count);K++){
   ESfx S=ESfx(K); int N=int(SfxSeconds(S)*Rate);

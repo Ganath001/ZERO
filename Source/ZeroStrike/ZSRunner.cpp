@@ -19,8 +19,10 @@ AZSRunner::AZSRunner(){
  View->SetupAttachment(GetRootComponent());
  View->SetRelativeLocation(FVector(0,0,82));
  View->bUsePawnControlRotation=true;
- GetCharacterMovement()->JumpZVelocity=500;
+ // 560 cm/s at 1.43x gravity peaks at about 112 cm: enough to get onto the 1 m box stacks.
+ GetCharacterMovement()->JumpZVelocity=560;
  GetCharacterMovement()->GravityScale=1.43f;
+ GetCharacterMovement()->AirControl=.3f;  // enough steering to land on a ledge
 }
 
 void AZSRunner::BeginPlay(){
@@ -117,7 +119,12 @@ void AZSRunner::Tick(float Dt){
  FRotator Flat(0,R.Yaw,0);
  AddMovementInput(Flat.Vector(),Down(EKeys::W)-Down(EKeys::S));
  AddMovementInput(Flat.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
- if(Tap(EKeys::SpaceBar)) Jump();
+ if(Tap(EKeys::SpaceBar)&&CanJump()){Jump(); ZSAudio::Jump(this);}
+ // Landing thud, louder the harder the fall.
+ bool bFalling=GetCharacterMovement()->IsFalling();
+ if(bFalling) FallSpeed=FMath::Max(FallSpeed,float(-GetVelocity().Z));
+ else if(bWasFalling){ZSAudio::Land(this,FallSpeed); FallSpeed=0;}
+ bWasFalling=bFalling;
  if(!Down(EKeys::SpaceBar)) StopJumping();
 
  // Dash in the movement direction, or forward when standing still.
