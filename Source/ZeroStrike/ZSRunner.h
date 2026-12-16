@@ -103,4 +103,7 @@ private:
  FVector PoseCarry=FVector::ZeroVector;
  float LowerPose=0;
  FVector2D HandSway=FVector2D::ZeroVector;
+ // Stand-in guns: draw on swap (1 -> 0), inspect on Y (0..1, <0 idle), airborne float (0..1).
+ float HandEquip=0, HandInspect=-1, HandAir=0;
+ int32 HandWeapon=-1;
 };

@@ -4,6 +4,14 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Valorant-style stops, jump and gun motion
+
+Branch `claude/project-thread-x37cve`. **Not compiled or played yet.** Reference: a Valorant Radiant match video the person picked.
+
+- `ZSMovement`: harder stops. Defaults `zs.move.Friction` 10.5 (was 8.6), `zs.move.StopSpeed` 320 (was 280), `zs.move.Accel` 13 (was 11.4). A full run now stops in about 0.15 s on release, faster on a counter-strafe, so accuracy (already speed-based, full below 190 cm/s) comes back sooner.
+- `ZSRunner`: shorter, snappier jump: JumpZVelocity 630, GravityScale 1.8. Same ~112 cm peak (box stacks still reachable), about 0.71 s in the air instead of 0.8 s.
+- `UZSViewWeapon` (Vermillion / arms) and the stand-in guns in `ZSRunner::UpdateCamera`: draw animation on every swap (gun rises from below the screen in ~0.45 s), float while airborne, dip on landing. Stand-in guns also get the Y inspect the Vermillion already had. Look sway and run bob were already there and are unchanged.
+
 ## 2026-12-16: Settings page, graphics options, unlimited FPS
 
 Branch `claude/project-thread-yczbm9`. **Not compiled or played yet.**

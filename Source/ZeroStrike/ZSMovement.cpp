@@ -2,11 +2,11 @@
 #include "HAL/IConsoleManager.h"
 
 // Ground response is tuned independently of camera easing.
-static TAutoConsoleVariable<float> CVarFriction(TEXT("zs.move.Friction"),8.6f,
+static TAutoConsoleVariable<float> CVarFriction(TEXT("zs.move.Friction"),10.5f,
  TEXT("Ground friction: fraction of speed lost per second above the stop speed. Higher stops sooner."));
-static TAutoConsoleVariable<float> CVarStopSpeed(TEXT("zs.move.StopSpeed"),280.f,
+static TAutoConsoleVariable<float> CVarStopSpeed(TEXT("zs.move.StopSpeed"),320.f,
  TEXT("Below this speed (cm/s) friction removes a fixed amount per second, so slow drift ends quickly."));
-static TAutoConsoleVariable<float> CVarAccel(TEXT("zs.move.Accel"),11.4f,
+static TAutoConsoleVariable<float> CVarAccel(TEXT("zs.move.Accel"),13.f,
  TEXT("Ground acceleration, in multiples of the current max speed per second. Higher is snappier."));
 
 UZSMovement::UZSMovement(){

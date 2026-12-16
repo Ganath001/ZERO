@@ -7,10 +7,10 @@
 // of Unreal's default "ice skate" walking:
 //
 //  - Friction with a stop-speed floor: letting go of the keys brings you from a full run to a
-//    dead stop in about a fifth of a second, with no long glide.
+//    dead stop in about 0.15 s, with no long glide (tuned toward Valorant's hard stops).
 //  - Acceleration toward the wished speed only along the input direction (the classic
 //    "accelerate" step), so pressing the opposite key adds to friction: a counter-strafe
-//    stops you in under a tenth of a second, faster than just releasing the key.
+//    stops you in well under a tenth of a second, faster than just releasing the key.
 //  - Speed above the current cap (after a dash, or switching from run to walk) bleeds off
 //    through friction instead of snapping.
 //
