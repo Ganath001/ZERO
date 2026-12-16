@@ -24,6 +24,10 @@ struct FZSShield {
  int32 Amount;
 };
 
+// One box of a gun's placeholder shape, in cm, gun pointing along +X, up +Z.
+// Used for the cube view models in hand (AZSRunner) and the outlines in the buy menu.
+struct FZSGunPart {float X,Y,Z, L,W,H; float Pitch; uint8 Tone;};  // Tone 0 body, 1 dark, 2 accent
+
 namespace ZSWeapons {
  inline constexpr float ReloadSeconds=1.25f;
  inline constexpr float Range=11000;  // cm
@@ -39,6 +43,23 @@ namespace ZSWeapons {
   {TEXT("LONGSHOT"),       TEXT("SNIPER"),  4500, true,   5, 100, .85f,  2, 7.f, 12.f,  22},
  };
  inline constexpr int32 Sidewinder=0, Vermillion=4;
+
+ // Placeholder shapes by class.
+ inline constexpr FZSGunPart PistolShape[]={{0,0,0,20,3.2f,3.8f,0,0},{-1,0,-3,17,3,2.4f,0,1},{-6,0,-8,4.5f,3,10,-14,1},{8,0,2.2f,2,1,1,0,2}};
+ inline constexpr FZSGunPart SmgShape[]={{0,0,0,28,4,6.5f,0,0},{18,0,1,12,2.2f,2.2f,0,1},{5,0,-9,4,3,12,0,1},{-6,0,-7,4,3,9,-12,1},{-19,0,0,10,2,4,0,2},{2,0,4,10,1.6f,1.6f,0,2}};
+ inline constexpr FZSGunPart RifleShape[]={{0,0,0,36,4.5f,7,0,0},{30,0,1,26,2.4f,2.4f,0,1},{18,0,0,18,5,6,0,2},{6,0,-10,5,3.5f,14,-14,1},{-8,0,-8,4,3,10,-12,1},{-25,0,-1,18,4,7,0,0},{0,0,4.8f,8,1.8f,2.4f,0,1}};
+ // AK-9: curved magazine, red accents on the handguard and stock (buy-menu outline only).
+ inline constexpr FZSGunPart AkShape[]={{0,0,0,36,4.5f,7,0,0},{30,0,1,26,2.4f,2.4f,0,1},{18,0,0,18,5,6,0,2},{6,0,-9,5,3.5f,9,-10,1},{9,0,-16,5,3.5f,8,-28,1},{-8,0,-8,4,3,10,-12,1},{-25,0,-1,18,4,7,0,2},{0,0,4.8f,8,1.8f,2.4f,0,1}};
+ inline constexpr FZSGunPart SniperShape[]={{0,0,0,40,4.5f,7,0,0},{40,0,1,40,2.2f,2.2f,0,1},{2,0,7.5f,28,4.2f,4.2f,0,1},{-12,0,7.5f,2,5,5,0,2},{16,0,7.5f,2,5,5,0,2},{4,0,-8,5,3,8,0,1},{-8,0,-8,4,3,10,-12,1},{-28,0,-1,22,4.5f,8,0,0}};
+ inline TArrayView<const FZSGunPart> Shape(int32 Id){
+  switch(Id){
+   case 0: case 1: return PistolShape;
+   case 2: return SmgShape;
+   case 3: return RifleShape;
+   case 4: return AkShape;
+   default: return SniperShape;
+  }
+ }
 
  inline constexpr int32 ShieldCount=2;
  inline const FZSShield Shields[ShieldCount]={

@@ -116,7 +116,6 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
  UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
  if(!Cube||!Hands) return;
  PlaceholderGuns.SetNum(ZSWeapons::Count);
- struct FBit {FVector P, Size; float Pitch; int32 Tone;};  // cm; Tone 0 body, 1 dark, 2 accent
  struct FLook {FLinearColor Body, Dark, Accent; float Scale;};
  const FLinearColor Black(.02f,.022f,.026f), Gunmetal(.09f,.095f,.1f);
  const FLook Looks[ZSWeapons::Count]={
@@ -128,11 +127,6 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
   {FLinearColor(.36f,.3f,.2f),Black,Gunmetal,1.f},                        // Needle
   {Black,Gunmetal,FLinearColor(.7f,.5f,.12f),1.f},                        // Longshot
  };
- static const FBit Pistol[]={{{0,0,0},{20,3.2f,3.8f},0,0},{{-1,0,-3},{17,3,2.4f},0,1},{{-6,0,-8},{4.5f,3,10},-14,1},{{8,0,2.2f},{2,1,1},0,2}};
- static const FBit Smg[]={{{0,0,0},{28,4,6.5f},0,0},{{18,0,1},{12,2.2f,2.2f},0,1},{{5,0,-9},{4,3,12},0,1},{{-6,0,-7},{4,3,9},-12,1},{{-19,0,0},{10,2,4},0,2},{{2,0,4},{10,1.6f,1.6f},0,2}};
- static const FBit Rifle[]={{{0,0,0},{36,4.5f,7},0,0},{{30,0,1},{26,2.4f,2.4f},0,1},{{18,0,0},{18,5,6},0,2},{{6,0,-10},{5,3.5f,14},-14,1},{{-8,0,-8},{4,3,10},-12,1},{{-25,0,-1},{18,4,7},0,0},{{0,0,4.8f},{8,1.8f,2.4f},0,1}};
- static const FBit Sniper[]={{{0,0,0},{40,4.5f,7},0,0},{{40,0,1},{40,2.2f,2.2f},0,1},{{2,0,7.5f},{28,4.2f,4.2f},0,1},{{-12,0,7.5f},{2,5,5},0,2},{{16,0,7.5f},{2,5,5},0,2},{{4,0,-8},{5,3,8},0,1},{{-8,0,-8},{4,3,10},-12,1},{{-28,0,-1},{22,4.5f,8},0,0}};
- const TArrayView<const FBit> Shapes[]={Pistol,Pistol,Smg,Rifle,Rifle,Sniper,Sniper};
  for(int32 Id=0;Id<ZSWeapons::Count;++Id){
   // The AK-9 has its real model, or the sphere stand-in below when that isn't imported.
   if(Id==ZSWeapons::Vermillion) continue;
@@ -145,16 +139,16 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
   Root->SetRelativeLocation(Side?FVector(30,13,-13):FVector(36,16,-16));
   Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
   Root->RegisterComponent();
-  for(const FBit& B:Shapes[Id]){
+  for(const FZSGunPart& B:ZSWeapons::Shape(Id)){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
    C->SetupAttachment(Root);
    C->SetStaticMesh(Cube);
    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
    C->SetCastShadow(false);
-   C->SetRelativeLocation(B.P);
+   C->SetRelativeLocation(FVector(B.X,B.Y,B.Z));
    C->SetRelativeRotation(FRotator(B.Pitch,0,0));
-   C->SetRelativeScale3D(B.Size/100);
+   C->SetRelativeScale3D(FVector(B.L,B.W,B.H)/100);
    auto* M=UMaterialInstanceDynamic::Create(Mat,C);
    M->SetVectorParameterValue(TEXT("Color"),B.Tone==0?L.Body:B.Tone==1?L.Dark:L.Accent);
    C->SetMaterial(0,M);

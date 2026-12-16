@@ -86,7 +86,7 @@ void AZSMode::ResetRound(){
  if(BombActor) BombActor->SetActorHiddenInGame(true);
  if(BombLight) BombLight->SetIntensity(0);
  // Competitive rounds open with the buy phase behind the barrier.
- if(Play==EZSPlay::Competitive&&!Warmup){Econ.BeginRound(); SetBarrier(true);}
+ if(Play==EZSPlay::Competitive&&!Warmup){Econ.BeginRound(); SetBarrier(true); OpenBuy();}  // shop opens by itself, cursor showing
  else{Econ.Buy=0; SetBarrier(false);}
 }
 

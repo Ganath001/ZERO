@@ -4,6 +4,14 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Buy menu polish
+
+Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.**
+
+- Buy menu opens by itself (cursor showing) when each Competitive buy phase starts.
+- Every card shows the gun's outline (side view from its placeholder shape, now shared in `ZSWeapons::Shape`); shields get a crest badge.
+- Motion: the panel fades and rises in, the gold rule draws across, cards follow one by one, hovering slides and lights the outline, a purchase flashes the card teal, credits roll down instead of jumping.
+
 ## 2026-12-16: Bomb plant and defuse
 
 Branch `claude/project-thread-bmggb8`, stacked on the economy branch above. **Not compiled or played yet.** The rules are checked with g++ (`Tests/Bomb`).
