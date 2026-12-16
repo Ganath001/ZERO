@@ -380,7 +380,7 @@ void AZSHudPro::DrawTopStrip(const FView& V){
   Text(TEXT("HITS"),X+BoxW/2+120*S,MidY-11*S,11*S,Dim,EAlign::Centre);
   Text(FString::Printf(TEXT("%d/%d"),V.Contacts,V.Attempts),X+BoxW/2+120*S,MidY+7*S,18*S,Bone,EAlign::Centre);
  }else if(V.Play==2){
-  Text(TEXT("NO HOSTILES"),X+BoxW/2+90*S,MidY,15*S,Dim,EAlign::Centre);
+  Text(V.Left>0?TEXT("VEIL"):TEXT("RESPAWNING"),X+BoxW/2+90*S,MidY,15*S,Dim,EAlign::Centre);
  }else if(V.HasDrill){
   Text(FString::FromInt(V.Wins),X-BoxW/2-30*S,MidY,38*S,Teal,EAlign::Centre);
   Text(FString::FromInt(V.Losses),X+BoxW/2+30*S,MidY,38*S,Red,EAlign::Centre);
@@ -814,7 +814,7 @@ void AZSHudPro::DrawCards(const FView& V){
   FString Title=V.Play==1?TEXT("COMPETITIVE"):V.Play==2?TEXT("FREE ROAM"):V.Play==3?TEXT("THE RANGE"):TEXT("PRACTICE");
   if(V.MatchDone&&V.Warmup) Title=FString::Printf(TEXT("MATCH %s   %d - %d"),V.Wins>V.Losses?TEXT("WON"):TEXT("LOST"),V.Wins,V.Losses);
   Text(Title,CX+26*S,CY+28*S,26*S,V.MatchDone?(V.Wins>V.Losses?Teal:Red):Bone);
-  const FString Sub=V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   NO ENEMIES   -   CUT THE POWER AT ANY BREAKER"))
+  const FString Sub=V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   VEIL RESPAWNS   -   NO CLOCK"))
    :V.Play==3?FString(TEXT("5 LANES   -   TARGETS AT 10, 15, 20, 30, 40 M   -   THEY NEVER SHOOT BACK"))
    :FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 7   -   BUY PHASE EVERY ROUND"):TEXT("2 MIN ROUNDS"));
   Text(Sub,CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);

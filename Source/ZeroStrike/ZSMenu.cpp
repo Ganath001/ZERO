@@ -85,7 +85,7 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   ];
  }
  Column->AddSlot().AutoHeight().Padding(0,0,0,12)[ModeButton(1,LOCTEXT("Comp","COMPETITIVE"),LOCTEXT("CompSub","5 sentinels  -  2 minute rounds  -  ranked RP"),LOCTEXT("CompTag","RANKED"),Red,InArgs._Current)];
- Column->AddSlot().AutoHeight().Padding(0,0,0,12)[ModeButton(2,LOCTEXT("Roam","FREE ROAM"),LOCTEXT("RoamSub","Stillpoint to yourself  -  no enemies, no clock"),LOCTEXT("RoamTag","EXPLORE"),Teal,InArgs._Current)];
+ Column->AddSlot().AutoHeight().Padding(0,0,0,12)[ModeButton(2,LOCTEXT("Roam","FREE ROAM"),LOCTEXT("RoamSub","Face Veil in Stillpoint  -  respawns, no clock"),LOCTEXT("RoamTag","EXPLORE"),Teal,InArgs._Current)];
  Column->AddSlot().AutoHeight().Padding(0,0,0,12)[ModeButton(3,LOCTEXT("Range","RANGE"),LOCTEXT("RangeSub","Targets at 10 to 40 m that never shoot back"),LOCTEXT("RangeTag","PRACTICE"),Gold,InArgs._Current)];
  Column->AddSlot().FillHeight(1)[SNew(SSpacer)];
  Column->AddSlot().AutoHeight().Padding(0,0,0,16)

@@ -9,6 +9,12 @@ Unreal Engine 5.9 C++ prototype on the Stillpoint underground map (see [docs/STI
 3. Open ZeroStrike.uproject in the full editor first. Wait for the first-run asset imports and shader compilation to finish before pressing Play. Standalone game sessions skip editor-only imports.
 4. Choose Free Roam. Press B to select each item, 1 or 2 to swap slots, and Y to inspect after the draw finishes. Check the glove curl, idle movement, return pose and neon strips. The Output Log should say `Field art ready: 7 first-person models`.
 
+### Veil in each mode
+
+Veil occupies enemy slot zero. Competitive keeps all five opponents. In Free Roam she is the only opponent and returns after four seconds. A player defeat resets the encounter after two seconds. The Range keeps her on the first lane as a stationary practice target.
+
+The full editor imports the template skeleton and Veil from the tracked FBX on first launch. Check the Output Log for `Veil Azure rig active`. If the compatible skeleton or material is missing, the game uses fallback art.
+
 ### Field art handoff
 
 - The seven first-person meshes are committed in `Content/RosterArt/Field`. They load through `ZSFieldModels.cpp` and use `Content/ZSModels/Field/M_FieldNeon.uasset`. The material was saved in 5.9. Blender is unnecessary for playing.

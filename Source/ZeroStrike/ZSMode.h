@@ -18,8 +18,8 @@ enum class EZSPlay : uint8 {None, Competitive, FreeRoam, Range};
 
 // Match rules: the main menu and its modes, the round clock, win and loss, RP rating, and
 // round resets. Competitive is a match to 7 round wins with money (FZSEconomy): each round opens
-// with a 20 s buy phase behind the spawn barrier, then 2 min against the 5 sentinels. Free Roam (no
-// enemies, walk the map), Range (targets at 10-40 m that stand still and don't shoot back).
+// with a 20 s buy phase behind the spawn barrier, then 2 min against the 5 sentinels. Free Roam (one
+// respawning rival, no clock), Range (targets at 10-40 m that stand still and don't shoot back).
 // Config/DefaultEngine.ini points at this class as /Script/ZeroStrike.ZSMode; keep the name.
 UCLASS()
 class AZSMode : public AGameModeBase {
@@ -44,6 +44,9 @@ public:
 
  // True while a real competitive round is being played: sentinels only move and shoot then.
  bool IsRoundLive() const {return Play==EZSPlay::Competitive&&!bMenuOpen&&!Warmup&&Finish<=0&&Econ.Buy<=0;}
+ // Free Roam runs enemy AI without enabling competitive objectives.
+ bool CanSentinelsAct() const;
+
  // Competitive buy phase: the player waits behind the barrier and can shop.
  bool InBuyPhase() const {return Play==EZSPlay::Competitive&&!Warmup&&Finish<=0&&Econ.Buy>0;}
  // Free Roam and the Range let you try every gun for free, any time.
@@ -103,6 +106,7 @@ public:
  float MenuAge=0;   // seconds since the menu opened
  float ModeAge=0;   // seconds since the menu last closed
  int32 RangeKills=0;
+ float RoamReset=0;
  float Respawn[8]={};  // Range: seconds each downed target has been down
 
  bool Warmup=true;  // practice: no clock, targets never go down (Competitive picks skip it)
