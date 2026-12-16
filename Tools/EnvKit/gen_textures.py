@@ -207,7 +207,7 @@ def concrete():  # 4 m tile, form panels
     lo = fbm(5, 5, 71); fine = fbm(96, 2, 72)
     pores = np.clip((fbm(256, 1, 73) - .8) * 5, 0, 1) * .6  # fine, low-contrast air holes
     tone = np.random.default_rng(74).random(65521).astype(np.float32)[bid]
-    bc = col(0xb9b1a4) * (.9 + .1 * lo + .04 * tone)[..., None] * (.97 + .03 * fine)[..., None]
+    bc = col(0xa8a39a) * (.88 + .12 * lo + .05 * tone)[..., None] * (.96 + .04 * fine)[..., None]
     bc = mix(bc, col(0x6d6a64), pores * .5 + seam * .5)
     h = lo * .3 + fine * .1 - pores * .06 - seam * .4
     save("Concrete", bc, h, .86 - .05 * lo, 0, 4)
@@ -407,50 +407,7 @@ def hazard():  # 1 m tile, worn yellow/black diagonal stripes for door frames an
     save("Hazard", bc, h, .6 + .2 * chip, chip * .3, 4)
 
 
-
-# ---------- research-facility sets (clean, premium) ----------
-def panelclean():  # 2 m tile, clean composite wall panels (2 x 1 m) with recessed seams; tinted per look
-    edge, bid, u, v = bricks(1, 2, .1, 300, offset=0)
-    seam = np.clip(1 - edge / .0016, 0, 1)
-    bev = np.sqrt(np.clip(edge / .006, 0, 1))
-    lo = fbm(4, 4, 301); fine = fbm(128, 2, 302)
-    smudge = np.clip((fbm(6, 4, 303) - .6) * 2, 0, 1)
-    tone = np.random.default_rng(304).random(65521).astype(np.float32)[bid]
-    bc = np.ones(3, np.float32) * (.94 + .04 * lo + .03 * tone)[..., None] * (.985 + .015 * fine)[..., None]
-    bc = mix(bc, np.ones(3, np.float32) * .8, smudge * .15)
-    bc = mix(bc, np.ones(3, np.float32) * .15, seam)
-    h = bev * .5 + fine * .02
-    mask = np.clip(1 - seam, 0, 1)
-    save("PanelClean", bc, h, .38 + .08 * fine + .1 * smudge + .3 * seam, .0, 6)
-    Image.fromarray((mask * 255).astype(np.uint8)).save(os.path.join(OUT, "T_PanelClean_M.png"), optimize=True)
-
-
-def brushedmetal():  # 1 m tile, brushed titanium
-    streak = blur(np.random.default_rng(310).random((N, N)).astype(np.float32), (0.4, 40))
-    streak = norm01(streak)
-    lo = fbm(5, 4, 311); fine = fbm(200, 1, 312)
-    bc = np.ones(3, np.float32) * (.86 + .1 * streak + .03 * lo)[..., None]
-    h = streak * .05 + fine * .01
-    save("BrushedMetal", bc, h, .24 + .12 * streak + .05 * lo, 1.0, 2)
-
-
-def floorplate():  # 2 m tile, large dark floor plates 1 m with fine anti-slip grain and bevelled joints
-    edge, bid, u, v = bricks(2, 2, .1, 320, offset=0)
-    seam = np.clip(1 - edge / .0015, 0, 1)
-    bev = np.sqrt(np.clip(edge / .005, 0, 1))
-    x, y = grid()
-    dots = ((np.sin(x * N * np.pi / 8) * np.sin(y * N * np.pi / 8)) > .7).astype(np.float32)
-    dots = blur(dots, .7)
-    scuff = np.clip((fbm(8, 5, 321) - .55) * 2.5, 0, 1)
-    tone = np.random.default_rng(322).random(65521).astype(np.float32)[bid]
-    bc = np.ones(3, np.float32) * (.9 + .06 * tone)[..., None] * (1 - .06 * dots)[..., None]
-    bc = mix(bc, np.ones(3, np.float32) * .1, seam)
-    h = bev * .5 + dots * .12
-    save("FloorPlate", bc, h, .42 + .15 * scuff - .1 * dots + .3 * seam, .55 * (1 - seam), 6)
-
-
-SETS = [concrete, panelclean, brushedmetal, floorplate, rust, wood, hazard]
-
+SETS = [concrete, shelterwall, cinderblock, rivetsteel, rust, floortile, wood, hazard]
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--size", type=int, default=1024); ap.add_argument("--only")

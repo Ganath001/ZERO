@@ -1,33 +1,21 @@
-# Stillpoint facility kit and baked architecture
+# Stillpoint shelter kit
 
-Stillpoint stays underground, now as a premium research facility: warm concrete with layered
-panels, graphite wainscot, brushed-titanium rails and flanges, subtle teal accents, curved coves
-into a mid-grey coffered ceiling with round ventilation ducts, reinforced round columns, rounded
-equipment cover, mechanical blast doors in both spawns, glass observation windows (a lab behind
-site A, a reactor control room behind site B), a reactor ring over site B and a security gate at
-A main. The visible map is **modelled meshes**, not cubes: every edge is bevelled or rounded and
-shaded with area-weighted, angle-limited normals. Layout and collision are unchanged.
-
-Two parts:
-- **Materials** (the kit): procedural PBR textures and `M_ZSKit` + `MI_Kit_<Look>`.
-- **Architecture**: `Tools/EnvKit/bake_stillpoint.py` builds the meshes from
-  `ZSStillpointLayout.h` into `Content/Environment/Stillpoint/Source/SM_SP_<Look>.glb`
-  (one per material, about 660k triangles total, Nanite). In game, `ZSBaked` places them and
-  `ZSArena` spawns only invisible collision for walls, columns, cover and props. Without the
-  imported meshes (or with `zs.kit.Baked 0`) the old code-built shapes come back.
+Stillpoint stays an underground facility, dressed as an original retro fallout-shelter /
+bunker: painted concrete with a teal lower band, cinder-block rock walls, riveted painted
+steel, rusty pipes, worn two-tone vinyl floor tile in the spawn rooms and sites, hazard-striped
+bumpers, round vault doors in both spawn rooms, and lockers, consoles with green screens,
+barrels and supply shelves along the walls. Layout, collision of walls and cover, lanes,
+sites and spawns are unchanged.
 
 ## How it gets into the game (no manual steps)
 
-1. Open the project in the Unreal editor. `Content/Python/init_unreal.py` notices the kit or
-   the baked meshes are missing and runs `Tools/EnvKit/import_envkit.py` once (progress bars
-   show). It imports the textures, builds `M_ZSKit`, `M_ZSKitGlass` and one instance per look,
-   then imports the baked meshes as `/Game/Environment/Stillpoint/SM_SP_<Look>` with Nanite.
-2. Press Play. The Output Log says `Stillpoint: N baked meshes placed.`
-3. Commit the new `.uasset` files under `Content/Environment/` (Git LFS).
-
-After changing the layout: `python Tools/EnvKit/bake_stillpoint.py`, then re-run the import
-script in the editor. Props, doors and windows are placed by the same rules in
-`bake_stillpoint.py` and `ZSArena.cpp` (`Dress`, the Keep list): change both together.
+1. Open the project in the Unreal editor. `Content/Python/init_unreal.py` notices that
+   `/Game/Environment/Kit/Materials/M_ZSKit` is missing and runs
+   `Tools/EnvKit/import_envkit.py` once (a progress bar shows). It imports the textures,
+   builds the master material `M_ZSKit` and one instance per look (`MI_Kit_WallPaint`, ...).
+2. Press Play. `ZSArena.cpp` asks `ZSKit::Get` for each look and puts it on the level's
+   shapes. The Output Log says `Stillpoint: N shelter prop spots, kit materials on`.
+3. Commit the new `.uasset` files under `Content/Environment/Kit/` (Git LFS).
 
 Before the import, or in a build without those assets, every piece falls back to a flat
 colour close to its look, so nothing breaks. To re-import after changing textures or looks,
@@ -42,8 +30,6 @@ made), or delete `M_ZSKit` and restart the editor.
 | `Content/Environment/Kit/Source/Textures/` | The generated 1024 px tileable maps: `_BC` base colour (sRGB), `_N` normal (DirectX), `_ORM` occlusion/roughness/metallic, `_M` paint mask (where the tint applies) |
 | `Tools/EnvKit/import_envkit.py` | Editor import: textures, `M_ZSKit`, and the `LOOKS` table (texture set, paint colour, tile size, glow) |
 | `Content/Python/init_unreal.py` | Runs the import on the first editor start |
-| `Tools/EnvKit/meshlib.py`, `bake_stillpoint.py` | Mesh toolkit (rounded boxes, lathes, extrusions, weighted normals, .glb writer) and the Stillpoint bake |
-| `Source/ZeroStrike/ZSBaked.h/.cpp` | Places the baked meshes; lines them up from their anchor bounds whatever axes the importer used |
 | `Source/ZeroStrike/ZSKit.h/.cpp` | `EZSKit` looks, `ZSKit::Get` (loads `MI_Kit_<Look>`), flat fallbacks |
 | `Source/ZeroStrike/ZSArena.cpp` | Uses the looks: walls, pillars, floor, ceiling, cover, pipes, vault doors, props (`Dress`) |
 
@@ -58,9 +44,9 @@ the instancer's batches few.
 
 ## Looks
 
-ConcreteWarm, ConcreteRaw (rock walls), ConcreteCeiling (mid grey), ConcreteFloor, FloorPlate,
-Graphite, GraphiteDark, Titanium, TealAccent, Rust, Copper, Wood, Hazard (blast-door edges only),
-Screen, LedTeal, LedWarm (emissive), Glass (translucent, `M_ZSKitGlass`). Change colours or tile sizes in `LOOKS` in `import_envkit.py`; add a new look
+WallPaint (cream), WallBand (teal), CinderBlock, Concrete, ConcreteDark (ceiling), FloorTile,
+SteelGrey, SteelBlue, SteelYellow, SteelMint, Rust, Copper, Wood, Hazard, Screen (green
+glow), LampAmber. Change colours or tile sizes in `LOOKS` in `import_envkit.py`; add a new look
 there and in `EZSKit` + the table in `ZSKit.cpp`.
 
 ## Tuning
