@@ -82,8 +82,12 @@ void ReadOptional(AZSHudPro::FView& V,const TMode* M,const TRunner* R){
 void ReadBomb(AZSHudPro::FView& V,const AZSMode* M){
  const FZSBomb& B=M->Bomb;
  V.Planted=B.IsPlanted();
- V.Zone=B.State==EZSBomb::Carried&&M->PlantSite>=0?M->PlantSite+1:0;
- V.Hold=B.Plant; V.Planting=B.Plant>0;
+ V.Attack=M->PlayerAttacks(); V.Carrying=M->PlayerCarries(); V.Dropped=B.State==EZSBomb::Dropped;
+ V.Halftime=M->Play==EZSPlay::Competitive&&M->Econ.Halftime();
+ V.YouDefuse=M->IsPlayerDefusing();
+ V.CanDefuse=!V.Attack&&V.Planted&&M->Player&&FVector::Dist2D(M->Player->GetActorLocation(),M->BombLocation())<=FZSBomb::DefuseReach;
+ V.Zone=V.Carrying&&M->PlantSite>=0?M->PlantSite+1:0;
+ V.Hold=V.Carrying?B.Plant:0; V.Planting=V.Hold>0;  // a sentinel's plant shows nothing
  V.Link=V.Planted?B.Fuse:0;
  V.Site=B.Site>=0?B.Site+1:0;
  V.Defusing=M->IsDefusing(); V.Defuse=B.Defuse; V.HalfDefused=B.bHalf;
@@ -406,11 +410,18 @@ void AZSHudPro::DrawTopStrip(const FView& V){
 
  // Objective line under the strip during a live round.
  if(V.Live&&!V.Planted){
-  const FString Goal=V.HasDrill?TEXT("PLANT THE BOMB ON A / B   OR   ELIMINATE ALL SENTINELS"):TEXT("ELIMINATE ALL SENTINELS");
-  Text(Goal,X,Y+BoxH+16*S,12*S,Alpha(Bone,.7f),EAlign::Centre);
+  const FString Goal=!V.HasDrill?FString(TEXT("ELIMINATE ALL SENTINELS"))
+   :!V.Attack?FString(TEXT("DEFEND A AND B   -   STOP THE PLANT OR ELIMINATE THEM"))
+   :V.Carrying?FString(TEXT("YOU HAVE THE BOMB   -   PLANT ON A / B   (G DROP)"))
+   :V.Dropped?FString(TEXT("BOMB DROPPED   -   WALK OVER IT TO PICK IT UP"))
+   :FString(TEXT("PLANT THE BOMB ON A / B   OR   ELIMINATE ALL SENTINELS"));
+  Text(Goal,X,Y+BoxH+16*S,12*S,Alpha(V.Dropped&&V.Attack?Amber:Bone,.75f),EAlign::Centre);
  }else if(V.Live&&V.Planted){
   const float P=.6f+.4f*FMath::Sin(V.T*10);
-  const FString Goal=V.Defusing?FString::Printf(TEXT("DEFUSING   -   STOP THEM   %.1f / %.0f"),V.Defuse,FZSBomb::DefuseSeconds)
+  const FString Goal=!V.Attack
+   ?(V.YouDefuse?FString::Printf(TEXT("DEFUSING   %.1f / %.0f"),V.Defuse,FZSBomb::DefuseSeconds)
+     :FString::Printf(TEXT("BOMB PLANTED ON %s   -   DEFUSE IT"),SiteName(V.Site)))
+   :V.Defusing?FString::Printf(TEXT("DEFUSING   -   STOP THEM   %.1f / %.0f"),V.Defuse,FZSBomb::DefuseSeconds)
    :FString::Printf(TEXT("BOMB PLANTED ON %s   -   DEFEND IT"),SiteName(V.Site));
   Text(Goal,X,Y+BoxH+16*S,13*S,Alpha(Red,V.Defusing?P:.9f),EAlign::Centre);
   // Defuse bar with the half-way checkpoint tick.
@@ -484,7 +495,12 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   Diamond(Q.X,Q.Y,4*S,Alpha(Red,A));
  }
 
- // Planted bomb: a blinking red marker.
+ // Dropped bomb (your side's): amber. Planted bomb: a blinking red marker.
+ if(V.Dropped&&V.Attack){
+  const FVector2D Q=PV(WorldToPx(M->BombLocation()));
+  Diamond(Q.X,Q.Y,7*S,Alpha(Black,.8f));
+  Diamond(Q.X,Q.Y,5.5f*S,Amber);
+ }
  if(V.Planted){
   const FVector2D Q=PV(WorldToPx(M->BombLocation()));
   const float A=.55f+.45f*FMath::Sin(V.T*9);
@@ -665,6 +681,10 @@ void AZSHudPro::DrawCrosshair(const FView& V){
   const float R=(22+(1-KillPulse)*18)*S;
   Ring(X,Y,R,R+2*S,0,1,Alpha(Red,KillPulse*.8f),40);
  }
+ if(V.YouDefuse){
+  Ring(X,Y,30*S,34*S,0,1,Alpha(Ink,.6f));
+  Ring(X,Y,30*S,34*S,0,V.Defuse/FZSBomb::DefuseSeconds,Teal);
+ }
  if(V.Hold>0){
   Ring(X,Y,30*S,34*S,0,1,Alpha(Ink,.6f));
   Ring(X,Y,30*S,34*S,0,V.Hold/FZSBomb::PlantSeconds,Gold);
@@ -691,7 +711,8 @@ void AZSHudPro::DrawPrompts(const FView& V){
   if(V.Hold>0) Text(FString::Printf(TEXT("PLANTING ON %s   %.1f / %.0f"),SiteName(V.Zone),V.Hold,FZSBomb::PlantSeconds),X,V.CY+52*S,14*S,Gold,EAlign::Centre);
   else Prompt(TEXT("E"),FString::Printf(TEXT("HOLD TO PLANT THE BOMB   -   SITE %s"),SiteName(V.Zone)),Gold,Y+(NearBreaker>=0?42*S:0));
  }
- if(V.Live&&V.Planted&&V.HP<=0) Text(TEXT("YOU ARE DOWN   -   THE BOMB IS STILL TICKING"),X,Y,15*S,Alpha(Bone,.8f),EAlign::Centre);
+ if(V.Live&&V.CanDefuse&&!V.YouDefuse) Prompt(TEXT("E"),TEXT("HOLD TO DEFUSE THE BOMB"),Teal,Y);
+ if(V.Live&&V.Planted&&V.Attack&&V.HP<=0) Text(TEXT("YOU ARE DOWN   -   THE BOMB IS STILL TICKING"),X,Y,15*S,Alpha(Bone,.8f),EAlign::Centre);
  if(bDark){
   const float P=.7f+.3f*FMath::Sin(V.T*7);
   const float TY=104*S, W=300*S;
@@ -790,7 +811,10 @@ void AZSHudPro::DrawBanners(const FView& V){
   HGrad(X-BW/2,Y+38*S,BW/2,2*S,Alpha(Teal,0),Alpha(Teal,A)); HGrad(X,Y+38*S,BW/2,2*S,Alpha(Teal,A),Alpha(Teal,0));
   const int32 N=V.HasDrill?V.Wins+V.Losses+1:RoundNumber;
   Text(FString::Printf(TEXT("ROUND %d"),N),X,Y-10*S,(38+(1-In)*12)*S,Alpha(Bone,A),EAlign::Centre);
-  Text(V.HasDrill?TEXT("ATTACK   -   PLANT THE BOMB ON A OR B"):TEXT("ELIMINATE THE SENTINELS"),X,Y+22*S,13*S,Alpha(Teal,A),EAlign::Centre);
+  const TCHAR* Sub=!V.HasDrill?TEXT("ELIMINATE THE SENTINELS")
+   :V.Halftime?TEXT("HALFTIME   -   SIDES SWITCHED   -   DEFEND A AND B")
+   :V.Attack?TEXT("ATTACK   -   PLANT THE BOMB ON A OR B"):TEXT("DEFEND   -   STOP THE PLANT, DEFUSE THE BOMB");
+  Text(Sub,X,Y+22*S,13*S,Alpha(V.Halftime?Gold:Teal,A),EAlign::Centre);
  }
 
  // Result.

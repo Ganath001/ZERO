@@ -77,17 +77,33 @@ void AZSMode::ChooseMode(EZSPlay NewPlay){
 }
 
 void AZSMode::ResetRound(){
+ // Competitive: count the round first, so this round's side (halftime after 6) is known.
+ const bool bScored=Play==EZSPlay::Competitive&&!Warmup;
+ if(bScored) Econ.BeginRound();
+ if(Player&&Play==EZSPlay::Competitive){
+  if(bScored&&Econ.Halftime()) Player->SetLoadout(false);  // halftime: back to pistols
+  Player->Spawn=PlayerAttacks()?ZSArena::PlayerStart:DefenderSpawn();
+ }
  if(Player) Player->ResetForRound();
  for(AZSSentinel* Bot:Sentinels) Bot->ResetForRound();
  Left=Sentinels.Num(); Clock=RoundSeconds; Finish=0; Attempts=Contacts=0;
  PlaceForMode();
- Bomb.Reset(); PlantSite=-1; LastEnd=EZSEnd::None; Defuser=nullptr; DefuseSeenAt=-1;
- bWasDefusing=false; BeepIn=Blink=Blast=0;
+ // The bomb: the player carries it when attacking, otherwise a random sentinel does and the
+ // sentinels go for a random site.
+ Bomb.Reset(PlayerAttacks()||!Sentinels.Num()?-1:FMath::RandRange(0,Sentinels.Num()-1));
+ BotSite=FMath::RandRange(0,1);
+ PlantSite=-1; LastEnd=EZSEnd::None; Defuser=nullptr; DefuseSeenAt=PlantSeenAt=-1;
+ bWasDefusing=bPlayerDefusing=false; BeepIn=Blink=Blast=0; DropAge=99;
  if(BombActor) BombActor->SetActorHiddenInGame(true);
  if(BombLight) BombLight->SetIntensity(0);
  // Competitive rounds open with the buy phase behind the barrier.
- if(Play==EZSPlay::Competitive&&!Warmup){Econ.BeginRound(); SetBarrier(true); OpenBuy();}  // shop opens by itself, cursor showing
+ if(bScored){SetBarrier(true); OpenBuy();}  // shop opens by itself, cursor showing
  else{Econ.Buy=0; SetBarrier(false);}
+}
+
+FVector AZSMode::DefenderSpawn() const {
+ float X,Y; FZSBomb::PxToWorld(ZSStillpointLayout::SpawnDefend,X,Y);
+ return FVector(X,Y,ZSArena::PlayerStart.Z);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -167,6 +183,12 @@ void AZSMode::PlaceForMode(){
   }else if(Play==EZSPlay::Range){
    Bot->SetActorLocation(ZSRange::TargetSpot(I));
    Bot->SetActorRotation(FRotator::ZeroRotator);
+  }else if(Play==EZSPlay::Competitive&&!PlayerAttacks()){
+   // Second half: the sentinels start in the attacker spawn room.
+   static constexpr ZSStillpointLayout::FPx Room[]={{100,620},{155,620},{100,690},{155,690},{128,655}};
+   float X,Y; FZSBomb::PxToWorld(Room[I%UE_ARRAY_COUNT(Room)],X,Y);
+   Bot->SetActorLocation(FVector(X,Y,Bot->GetActorLocation().Z));
+   Bot->SetActorRotation(FRotator::ZeroRotator);
   }
  }
  if(Play==EZSPlay::FreeRoam) Left=0;
@@ -214,21 +236,26 @@ void AZSMode::Tick(float Dt){
   if(Econ.Buy<=0){Econ.Buy=0; SetBarrier(false); CloseBuy();}
   return;
  }
+ const bool bAttack=PlayerAttacks();
+ UpdateCarry(Dt);  // dropped bomb pickups, the carrier sentinel going down, sentinel plants
  // Before the plant the round clock runs; once planted only the bomb's fuse matters.
  if(!Bomb.IsPlanted()) Clock=FMath::Max(0.f,Clock-Dt);
  else{
   const bool bDefusing=IsDefusing();
-  if(bDefusing&&!bWasDefusing) ZSAudio::DefuseStart(this);  // you hear the defuse start
+  if(bDefusing&&!bWasDefusing&&bAttack) ZSAudio::DefuseStart(this);  // you hear them start
   bWasDefusing=bDefusing;
-  if(Bomb.TickDefuse(Dt,bDefusing)){ZSAudio::BombDefused(this); EndRound(false,EZSEnd::Defused); return;}
+  if(Bomb.TickDefuse(Dt,bDefusing)){ZSAudio::BombDefused(this); EndRound(!bAttack,EZSEnd::Defused); return;}
   if((BeepIn-=Dt)<=0){BeepIn=Bomb.BeepInterval(); Blink=1; ZSAudio::BombBeep(this,BombLocation());}
-  if(Bomb.TickFuse(Dt)){Detonate(); EndRound(true,EZSEnd::Detonated); return;}
+  if(Bomb.TickFuse(Dt)){Detonate(); EndRound(bAttack,EZSEnd::Detonated); return;}
  }
- // CS rules: wiping the defenders wins at any time. Dying, or the clock running out, loses only
- // before the plant; after it the bomb still has to be defused, even with you down.
- if(!Left) EndRound(true,EZSEnd::Eliminated);
- else if(!Bomb.IsPlanted()&&Player->HP<=0) EndRound(false,EZSEnd::Died);
- else if(!Bomb.IsPlanted()&&Clock<=0) EndRound(false,EZSEnd::TimeUp);
+ // CS rules. Attacking: wiping the sentinels wins any time; dying or the clock running out loses
+ // only before the plant (after it the bomb still has to be defused, even with you down).
+ // Defending: dying loses; wiping them wins before the plant, after it you still have to defuse;
+ // the clock running out before a plant wins.
+ const bool bPlanted=Bomb.IsPlanted();
+ if(!Left&&(bAttack||!bPlanted)) EndRound(true,EZSEnd::Eliminated);
+ else if(Player->HP<=0&&(!bAttack||!bPlanted)) EndRound(false,EZSEnd::Died);
+ else if(!bPlanted&&Clock<=0) EndRound(!bAttack,EZSEnd::TimeUp);
 }
 
 void AZSMode::EndRound(bool bWon,EZSEnd Why){
@@ -294,30 +321,96 @@ void AZSMode::ShowBomb(const FVector& At){
  BombActor->SetActorHiddenInGame(false);
 }
 
-bool AZSMode::UpdatePlant(float Dt,bool bHolding){
- if(!Player||!IsRoundLive()||Bomb.State!=EZSBomb::Carried){PlantSite=-1; return false;}
+FVector AZSMode::FloorUnder(const FVector& At) const {
+ // The floor straight below a point, ignoring people; falls back to 90 cm below it.
+ FCollisionQueryParams Q(NAME_None,false);
+ if(Player) Q.AddIgnoredActor(Player);
+ for(AZSSentinel* Bot:Sentinels) if(Bot) Q.AddIgnoredActor(Bot);
+ if(BombActor) Q.AddIgnoredActor(BombActor);
+ FHitResult H;
+ if(GetWorld()->LineTraceSingleByChannel(H,At,At-FVector(0,0,400),ECC_Visibility,Q)) return H.ImpactPoint;
+ return At-FVector(0,0,90);
+}
+
+void AZSMode::OnPlanted(bool bByPlayer){
+ if(bByPlayer) Econ.OnPlant();  // the plant bonus goes to your side only
+ ZSAudio::BombPlanted(this);
+ BeepIn=.6f;
+}
+
+bool AZSMode::UpdateUse(float Dt,bool bHolding){
+ PlantSite=-1;
+ if(!Player||!IsRoundLive()||Player->HP<=0) return false;
  const FVector L=Player->GetActorLocation();
- PlantSite=FZSBomb::SiteAt(L.X,L.Y);
- if(Bomb.TickPlant(Dt,bHolding,PlantSite)){
-  const float Half=Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-  ShowBomb(L-FVector(0,0,Half));  // at the feet: always a walkable spot a bot can reach
-  Econ.OnPlant();
-  ZSAudio::BombPlanted(this);
-  BeepIn=.6f;
-  return false;
+ if(PlayerAttacks()){
+  // Plant.
+  if(!PlayerCarries()) return false;
+  PlantSite=FZSBomb::SiteAt(L.X,L.Y);
+  if(Bomb.TickPlant(Dt,bHolding,PlantSite)){
+   ShowBomb(FloorUnder(L));  // at your feet: always a walkable spot a sentinel can reach
+   OnPlanted(true);
+   return false;
+  }
+  return Bomb.Plant>0;
  }
- return Bomb.Plant>0;
+ // Defuse: hold E standing at the planted bomb.
+ if(!bHolding||!Bomb.IsPlanted()||FVector::Dist2D(L,BombLocation())>FZSBomb::DefuseReach) return false;
+ Defuser=nullptr; bPlayerDefusing=true;
+ DefuseSeenAt=GetWorld()->GetTimeSeconds();
+ return true;
+}
+
+void AZSMode::DropBomb(){
+ if(!Player||!IsRoundLive()||!PlayerCarries()) return;
+ const FVector L=Player->GetActorLocation()+Player->GetActorForwardVector()*70;
+ ShowBomb(FloorUnder(L));
+ Bomb.Drop();
+ DropAge=0;
+ ZSAudio::Equip(this);
+}
+
+void AZSMode::UpdateCarry(float Dt){
+ DropAge+=Dt;
+ // A sentinel carrying the bomb: it drops where it falls, or plants once it has held still on
+ // a site for 4 s (NoteBotPlanting each frame).
+ if(Bomb.State==EZSBomb::Carried&&Bomb.Carrier>=0){
+  AZSSentinel* C=Sentinels.IsValidIndex(Bomb.Carrier)?Sentinels[Bomb.Carrier].Get():nullptr;
+  if(!C||C->IsDown()){
+   if(C) ShowBomb(FloorUnder(C->GetActorLocation()));
+   Bomb.Drop(); DropAge=0;
+  }else{
+   const FVector L=C->GetActorLocation();
+   const bool bHolding=GetWorld()->GetTimeSeconds()-PlantSeenAt<.15;
+   if(Bomb.TickPlant(Dt,bHolding,FZSBomb::SiteAt(L.X,L.Y))){ShowBomb(FloorUnder(L)); OnPlanted(false);}
+  }
+ }
+ // A dropped bomb: the first attacker to walk over it takes it.
+ if(Bomb.State!=EZSBomb::Dropped||DropAge<1) return;
+ auto Near=[this](const FVector& P){return FVector::Dist2D(P,BombLocation())<FZSBomb::PickupReach&&FMath::Abs(P.Z-Bomb.Z)<200;};
+ if(PlayerAttacks()){
+  if(Player&&Player->HP>0&&Near(Player->GetActorLocation())){Bomb.PickUp(-1); ZSAudio::Equip(this);}
+ }else{
+  for(AZSSentinel* Bot:Sentinels)
+   if(Bot&&!Bot->IsDown()&&Near(Bot->GetActorLocation())){Bomb.PickUp(Bot->Index); break;}
+ }
+ if(Bomb.State==EZSBomb::Carried&&BombActor) BombActor->SetActorHiddenInGame(true);
 }
 
 void AZSMode::NoteDefusing(AZSSentinel* Bot){
- if(!Bot||Bot->IsDown()||!Bomb.IsPlanted()) return;
+ if(!Bot||Bot->IsDown()||!Bomb.IsPlanted()||!PlayerAttacks()) return;
  if(FVector::Dist2D(Bot->GetActorLocation(),BombLocation())>FZSBomb::DefuseReach) return;
- Defuser=Bot;
+ Defuser=Bot; bPlayerDefusing=false;
  DefuseSeenAt=GetWorld()->GetTimeSeconds();
 }
 
+void AZSMode::NoteBotPlanting(AZSSentinel* Bot){
+ if(Bot&&!Bot->IsDown()&&Bomb.State==EZSBomb::Carried&&Bomb.Carrier==Bot->Index)
+  PlantSeenAt=GetWorld()->GetTimeSeconds();
+}
+
 bool AZSMode::IsDefusing() const {
- return Bomb.IsPlanted()&&Defuser&&!Defuser->IsDown()&&GetWorld()->GetTimeSeconds()-DefuseSeenAt<.15;
+ if(!Bomb.IsPlanted()||GetWorld()->GetTimeSeconds()-DefuseSeenAt>=.15) return false;
+ return bPlayerDefusing?(Player&&Player->HP>0):(Defuser&&!Defuser->IsDown());
 }
 
 void AZSMode::TickBomb(float Dt){

@@ -70,15 +70,19 @@ void UZSTactics::FrameUpdate(AZSMode* Mode){
  if(Mode->Clock>LastClock+.5f||Mode->Attempts<LastAttempts){Squad=FZSIntel{};LastAttempts=Mode->Attempts;}
  LastClock=Mode->Clock;
 
- // Bomb planted: the nearest standing bot is the defuser.
- DefuserIndex=-1;
- if(Mode->Bomb.IsPlanted()){
-  float Best=1e30f;
+ // The nearest standing bot defuses a planted bomb (bots defending) or picks up a dropped one
+ // (bots attacking).
+ DefuserIndex=PickupIndex=-1;
+ const bool bDefuse=Mode->Bomb.IsPlanted()&&Mode->PlayerAttacks();
+ const bool bPickup=Mode->Bomb.State==EZSBomb::Dropped&&!Mode->PlayerAttacks();
+ if(bDefuse||bPickup){
+  float Best=1e30f; int32 Who=-1;
   for(TObjectPtr<AZSSentinel> Other:Mode->Sentinels){
    if(!Other||Other->IsDown()) continue;
    const float D=(float)FVector::Dist2D(Other->GetActorLocation(),Mode->BombLocation());
-   if(D<Best){Best=D; DefuserIndex=Other->Index;}
+   if(D<Best){Best=D; Who=Other->Index;}
   }
+  (bDefuse?DefuserIndex:PickupIndex)=Who;
  }
 
  AZSRunner* P=Mode->Player;
@@ -189,6 +193,43 @@ FZSNavPoint UZSTactics::SiteNear(const FZSNavPoint& P) const {
  return FZSNavPoint::Dist(P,Sites[0])<=FZSNavPoint::Dist(P,Sites[1])?Sites[0]:Sites[1];
 }
 
+// Bots attacking (second half). Sets where the squad heads, and drives the bomb carrier and the
+// bot fetching a dropped bomb directly. Returns true when it moved this bot itself this frame;
+// otherwise the normal decisions run, and their Hold state walks to B.Post.
+bool UZSTactics::RunAttack(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt){
+ const FZSBomb& Bm=Mode->Bomb;
+ const FZSNavPoint Me=To2(Bot->GetActorLocation());
+ const FZSNavPoint Target=Sites[FMath::Clamp(Mode->BotSite,0,1)];
+ // Escorts gather round the target site (or round the bomb once it's down), spread out a little.
+ const FZSNavPoint Centre=Bm.IsPlanted()||Bm.State==EZSBomb::Dropped?To2(Mode->BombLocation()):Target;
+ const float Ang=Bot->Index*1.2566f;  // 72 degrees apart
+ FZSNavPoint Spot=Centre+FZSNavPoint(FMath::Cos(Ang)*350,FMath::Sin(Ang)*350);
+ if(!Nav.Walkable(Spot)){int32 C=Nav.NearestWalkable(Spot,400); Spot=C>=0?Nav.Centre(C):Centre;}
+ if(FZSNavPoint::Dist(B.Post,Spot)>200) B.Post=Spot;
+ if(Sees) return false;  // fight first
+
+ auto Go=[&](const FZSNavPoint& Goal)->bool{
+  if(!MoveTo(Bot,B,Goal,RunSpeed,Dt)) return false;
+  if(B.PathStep<(int32)B.Path.size()) Face(Bot,To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D(),Dt,360);
+  return true;
+ };
+ // Carrier: run to the site, then hold still on it to plant.
+ if(Bm.State==EZSBomb::Carried&&Bm.Carrier==Bot->Index){
+  const FVector P=Bot->GetActorLocation();
+  const bool bOnSite=FZSBomb::SiteAt(P.X,P.Y)>=0;
+  if(bOnSite&&(FZSNavPoint::Dist(Me,Target)<400||!Go(Target))) Mode->NoteBotPlanting(Bot);
+  else if(!bOnSite) Go(Target);
+  return true;
+ }
+ // Fetch a dropped bomb.
+ if(Bm.State==EZSBomb::Dropped&&Bot->Index==PickupIndex){
+  const FZSNavPoint At=To2(Mode->BombLocation());
+  if(!Go(At)) Step(Bot,B,To3(At-Me,0).GetSafeNormal2D()*WalkSpeed,Dt);
+  return true;
+ }
+ return false;
+}
+
 void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
  UWorld* W=GetWorld();
  double Now=W->GetTimeSeconds();
@@ -210,7 +251,9 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
 
  // Bomb planted: everyone knows where it is and converges on it (a retake). The defuser goes
  // straight to it and works on it, but fights back whenever it can see the player.
- if(Mode->Bomb.IsPlanted()){
+ if(!Mode->PlayerAttacks()){
+  if(RunAttack(Bot,B,Mode,Sees,Dt)) return;
+ }else if(Mode->Bomb.IsPlanted()){
   const FZSNavPoint BombAt=To2(Mode->BombLocation());
   if(!Sees&&(!B.Intel.bValid||Now-B.Intel.Time>4)){B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=BombAt;}
   if(Bot->Index==DefuserIndex&&!Sees&&Mode->Bomb.DefuseInTime()){

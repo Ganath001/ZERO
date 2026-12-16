@@ -56,6 +56,7 @@ public:
   // Bomb (ZSBomb.h). Zone / Hold / Link / Site above carry the plant site, plant progress,
   // fuse and planted site; these add the rest.
   bool Planted=false, Defusing=false, HalfDefused=false, Planting=false; float Defuse=0; uint8 End=0;
+  bool Attack=true, Carrying=false, Dropped=false, YouDefuse=false, CanDefuse=false, Halftime=false;
  };
 
 private:

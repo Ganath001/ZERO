@@ -10,6 +10,7 @@ class UCameraComponent;
 class UZSViewWeapon;
 class USceneComponent;
 class UMaterialInterface;
+class UStaticMeshComponent;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
@@ -48,6 +49,9 @@ public:
  UPROPERTY() TObjectPtr<UZSViewWeapon> ViewWeapon;
  // Holds the stand-in rifle so it can sway; unused once the Vermillion mesh is imported.
  UPROPERTY() TObjectPtr<USceneComponent> Hands;
+ // Bullet tracer: a thin glowing rod shown for a moment after each shot. A real mesh, so it
+ // shows in packaged builds too (debug lines are stripped from Shipping).
+ UPROPERTY() TObjectPtr<UStaticMeshComponent> Tracer;
  // Cube-built stand-in view model per weapon id (null for the AK-9), shown for the gun in hand.
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
 
@@ -62,7 +66,7 @@ public:
  float DashWait=0;  // seconds until Q dash is ready
  float HitFlash=0;  // HUD hit marker timer
  float HurtFlash=0; // HUD damage flash timer
- bool bPlanting=false;  // holding E on a site with the bomb (AZSMode::UpdatePlant)
+ bool bPlanting=false;  // planting or defusing the bomb with E (AZSMode::UpdateUse): rooted
  bool bWasFalling=false;  // for the landing sound
  float FallSpeed=0;        // fastest downward speed this fall, cm/s
  float Spread=0;           // current movement inaccuracy, degrees (0 = first shot goes where you aim)
@@ -85,6 +89,9 @@ private:
  float KickHeight=0, KickSpeed=0;
  void UpdateCamera(float Dt,const FRotator& Look);
  void BuildPlaceholderGuns(UMaterialInterface* Mat);
+ void ShowTracer(const FVector& From,const FVector& To);
+ float TracerLife=0;   // seconds the tracer stays up
+ int32 ShownWeapon=-1; // weapon whose model is showing; models switch only when this changes
  float CamZ=0;              // camera height relative to the capsule centre, smoothed
  float StepPhase=0;         // advances by pi per footstep
  float BobAmount=0, Lean=0; // smoothed 0..1 bob strength and strafe lean (degrees)
