@@ -649,18 +649,41 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   Glyph(B,{Pads[I].X-14,Pads[I].Y},'0',14,40,SpawnPaint);
   Glyph(B,{Pads[I].X+14,Pads[I].Y},I?'2':'1',14,40,SpawnPaint);
  }
+ auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Environment/Kit/Architecture/M_SpawnField.M_SpawnField"),nullptr,LOAD_NoWarn|LOAD_Quiet);
+ auto* Post=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Environment/Kit/Architecture/SM_FieldPost.SM_FieldPost"),nullptr,LOAD_NoWarn|LOAD_Quiet);
+ auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
  for(const auto& Bar:Barriers){
-  for(int32 H=0;H<=6;H++) B.Run(TEXT("SpawnBarrier"),Bar[0],Bar[1],H*50,4,6,Barrier,false);
-  float Len=FMath::Sqrt(FMath::Square(Bar[1].X-Bar[0].X)+FMath::Square(Bar[1].Y-Bar[0].Y));
-  int32 Cols=FMath::Max(1,FMath::RoundToInt(Len*PxToCm/100));
-  for(int32 I=0;I<=Cols;I++){
-   float T=float(I)/Cols;
-   FVector2D C=ToWorld({Bar[0].X+(Bar[1].X-Bar[0].X)*T,Bar[0].Y+(Bar[1].Y-Bar[0].Y)*T});
-   B.Box(TEXT("SpawnBarrier"),FVector(C.X,C.Y,150),FVector(4,4,300),0,Barrier,false);
+  const FVector2D From=ToWorld(Bar[0]),To=ToWorld(Bar[1]),Midpoint=(From+To)*.5;
+  const FVector2D Axis=(To-From).GetSafeNormal();
+  const double Width=(To-From).Size();
+  const double FaceYaw=FMath::RadiansToDegrees(FMath::Atan2(Axis.Y,Axis.X));
+  if(Glass && Plane){
+   auto* Sheet=B.Shape(Plane,TEXT("SpawnBarrier"),FVector(Midpoint,153),FVector(Width,300,100),FRotator(0,FaceYaw,90),Barrier,false);
+   Sheet->GetStaticMeshComponent()->SetMaterial(0,Glass);
+   Sheet->Tags.Add(TEXT("ZS.NoInstance"));
+  }
+  // Leave the center free of bars. The sill, header and ticks vanish with the field.
+  for(int32 Z:{4,302}) B.Run(TEXT("SpawnBarrier"),Bar[0],Bar[1],Z,3,4,0x5de8ff,false);
+  for(double Dist=45;Dist<Width-30;Dist+=48){
+   const FVector2D Mark=From+Axis*Dist;
+   B.Box(TEXT("SpawnBarrier"),FVector(Mark,20),FVector(24,4,3),FaceYaw,0x96f6ff,false);
   }
   for(const FPx& End:Bar){
-   FVector2D C=ToWorld(End);
-   B.Box(TEXT("BarrierPost"),FVector(C.X,C.Y,160),FVector(25,25,320),0,CrateBand);
+   const FVector2D Center=ToWorld(End);
+   auto* Core=B.Box(TEXT("BarrierPost"),FVector(Center,160),FVector(25,25,320),0,CrateBand);
+   if(B.Detail(Post,TEXT("FieldPost"),FVector(Center,0),FaceYaw)){
+    Core->Tags.Add(TEXT("ZS.NoInstance"));
+    Core->GetStaticMeshComponent()->SetHiddenInGame(true);
+    Core->GetStaticMeshComponent()->SetCastShadow(false);
+   }
+   const FVector2D Inward=(Midpoint-Center).GetSafeNormal();
+   B.Box(TEXT("SpawnBarrier"),FVector(Center+Inward*17,153),FVector(3,5,300),FaceYaw,0x5de8ff,false);
+   for(double Height:{78.,214.}){
+    for(double Sign:{-1.,1.}){
+     const double Pitch=Sign*(FVector2D::DotProduct(Inward,Axis)>0?34:-34);
+     B.Shape(B.Cube,TEXT("SpawnBarrier"),FVector(Center+Inward*36,Height+Sign*7),FVector(26,4,3),FRotator(Pitch,FaceYaw,0),Barrier,false);
+    }
+   }
   }
  }
 

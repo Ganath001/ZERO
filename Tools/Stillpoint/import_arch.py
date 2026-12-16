@@ -5,7 +5,7 @@ import unreal as ue
 folder = "/Game/Environment/Kit/Architecture"
 tools = ue.AssetToolsHelpers.get_asset_tools()
 assets = ue.EditorAssetLibrary
-for name in ("SM_ShelterExhaust", "SM_ArcBrace", "SM_LinearFrame"):
+for name in ("SM_ShelterExhaust", "SM_ArcBrace", "SM_LinearFrame", "SM_FieldPost"):
     task = ue.AssetImportTask()
     task.filename = os.path.join(os.path.dirname(__file__), name + ".fbx")
     task.destination_path = folder
@@ -46,3 +46,20 @@ if not assets.does_asset_exist(folder + "/M_Enamel"):
         lib.connect_material_property(scalar, "", prop)
     if not assets.save_loaded_asset(mat, False):
         raise RuntimeError("Could not save enamel")
+
+# A single translucent surface keeps the view clear from either side of spawn.
+if not assets.does_asset_exist(folder + "/M_SpawnField"):
+    field = tools.create_asset("M_SpawnField", folder, ue.Material, ue.MaterialFactoryNew())
+    field.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
+    field.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+    field.set_editor_property("two_sided", True)
+    lib = ue.MaterialEditingLibrary
+    tint = lib.create_material_expression(field, ue.MaterialExpressionConstant3Vector, -400, 0)
+    tint.set_editor_property("constant", ue.LinearColor(0.05, 0.75, 1.35, 1.0))
+    lib.connect_material_property(tint, "", ue.MaterialProperty.MP_EMISSIVE_COLOR)
+    alpha = lib.create_material_expression(field, ue.MaterialExpressionConstant, -400, 220)
+    alpha.set_editor_property("r", 0.13)
+    lib.connect_material_property(alpha, "", ue.MaterialProperty.MP_OPACITY)
+    if not assets.save_loaded_asset(field, False):
+        raise RuntimeError("Could not save translucent field")
+
