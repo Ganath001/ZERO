@@ -165,6 +165,7 @@ enum class ESfx : uint8_t {
  ReloadPistol, ReloadRifle, ReloadSniper,  // timed to ZSWeapons::ReloadSeconds (1.25 s)
  Equip,                               // weapon raise
  Hit, Headshot, Kill,                 // 2D hit confirmation for the shooter
+ Jump, Land,                          // footwork: push-off scuff, boots and gear landing
  Count
 };
 
@@ -180,6 +181,8 @@ inline float SfxSeconds(ESfx S){
   case ESfx::Hit: return .09f;
   case ESfx::Headshot: return .45f;
   case ESfx::Kill: return .55f;
+  case ESfx::Jump: return .2f;
+  case ESfx::Land: return .35f;
   default: return .1f;
  }
 }
@@ -320,6 +323,13 @@ inline void RenderSfx(ESfx S,int16_t* Out,int Count,float Rate,uint32_t Seed){
    break;
   case ESfx::Kill:          // low thunk then a rising two-note confirm
    B.Tone(0,.2f,.7f,110,18); B.Tone(.06f,.18f,.3f,880,14); B.Tone(.16f,.35f,.35f,1320,9);
+   break;
+  case ESfx::Jump:          // boot scuff on concrete and a cloth rustle
+   B.Slide(0,.09f,.35f,900,500); B.Slide(.02f,.14f,.12f,2500,3500);
+   break;
+  case ESfx::Land:          // heavy boot thud, grit, and the kit rattling
+   B.Tone(0,.18f,.9f,75,22); B.Slide(0,.06f,.5f,700,400); B.Clack(.02f,.12f,1400,false);
+   B.Slide(.03f,.15f,.12f,3000,2000); B.Clack(.07f,.08f,2600,true);
    break;
   default: break;
  }

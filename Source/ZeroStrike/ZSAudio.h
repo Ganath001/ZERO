@@ -17,6 +17,10 @@ namespace ZSAudio {
  void Equip(const UObject* Ctx);
  // Hit confirmation for the shooter: tick, headshot dink, or kill confirm.
  void Hit(const UObject* Ctx,bool bHeadshot,bool bKill);
+ // Push-off scuff when jumping.
+ void Jump(const UObject* Ctx);
+ // Landing thud; FallSpeed is the downward speed at impact in cm/s (quiet below ~300).
+ void Land(const UObject* Ctx,float FallSpeed);
  // A sentinel's shot at a world position: 3D, falls off with distance, muffled behind walls.
  void EnemyShot(const UObject* Ctx,const FVector& At);
 }
