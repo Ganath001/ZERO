@@ -1,4 +1,5 @@
 #include "ZSRange.h"
+#include "ZSKit.h"
 #include "ZSInstancer.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -35,7 +36,14 @@ void ZSRange::Build(UWorld* W){
    if(!M){M=UMaterialInstanceDynamic::Create(Mat,W); M->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Tint>>16,Tint>>8,Tint,255)));}
    C->SetMaterial(0,M);
   }
-  A->Tags.Add(FName(Label));
+  const FName Tag(Label);
+  EZSKit Finish=EZSKit::Count;
+  if(Tag=="RangeFloor" || Tag=="RangeWall") Finish=EZSKit::Concrete;
+  if(Tag=="RangeWallBand") Finish=EZSKit::WallBand;
+  if(Tag=="RangeCeiling" || Tag=="RangeBackWall") Finish=EZSKit::ConcreteDark;
+  if(Tag=="RangeCounter") Finish=EZSKit::SteelBlue;
+  if(Finish!=EZSKit::Count) if(auto* Surface=ZSKit::Get(Finish)) A->GetStaticMeshComponent()->SetMaterial(0,Surface);
+  A->Tags.Add(Tag);
   return A;
  };
  auto Label=[&](const FString& Text,const FVector& At,float Yaw,float Size,FColor Color){

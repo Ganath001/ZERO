@@ -90,5 +90,7 @@ private:
  float BobAmount=0, Lean=0; // smoothed 0..1 bob strength and strafe lean (degrees)
  float Dip=0, DipVel=0;     // landing dip spring, cm
  FRotator LastLook=FRotator::ZeroRotator;
+ FVector PoseCarry=FVector::ZeroVector;
+ float LowerPose=0;
  FVector2D HandSway=FVector2D::ZeroVector;
 };

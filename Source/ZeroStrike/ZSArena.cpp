@@ -446,12 +446,37 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  Nav();  // build the navigation grid now rather than on the first bot's first step
 
  // Floor and ceiling slabs over the whole map, and riveted steel ceiling beams. With the
- // shelter kit imported the floor is poured concrete (its texture carries the slab joints),
- // the spawn rooms and sites get worn two-tone vinyl tile, and the ceiling is dark concrete.
+ // imported kit uses a continuous slab with inset maintenance covers.
  ZSKit::Rescan();
  FVector2D Lo=ToWorld({30,870}), Hi=ToWorld({1100,30});
  FVector Mid((Lo.X+Hi.X)/2,(Lo.Y+Hi.Y)/2,0), Span(Hi.X-Lo.X,Hi.Y-Lo.Y,0);
- B.Skin(B.Box(TEXT("Floor"),FVector(Mid.X,Mid.Y,-25),FVector(Span.X,Span.Y,50),0,Floor),EZSKit::Concrete);
+ auto* Slab=B.KBox(TEXT("Floor"),FVector(Mid.X,Mid.Y,-25),FVector(Span.X,Span.Y,50),0,EZSKit::Concrete);
+ if(auto* Base=ZSKit::Get(EZSKit::Concrete)){
+  auto* Finish=UMaterialInstanceDynamic::Create(Base,Slab);
+  Finish->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.57f,.61f,.60f));
+  Finish->SetScalarParameterValue(TEXT("TileSize"),445.f);
+  Finish->SetScalarParameterValue(TEXT("NormalStrength"),.72f);
+  Slab->GetStaticMeshComponent()->SetMaterial(0,Finish);
+ }
+ // Flush pump service hatches. All details sit below the site paint and are non-solid.
+ for(FPx Hatch:{FPx{332,242},FPx{392,167},FPx{790,754},FPx{858,711},FPx{450,473},FPx{123,621}}){
+  const FVector2D P=ToWorld(Hatch);
+  auto Disc=[&](double Diameter,double Z,EZSKit Skin){
+   B.KShape(B.Cylinder,TEXT("ServiceHatch"),FVector(P.X,P.Y,Z),FVector(Diameter,Diameter,.24),FRotator::ZeroRotator,Skin,false);
+  };
+  Disc(156,.12,EZSKit::SteelGrey);
+  Disc(143,.26,EZSKit::Copper);
+  Disc(137,.4,EZSKit::SteelBlue);
+  Disc(120,.54,EZSKit::SteelGrey);
+  for(int N=0;N<12;N++){
+   const double Angle=N*PI/6;
+   const FVector At(P.X+65*FMath::Cos(Angle),P.Y+65*FMath::Sin(Angle),.67);
+   B.KShape(B.Cylinder,TEXT("Stud"),At,FVector(4,4,.35),FRotator::ZeroRotator,EZSKit::Copper,false);
+  }
+  for(int Row=-4;Row<=4;Row++){
+   B.KBox(TEXT("DrainSlot"),FVector(P.X+Row*10,P.Y,.75),FVector(4,94-Row*Row*2,.15),0,EZSKit::ConcreteDark,false);
+  }
+ }
  B.Skin(B.Box(TEXT("Ceiling"),FVector(Mid.X,Mid.Y,WallHeight+25),FVector(Span.X,Span.Y,50),0,Ceiling),EZSKit::ConcreteDark);
  if(!ZSKit::Available()){  // flat-colour fallback still needs drawn seams
   for(double X=Lo.X;X<=Hi.X;X+=200) B.Box(TEXT("FloorSeam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,FloorSeam,false);
@@ -477,7 +502,27 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   // Real crates (Poly Haven) when imported: an invisible box keeps the exact same collision.
   static const TCHAR* Wooden[]={TEXT("wooden_military_crate")};
   static const TCHAR* Military[]={TEXT("old_military_crate"),TEXT("wooden_military_crate")};
-  if(Long<=405&&B.CrateStack(Long<=320?Wooden:Military,Long<=320?1:2,FVector(C.X,C.Y,Size.Z/2),Size,CoverIndex)){
+  // Rounded filtration drums replace alternate small crate stacks. The visible
+  // hull and collision use the same cylinder so peeks at the edge stay readable.
+  if(Long<=405 && CoverIndex%2==0){
+   const double Diam=FMath::Min(Size.X,Size.Y);
+   const int Drums=FMath::Max(1,FMath::RoundToInt(Long/Diam));
+   for(int N=0;N<Drums;N++){
+    const double Along=(N+.5)*Long/Drums-Long*.5;
+    const FVector Axis=Size.X>Size.Y?FVector(Along,0,0):FVector(0,Along,0);
+    const FVector Foot=FVector(C.X,C.Y,0)+Axis;
+    auto Drum=[&](double Z,double DiameterCm,double Height,EZSKit Skin,bool Solid=false){
+     B.KShape(B.Cylinder,TEXT("FilterDrum"),Foot+FVector(0,0,Z),FVector(DiameterCm,DiameterCm,Height),FRotator::ZeroRotator,Skin,Solid);
+    };
+    const double DiameterCm=FMath::Min(Diam,Long/Drums);
+    Drum(Size.Z*.5,DiameterCm,Size.Z,CoverIndex%4?EZSKit::SteelMint:EZSKit::SteelBlue,true);
+    Drum(7,DiameterCm+4,14,EZSKit::SteelGrey);
+    Drum(Size.Z-19,DiameterCm+2,5,EZSKit::SteelYellow);
+    Drum(Size.Z-5,DiameterCm+4,9,EZSKit::SteelGrey);
+    Drum(Size.Z+.6,DiameterCm*.88,1,EZSKit::Copper);
+    Drum(Size.Z+1.4,DiameterCm*.80,1,EZSKit::ConcreteDark);
+   }
+  }else if(Long<=405&&B.CrateStack(Long<=320?Wooden:Military,Long<=320?1:2,FVector(C.X,C.Y,Size.Z/2),Size,CoverIndex)){
    B.Blocker(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0);
   }else if(Long<=320){
    B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Wood);
@@ -496,7 +541,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
    B.Blocker(TEXT("Cover"),Center,Size,0);
    auto Course=[&](double Z,double H,double Inset,EZSKit Finish){
     const double X=Size.X-2*Inset,Y=Size.Y-2*Inset;
-    const double R=FMath::Min(19.,FMath::Min(X,Y)*.22);
+    const double R=FMath::Min(46.,FMath::Min(X,Y)*.31);
     const FVector Base(C.X,C.Y,Z);
     B.KBox(TEXT("Parapet"),Base,FVector(X-2*R,Y,H),0,Finish,false);
     for(int End:{-1,1}){
@@ -506,9 +551,11 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
     }
    };
    Course(6,12,1,EZSKit::SteelGrey);
-   Course(12+(Size.Z-28)*.5,Size.Z-28,0,CoverIndex%3?EZSKit::ConcreteDark:EZSKit::SteelBlue);
+   Course(12+(Size.Z-34)*.5,Size.Z-34,0,CoverIndex%3?EZSKit::Concrete:EZSKit::SteelMint);
+   Course(Size.Z-19,6,.8,EZSKit::Copper);
    Course(Size.Z-13,6,2,EZSKit::SteelGrey);
-   Course(Size.Z-5,10,0,EZSKit::SteelMint);
+   Course(Size.Z-6,8,0,EZSKit::SteelMint);
+   Course(Size.Z-1,2,2,EZSKit::SteelGrey);
   }
   CoverIndex++;
  }
@@ -552,8 +599,8 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  };
  Wayfinding({315,45},-1,TEXT("B"),TEXT("PUMP HALL   /   02"),FColor(38,93,99));
  Wayfinding({802,850},1,TEXT("A"),TEXT("TURBINE   /   01"),FColor(178,74,30));
- Glyph(B,LetterB,'B',40,110,BPaint);
- Glyph(B,LetterA,'A',40,110,SitePaint);
+ Glyph(B,LetterB,'B',19,86,BPaint);
+ Glyph(B,LetterA,'A',19,86,SitePaint);
  for(int32 I=0;I<2;I++){
   FVector2D C=ToWorld(I?LetterB:LetterA);
   auto* M=B.Box(TEXT("SiteMarker"),FVector(C.X,C.Y,1),FVector(10,10,2),0,SitePaint,false);

@@ -1,4 +1,5 @@
 #include "ZSSentinel.h"
+#include "ZSForms.h"
 #include "ZSArena.h"
 #include "ZSLights.h"
 #include "ZSMode.h"
@@ -62,15 +63,49 @@ namespace {
     }
    }
   };
+  constexpr uint32 HairDyes[]={0x50281c,0xa33f1d,0x302328,0xe3d1ac,0x1c283e};
+  constexpr uint32 Highlights[]={0x85452b,0xe47c36,0x654036,0xffecd0,0x43547a};
+  const int Style=Variant%5;
+  FZSForms Locks(Owner,Body,Head);
+  Locks.Mesh->SetRelativeTransform(Hair->GetRelativeTransform());
+  for(int Layer=0;Layer<2;Layer++){
+   for(int K=0;K<15;++K){
+    if((K%4==1)!=bool(Layer)) continue;
+    double X=K-7, Side=X<0?-1.:1., H=FMath::Abs(X);
+    switch(Style){
+     case 0: // Copper, swept high and back
+      Locks.Stroke({X*1.25,7,15-H*.45},{X*1.65,14,32-H},{X*1.5-3,-10,18-H*.5},2.3,4,.12);
+      break;
+     case 1: // High tied tail and temple wisps
+      Locks.Stroke({X,3,17},{X*1.5,-23,35-H},{X*.7+4,-19,-6+H},2.1,4.8,.16);
+      if(H>5) Locks.Stroke({X,6,18},{Side*14,12,14},{Side*11,11,1+H*.5},1.7,2,.13);
+      break;
+     case 2: // Dense curls with a rounded crown
+      for(int J=-2;J<=2;J++){
+       double Z=23-H*.7-J*J*.7+FMath::Sin(double(K+J))*1.3;
+       Locks.Stroke({X*1.65,J*4.,Z-6},{X*1.9+3,J*5.,Z+6},{X*1.8-1,J*5.+2,Z-1},2.6,4.7,1.7);
+      }
+      break;
+     case 3: // Pale asymmetric bob with longer strands on one side
+      Locks.Stroke({X*.6,0,18},{Side*16,X+3,26},{Side*(10+H*.6),X+3,Side>0?-5+H:2+H},2.5,4,.22);
+      if(H<5) Locks.Stroke({X,4,19},{X-4,14,20},{X-7,13,11+X*.4},2.4,3,.1);
+      break;
+     default: // Narrow indigo crest
+      Locks.Stroke({X*.55,9,15},{X*.8,6,28-H*.6},{X*.45,-13,27-H},1.6,2.5,.1);
+    }
+   }
+   Locks.Finish(Layer?Highlights[Style]:HairDyes[Style]);
+  }
+  Locks.Mesh->RegisterComponent();
   Sweep(FVector(0,1,9),FVector(10.7,12.8,Tied?12:10.8),true);
-  if(Tied){
+  if(Variant==1){
    Sweep(FVector(0,-10,15),FVector(6.7,6.6,6.9),false);
    Sweep(FVector(0,-14,5),FVector(4.7,4.9,11),false);
   }
   Hair->CreateMeshSection(0,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
   if(auto* BaseMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
    auto* Mat=UMaterialInstanceDynamic::Create(BaseMat,Hair);
-   Mat->SetVectorParameterValue(TEXT("Color"),Color(Variant==1?0x702f1d:Variant==2?0xb88551:0x281e28));
+   Mat->SetVectorParameterValue(TEXT("Color"),Color(HairDyes[Style]));
    Hair->SetMaterial(0,Mat);
   }
   // Wraparound two-tone lenses and ear cups share the head attachment.
@@ -89,7 +124,8 @@ namespace {
   Finish(1,0x18212b);
   Sweep(FVector(0,10.6,8.3),FVector(9.8,5.5,2.55),false);
   for(double Side:{-1.,1.}) Sweep(FVector(11.3*Side,1,6),FVector(1.1,3.2,3.45),false);
-  Finish(2,Tied?0xffb753:0x71e6de);
+  constexpr uint32 Lenses[]={0xffb246,0x9effdf,0xfef4bd,0xec91bc,0x71e6de};
+  Finish(2,Lenses[Style]);
   Hair->RegisterComponent();
  }
 }
@@ -182,7 +218,17 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetRelativeLocation(FVector(0,0,-85/FMath::Max(.01,Scale.Z)));
  Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
  Soldier->RegisterComponent();
- if(Template) DressTemplate(Soldier,Index,Model->GetName().Contains(TEXT("Quinn")));
+ if(Template){
+  DressTemplate(Soldier,Index,Model->GetName().Contains(TEXT("Quinn")));
+  for(const FString& Pace:{FString(TEXT("Walk")),FString(TEXT("Jog"))}){
+   for(auto Dir:{TEXT("Fwd"),TEXT("Fwd_Right"),TEXT("Right"),TEXT("Bwd_Right"),TEXT("Bwd"),TEXT("Bwd_Left"),TEXT("Left"),TEXT("Fwd_Left")}){
+    FString Name=TEXT("MF_Rifle_")+Pace+TEXT("_")+Dir;
+    FString Path=TEXT("/Game/Mannequins/Anims/Rifle/")+Pace+TEXT("/")+Name+TEXT(".")+Name;
+    auto* Clip=LoadObject<UAnimSequence>(nullptr,*Path,nullptr,LOAD_Quiet|LOAD_NoWarn);
+    DirectionalClips.Add(Clip && Clip->GetSkeleton()==Model->GetSkeleton()?Clip:nullptr);
+   }
+  }
+ }
  ZSAssets::AttachRifle(Soldier,false);
  PlayAnim(E.Get(ZSAssets::EAnim::Idle),true);
  GetStaticMeshComponent()->SetHiddenInGame(true);
@@ -216,6 +262,19 @@ void AZSSentinel::AnimateSkeletal(float Dt,float Speed){
  // Locomotion. Play rate follows speed against each clip's natural pace, so feet don't slide.
  UAnimSequence* Run=E.Get(EAnim::Run);
  UAnimSequence* Walk=E.Get(EAnim::Walk)?E.Get(EAnim::Walk):Run;
+ // The sentinels face local -X. Preserve the step across clip switches.
+ if(DirectionalClips.Num()==16 && GaitVelocity.Size2D()>22){
+  FVector V=GetActorRotation().UnrotateVector(-GaitVelocity);
+  int32 Dir=(FMath::RoundToInt(FMath::Atan2(V.Y,V.X)*4/PI)+8)%8;
+  bJogging=GaitVelocity.Size2D()>(bJogging?230:275);
+  if(auto* Clip=DirectionalClips[Dir+(bJogging?8:0)].Get()){
+   bool Change=Playing && Playing!=Clip && Playing!=E.Get(EAnim::Idle);
+   float Progress=Change?Soldier->GetPosition()/FMath::Max(.01f,Playing->GetPlayLength()):0;
+   PlayAnim(Clip,true,FMath::Clamp(float(GaitVelocity.Size2D())/(bJogging?400.f:170.f),.55f,1.55f));
+   if(Change) Soldier->SetPosition(Progress*Clip->GetPlayLength(),false);
+   return;
+  }
+ }
  if(Speed>260&&Run) PlayAnim(Run,true,FMath::Clamp(Speed/400.f,.7f,1.4f));
  else if(Speed>25&&Walk) PlayAnim(Walk,true,FMath::Clamp(Speed/(Walk==Run?400.f:170.f),.6f,1.6f));
  else PlayAnim(E.Get(EAnim::Idle),true);
@@ -251,6 +310,9 @@ void AZSSentinel::AnimateBody(float Dt){
  if((!Body&&!Soldier)||Dt<=0) return;
  const FVector Pos=GetActorLocation();
  const float Speed=FMath::Min(600.f,(float)FVector::Dist2D(Pos,LastPos)/Dt);
+ const FVector Displacement=Pos-LastPos;
+ if(Displacement.Size2D()>120) GaitVelocity=FVector::ZeroVector;
+ else GaitVelocity+=((Displacement/FMath::Max(Dt,.001f))-GaitVelocity)*(1.f-FMath::Exp(-18.f*Dt));
  LastPos=Pos;
  if(Soldier){AnimateSkeletal(Dt,Speed); return;}
  AnimTime+=Dt;

@@ -1,4 +1,5 @@
 #include "ZSRunner.h"
+#include "ZSForms.h"
 #include "ZSArena.h"
 #include "ZSMode.h"
 #include "ZSSentinel.h"
@@ -137,10 +138,27 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
   Root->SetupAttachment(Hands);
   // Pistols sit closer; the Needle's barrel is shorter than the Longshot's.
   const bool Side=!ZSWeapons::List[Id].Primary;
-  Root->SetRelativeLocation(Side?FVector(30,13,-13):FVector(36,16,-16));
+  Root->SetRelativeLocation(Side?FVector(39,12,-9):FVector(43,14,-12));
   Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
   Root->RegisterComponent();
-  for(const FZSGunPart& B:ZSWeapons::Shape(Id)){
+  // Use the project's imported sidearm artwork when present.
+  UStaticMesh* Art=Side?LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pistol/Meshes/SM_Pistol.SM_Pistol"),nullptr,LOAD_NoWarn|LOAD_Quiet):nullptr;
+  if(Art){
+   auto* Display=NewObject<UStaticMeshComponent>(this);
+   AddInstanceComponent(Display);
+   Display->SetupAttachment(Root);
+   Display->SetStaticMesh(Art);
+   Display->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+   Display->SetCastShadow(false);
+   const FBox Bounds=Art->GetBoundingBox();
+   const FVector Extent=Bounds.GetSize();
+   const double ArtScale=23./FMath::Max(1.,FMath::Max(Extent.X,Extent.Y));
+   const FRotator Alignment(0,Extent.Y>Extent.X?-90:0,0);
+   Display->SetRelativeScale3D(FVector(ArtScale));
+   Display->SetRelativeRotation(Alignment);
+   Display->SetRelativeLocation(FVector(1,0,-2)-Alignment.RotateVector(Bounds.GetCenter()*ArtScale));
+   Display->RegisterComponent();
+  }else for(const FZSGunPart& B:ZSWeapons::Shape(Id)){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
    C->SetupAttachment(Root);
@@ -155,6 +173,7 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
    C->SetMaterial(0,M);
    C->RegisterComponent();
   }
+  ZSAttachGloves(this,Root,Side);
   Root->SetVisibility(false,true);
   PlaceholderGuns[Id]=Root;
  }
@@ -385,9 +404,17 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const FRotator D=(Look-LastLook).GetNormalized();
   const FVector2D Target(FMath::Clamp(float(D.Yaw)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f),FMath::Clamp(float(D.Pitch)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f));
   HandSway=FMath::Vector2DInterpTo(HandSway,Target,Dt,9.f);
+  const FVector Local=FRotator(0,Look.Yaw,0).UnrotateVector(Vel);
+  const FVector TargetCarry=Local.GetClampedToMaxSize(560.)/560.;
+  PoseCarry+=(TargetCarry-PoseCarry)*(1.f-FMath::Exp(-10.f*Dt));
+  const float Step=BobAmount*Scale;
+  const float Lower=Loading>0?1.f:0.f;
+  LowerPose+=(Lower-LowerPose)*(1.f-FMath::Exp(-12.f*Dt));
+  const FVector Carry(-PoseCarry.X-2*KickHeight,-1.25*PoseCarry.Y+.7*Step*FMath::Cos(StepPhase),
+   -Step*(.6+.32*FMath::Cos(2*StepPhase))-.85*PoseCarry.Z-6*LowerPose);
   Hands->SetRelativeLocationAndRotation(
-   FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
-   FRotator(HandSway.Y*.7f,HandSway.X*1.2f,BobSide*1.5f));
+   Carry+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
+   FRotator(HandSway.Y*.7f+KickHeight*2,HandSway.X*1.2f-PoseCarry.Y,-2*PoseCarry.Y-21*LowerPose));
  }
  LastLook=Look;
 }

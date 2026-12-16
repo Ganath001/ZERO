@@ -61,6 +61,9 @@ private:
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> Joints;  // parts in file order
  int32 JPelvis=-1, JTorso=-1, JHead=-1, JThigh[2]={-1,-1}, JShin[2]={-1,-1};
  FVector PelvisRest=FVector::ZeroVector;
+ UPROPERTY() TArray<TObjectPtr<UAnimSequence>> DirectionalClips;
+ FVector GaitVelocity=FVector::ZeroVector;
+ bool bJogging=false;
  FVector LastPos=FVector::ZeroVector;
  float Phase=0, Stride=0, Flinch=0, AnimTime=0;
  int32 LastLife=100;
