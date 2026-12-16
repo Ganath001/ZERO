@@ -132,3 +132,8 @@ Branch `claude/project-thread-xtah62`. **Not compiled or played yet** (no Unreal
 ### Needs from a real build
 - Compile, run the import script, play: check the rifle faces the right way (console fixes `zs.vm.*`, see `Tools/Vermillion/README.md`), ADS lines up, recoil/reload/inspect feel right, frame rate is fine.
 - The 114k-triangle mesh may want a lighter LOD later.
+
+### 2026-12-16: Stillpoint cover pass (env kit thread)
+- ganath: boxes too low and too many. Cover cut to about two per area (B, mid, A) plus the big south block.
+- Three tiers: 2.6 m sight blockers (not jumpable), 1.1 m waist crouch cover, and stacked cover (1.1 m base + 1.0 m crate on half of it, FBlock::Top) for a jump-up elevated peek that leaves you exposed. Jump itself is another thread's work.
+- ZSArena adds the stacked crate's collision; bake_stillpoint.py models it (and tall small blocks as two crates). Nav and AI tests pass.

@@ -141,7 +141,7 @@ static bool SightBlocked(FPx P){
   int Segs=Wall.Closed?Wall.N:Wall.N-1;
   for(int I=0;I<Segs;I++) if(FZSNav::SegDist2(P,Wall.P[I],Wall.P[(I+1)%Wall.N])<Half*Half) return true;
  }
- for(const FBlock& K:Blocks) if(K.H>=1.5f&&P.X>K.L&&P.X<K.R&&P.Y>K.T&&P.Y<K.B) return true;
+ for(const FBlock& K:Blocks) if(K.H+K.Top>=1.5f&&P.X>K.L&&P.X<K.R&&P.Y>K.T&&P.Y<K.B) return true;
  return false;
 }
 

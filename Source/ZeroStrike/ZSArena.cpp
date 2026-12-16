@@ -454,6 +454,14 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
    B.KRounded(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::ConcreteWarm,60);
    B.KRounded(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z-10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,62,false);
   }
+  if(D.Top>0){
+   // A crate stacked on the left/top half (the long axis), for the jump-up peek.
+   const bool AlongX=Size.X>=Size.Y;
+   FVector TopSize(AlongX?Size.X/2:Size.X,AlongX?Size.Y:Size.Y/2,D.Top*100);
+   // Pixel left/top maps to world +X (top) and -Y (left), see ToWorld.
+   FVector TopC(C.X+(AlongX?Size.X/4:0),C.Y-(AlongX?0:Size.Y/4),Size.Z+TopSize.Z/2);
+   B.KRounded(TEXT("Cover"),TopC,TopSize-FVector(10,10,0),0,EZSKit::Wood,8);
+  }
   CoverIndex++;
  }
 

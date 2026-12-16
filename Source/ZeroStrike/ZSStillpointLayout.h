@@ -6,7 +6,8 @@
 namespace ZSStillpointLayout {
 struct FPx {float X,Y;};
 struct FZSPoly {const FPx* P; int N; bool Closed;};
-struct FBlock {float L,T,R,B,H;};  // pixel rectangle and height in metres
+struct FBlock {float L,T,R,B,H; float Top=0;};  // pixel rectangle, height in metres, and an optional
+// crate stacked on the left/top half of it (Top metres high) for a jump-up elevated peek
 
 constexpr float PxToCm=9;             // 1 pixel = 9 cm, so the map is about 94 x 73 m
 constexpr FPx MapCentre={560,470};    // this pixel becomes the world origin
@@ -46,18 +47,20 @@ inline constexpr FZSPoly Walls[]={
 };
 #undef ZS_POLY
 
-// Cover and solid blocks: left, top, right, bottom pixel, then height in metres.
+// Cover and solid blocks: left, top, right, bottom pixel, height in metres, then an optional
+// stacked crate height. Kept sparse (about two per area); three tiers so height matters:
+//  - 2.6 m sight blockers: can't be jumped or seen over, they break long sightlines.
+//  - 1.0-1.1 m waist cover: crouch behind it; standing shows your head; jumpable.
+//  - stacked (1.1 m base + 1.0 m crate): jump onto the base, then the crate, for a high
+//    off-angle peek over the sight blockers, but you are fully exposed up there.
 inline constexpr FBlock Blocks[]={
  {405,730,575,795,3.2f},  // the big wall block against the south wall
- // B site
- {320,120,380,145,1.1f},{405,120,440,145,1.6f},{260,180,315,205,1.1f},{420,200,470,225,1.1f},
- {262,235,285,260,1.6f},{280,258,302,282,1.0f},{350,258,412,282,1.1f},{185,235,230,270,1.3f},
- // mid and lanes
- {420,420,490,445,1.1f},{555,420,625,445,1.1f},{485,480,555,505,1.1f},{555,555,625,575,1.0f},
- {60,430,110,455,1.0f},{600,665,655,690,1.0f},
- // A site
- {775,640,835,665,1.1f},{880,655,920,690,1.6f},{720,715,775,740,1.1f},{785,790,845,815,1.1f},
- {880,745,940,770,1.1f},{730,785,770,820,1.6f},{635,775,665,805,1.3f},{820,690,845,715,1.0f},
+ // B site: a tall stack that breaks the long sightline, and a jump-up crate stack
+ {405,120,440,145,2.6f},{185,235,230,270,1.1f,1.0f},
+ // mid: waist-high crouch cover and a tall sight blocker
+ {485,480,555,505,1.1f},{555,420,625,445,2.6f},
+ // A site: a tall stack and a jump-up crate stack
+ {880,655,920,690,2.6f},{720,715,775,740,1.1f,1.0f},
 };
 
 // Orange site boundaries painted on the floor, and the site centres (letters).

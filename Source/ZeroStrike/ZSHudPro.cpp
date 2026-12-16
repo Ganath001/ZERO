@@ -405,7 +405,7 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
 
  for(const FBlock& B:Blocks){
   const FVector2D A0=P({B.L,B.T}),A1=P({B.R,B.B});
-  DrawRect(Alpha(Bone,B.H>1.5f?.32f:.18f),A0.X,A0.Y,A1.X-A0.X,A1.Y-A0.Y);
+  DrawRect(Alpha(Bone,B.H+B.Top>1.5f?.32f:.18f),A0.X,A0.Y,A1.X-A0.X,A1.Y-A0.Y);
  }
  for(const FZSPoly& W:Walls){
   for(int32 I=0;I<W.N-(W.Closed?0:1);++I){

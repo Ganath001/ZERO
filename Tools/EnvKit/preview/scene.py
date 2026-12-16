@@ -5,7 +5,7 @@ def arr(name):
     m=re.search(r'\b'+name+r'\[\]=\{(.*?)\};',src,re.S); return [tuple(map(float,p)) for p in re.findall(r'\{([\d.]+),([\d.]+)\}',m.group(1))]
 names=['Outer','RockBLink','RockBTop','RockEast','RockSouthW','RockSouthE']
 runs=['RunAtkL','RunAtkR','RunAtkS','RunDefN','RunDefS','RunDefE','RunMid','RunBLink','RunADoorN','RunADoorS']
-blocks=[tuple(map(float,b)) for b in re.findall(r'\{(\d+),(\d+),(\d+),(\d+),([\d.]+)f\}',src)]
+blocks=[tuple(float(x or 0) for x in b)[:5] for b in re.findall(r'\{(\d+),(\d+),(\d+),(\d+),([\d.]+)f(?:,([\d.]+)f)?\}',src)]
 lights=arr('Lights'); alarms=arr('Alarms')
 PX=9; MC=(560,470); WH=600; WT=100; PS=150
 def W(p): return (-(p[1]-MC[1])*PX,(p[0]-MC[0])*PX)

@@ -40,7 +40,7 @@ def arr(name):
 PX = 9.0; MC = (560, 470); WH = 600.0; WT = 100.0; PS = 150.0
 OUTER = ["Outer", "RockBLink", "RockBTop", "RockEast", "RockSouthW", "RockSouthE"]
 RUNS = ["RunAtkL", "RunAtkR", "RunAtkS", "RunDefN", "RunDefS", "RunDefE", "RunMid", "RunBLink", "RunADoorN", "RunADoorS"]
-BLOCKS = [tuple(map(float, b)) for b in re.findall(r"\{(\d+),(\d+),(\d+),(\d+),([\d.]+)f\}", SRC)]
+BLOCKS = [tuple(float(x or 0) for x in b) for b in re.findall(r"\{(\d+),(\d+),(\d+),(\d+),([\d.]+)f(?:,([\d.]+)f)?\}", SRC)]
 ALARMS = arr("Alarms")
 BREAKERS = [(157, 220), (600, 372), (1078, 600), (360, 697)]
 BARRIER_ENDS = [(85, 575), (175, 575), (985, 450), (1065, 450)]
@@ -310,21 +310,34 @@ def pipes():
 
 
 # ---------- cover ----------
+def crate(c, s, z0=0):
+    """Wooden supply crate with steel corner posts and a strap; s = (x, y, height), base at z0."""
+    box("Wood", (c[0], c[1], z0 + s[2] / 2), (s[0] - 4, s[1] - 4, s[2]), 0, 5, 2)
+    for q in range(4):
+        box("SteelGrey", (c[0] + (1 if q & 1 else -1) * (s[0] / 2 - 7), c[1] + (1 if q & 2 else -1) * (s[1] / 2 - 7), z0 + s[2] / 2), (16, 16, s[2] + 2), 0, 6, 2)
+    box("SteelGrey", (c[0], c[1], z0 + s[2] * .5), (s[0] + 1, s[1] + 1, 10), 0, 3, 1)
+
+
 def cover():
-    for k, (l, t, r, b, h) in enumerate(BLOCKS):
+    for k, (l, t, r, b, h, top) in enumerate(BLOCKS):
         c = W(((l + r) / 2, (t + b) / 2)); s = ((b - t) * PX, (r - l) * PX, h * 100); lg = max(s[0], s[1])
-        if lg <= 320:   # equipment case
-            box("Wood", (c[0], c[1], s[2] / 2), (s[0] - 4, s[1] - 4, s[2]), 0, 5, 2)
-            for q in range(4):
-                box("SteelGrey", (c[0] + (1 if q & 1 else -1) * (s[0] / 2 - 7), c[1] + (1 if q & 2 else -1) * (s[1] / 2 - 7), s[2] / 2), (16, 16, s[2] + 2), 0, 6, 2)
-            box("SteelGrey", (c[0], c[1], s[2] * .5), (s[0] + 1, s[1] + 1, 10), 0, 3, 1)
-        elif lg <= 600:  # rounded graphite equipment block with a titanium lid
+        if lg <= 320:
+            if h >= 2:   # tall sight blocker: two crates stacked, the top one a bit smaller
+                crate(c, (s[0], s[1], s[2] / 2))
+                crate(c, (s[0] - 20, s[1] - 20, s[2] / 2), s[2] / 2)
+            else:
+                crate(c, s)
+        elif lg <= 600:  # rounded steel locker block with a lid
             box(("SteelBlue", "SteelMint", "SteelYellow")[k % 3], (c[0], c[1], s[2] / 2 - 2), (s[0], s[1], s[2] - 4), 0, 18, 3)
             box("SteelGrey", (c[0], c[1], s[2] - 3), (s[0] + 4, s[1] + 4, 8), 0, 4, 2)
             box("Hazard", (c[0], c[1], 10), (s[0] + 3, s[1] + 3, 20), 0, 6, 2)
         else:  # sculpted concrete barrier
             box("ConcreteWarm", (c[0], c[1], s[2] / 2), s, 0, 40, 3)
             box("Hazard", (c[0], c[1], s[2] - 12), (s[0] + 3, s[1] + 3, 22), 0, 30, 2)
+        if top:  # crate stacked on the left/top half for the jump-up peek (matches ZSArena)
+            ax = s[0] >= s[1]
+            ts = (s[0] / 2 if ax else s[0], s[1] if ax else s[1] / 2, top * 100)
+            crate((c[0] + (s[0] / 4 if ax else 0), c[1] - (0 if ax else s[1] / 4)), (ts[0] - 10, ts[1] - 10, ts[2]), s[2])
 
 
 # ---------- doors, landmarks ----------
