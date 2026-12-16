@@ -4,6 +4,17 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Buy phase and round economy
+
+Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.** The money rules are checked with g++ (`Tests/Economy`).
+
+- `ZSEconomy.h` (new, engine-free): Competitive is first to 7. Round 1 is a pistol round with 800. Win +3000; loss +1900, +2400, then +2900 in a row (a win resets it); +200 a kill; credits capped at 5000.
+- `ZSMode`: every Competitive round opens with a 20 s buy phase. Invisible walls along the blue spawn barriers are solid and the curtains show until it ends; sentinels and the clock wait. F readies up early. Dying loses what you bought.
+- `ZSWeapons.h`: 7 guns with prices (Sidewinder free, Hornet 500, Wasp SMG 1600, Ranger 2400, AK-9 Vermillion 2900, Needle 1100, Longshot 4500) and Light / Heavy Shield (400 / 1000). Two carried slots: 1 sidearm, 2 primary. Snipers zoom further.
+- `ZSBuyMenu.h/.cpp` (new): Slate buy menu (B), clickable cards in 5 columns, live credits and timer. Free Roam and Range: B any time, everything free.
+- HUD: buy-phase card, credits, carried weapons, income on the result screen.
+- Placeholder view models (engine cubes) for every gun without a real model, one shape per class. The AK-9 keeps its own model.
+
 ## 2026-12-16: Tactical FPS movement (first pass)
 
 Branch `claude/project-thread-qpluue`. ganath gave Claude ownership of movement. **Not compiled or played yet.**

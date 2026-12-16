@@ -20,9 +20,6 @@ static TAutoConsoleVariable<float> CVarBob(TEXT("zs.move.Bob"),1.f,
  TEXT("Camera step bob, strafe lean and landing dip strength. 0 turns them off, 1 is the default."));
 
 namespace {
-// Most a weapon's shots stray while running at full speed, and while in the air (degrees).
-constexpr float RunSpread[ZSWeapons::Count]={2.2f,3.6f,7.f};
-constexpr float AirSpread[ZSWeapons::Count]={5.f,7.f,12.f};
 constexpr float StepLength=190;  // cm of travel per footstep
 }
 
@@ -67,11 +64,15 @@ void AZSRunner::BeginPlay(){
  ViewWeapon=UZSViewWeapon::Attach(this,View);
  auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
  auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
- if(!ViewWeapon && Sphere && Mat){
+ // Hands: the sway root every stand-in gun hangs from (moved in UpdateCamera).
+ if(Mat){
   Hands=NewObject<USceneComponent>(this,TEXT("Hands"));
   AddInstanceComponent(Hands);
   Hands->SetupAttachment(View);
   Hands->RegisterComponent();
+  BuildPlaceholderGuns(Mat);
+ }
+ if(!ViewWeapon && Sphere && Mat && Hands){
   auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
@@ -107,6 +108,63 @@ void AZSRunner::BeginPlay(){
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->BeginSession(this);
 }
 
+// Placeholder view models for every gun that has no real model yet (all but the AK-9, whose
+// imported mesh is UZSViewWeapon). Built from engine cubes, one shape per class, so each gun
+// reads differently in hand: pistols short with a grip, the SMG compact, rifles long with a
+// magazine and stock, snipers longer still with a scope. Only the gun in hand is visible.
+void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
+ UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+ if(!Cube||!Hands) return;
+ PlaceholderGuns.SetNum(ZSWeapons::Count);
+ struct FBit {FVector P, Size; float Pitch; int32 Tone;};  // cm; Tone 0 body, 1 dark, 2 accent
+ struct FLook {FLinearColor Body, Dark, Accent; float Scale;};
+ const FLinearColor Black(.02f,.022f,.026f), Gunmetal(.09f,.095f,.1f);
+ const FLook Looks[ZSWeapons::Count]={
+  {Gunmetal,Black,FLinearColor(.5f,.5f,.48f),1.f},                       // Sidewinder
+  {FLinearColor(.4f,.41f,.42f),Black,FLinearColor(.6f,.35f,.08f),1.18f},  // Hornet
+  {FLinearColor(.06f,.07f,.075f),Black,FLinearColor(.1f,.7f,.55f),1.f},   // Wasp
+  {FLinearColor(.16f,.17f,.1f),Black,FLinearColor(.3f,.28f,.2f),1.f},     // Ranger
+  {Gunmetal,Black,FLinearColor(.65f,.02f,.04f),1.f},                      // AK-9 (only if not imported)
+  {FLinearColor(.36f,.3f,.2f),Black,Gunmetal,1.f},                        // Needle
+  {Black,Gunmetal,FLinearColor(.7f,.5f,.12f),1.f},                        // Longshot
+ };
+ static const FBit Pistol[]={{{0,0,0},{20,3.2f,3.8f},0,0},{{-1,0,-3},{17,3,2.4f},0,1},{{-6,0,-8},{4.5f,3,10},-14,1},{{8,0,2.2f},{2,1,1},0,2}};
+ static const FBit Smg[]={{{0,0,0},{28,4,6.5f},0,0},{{18,0,1},{12,2.2f,2.2f},0,1},{{5,0,-9},{4,3,12},0,1},{{-6,0,-7},{4,3,9},-12,1},{{-19,0,0},{10,2,4},0,2},{{2,0,4},{10,1.6f,1.6f},0,2}};
+ static const FBit Rifle[]={{{0,0,0},{36,4.5f,7},0,0},{{30,0,1},{26,2.4f,2.4f},0,1},{{18,0,0},{18,5,6},0,2},{{6,0,-10},{5,3.5f,14},-14,1},{{-8,0,-8},{4,3,10},-12,1},{{-25,0,-1},{18,4,7},0,0},{{0,0,4.8f},{8,1.8f,2.4f},0,1}};
+ static const FBit Sniper[]={{{0,0,0},{40,4.5f,7},0,0},{{40,0,1},{40,2.2f,2.2f},0,1},{{2,0,7.5f},{28,4.2f,4.2f},0,1},{{-12,0,7.5f},{2,5,5},0,2},{{16,0,7.5f},{2,5,5},0,2},{{4,0,-8},{5,3,8},0,1},{{-8,0,-8},{4,3,10},-12,1},{{-28,0,-1},{22,4.5f,8},0,0}};
+ const TArrayView<const FBit> Shapes[]={Pistol,Pistol,Smg,Rifle,Rifle,Sniper,Sniper};
+ for(int32 Id=0;Id<ZSWeapons::Count;++Id){
+  // The AK-9 has its real model, or the sphere stand-in below when that isn't imported.
+  if(Id==ZSWeapons::Vermillion) continue;
+  const FLook& L=Looks[Id];
+  auto* Root=NewObject<USceneComponent>(this);
+  AddInstanceComponent(Root);
+  Root->SetupAttachment(Hands);
+  // Pistols sit closer; the Needle's barrel is shorter than the Longshot's.
+  const bool Side=!ZSWeapons::List[Id].Primary;
+  Root->SetRelativeLocation(Side?FVector(30,13,-13):FVector(36,16,-16));
+  Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
+  Root->RegisterComponent();
+  for(const FBit& B:Shapes[Id]){
+   auto* C=NewObject<UStaticMeshComponent>(this);
+   AddInstanceComponent(C);
+   C->SetupAttachment(Root);
+   C->SetStaticMesh(Cube);
+   C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+   C->SetCastShadow(false);
+   C->SetRelativeLocation(B.P);
+   C->SetRelativeRotation(FRotator(B.Pitch,0,0));
+   C->SetRelativeScale3D(B.Size/100);
+   auto* M=UMaterialInstanceDynamic::Create(Mat,C);
+   M->SetVectorParameterValue(TEXT("Color"),B.Tone==0?L.Body:B.Tone==1?L.Dark:L.Accent);
+   C->SetMaterial(0,M);
+   C->RegisterComponent();
+  }
+  Root->SetVisibility(false,true);
+  PlaceholderGuns[Id]=Root;
+ }
+}
+
 void AZSRunner::ResetForRound(){
  UnCrouch();
  SetActorLocation(Spawn);
@@ -114,11 +172,31 @@ void AZSRunner::ResetForRound(){
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
  Dip=DipVel=Spread=0; bWasFalling=false; FallSpeed=0;
- for(int I=0;I<ZSWeapons::Count;I++) Rounds[I]=ZSWeapons::List[I].Capacity;
+ for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
+ Slot=Gear[1]>=0?1:0;
+}
+
+void AZSRunner::SetLoadout(bool bWithRifle){
+ Gear[0]=ZSWeapons::Sidewinder;
+ Gear[1]=bWithRifle?ZSWeapons::Vermillion:-1;
+ Shield=0;
+ for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
+ Slot=Gear[1]>=0?1:0;
+ Loading=0;
+}
+
+void AZSRunner::GiveWeapon(int32 Id){
+ if(Id<0||Id>=ZSWeapons::Count) return;
+ const int32 S=ZSWeapons::List[Id].Primary?1:0;
+ Gear[S]=Id; Rounds[S]=ZSWeapons::List[Id].Capacity;
+ Slot=S; Loading=0; Cool=0;
+ ZSAudio::StopReload(); ZSAudio::Equip(this);
 }
 
 void AZSRunner::ReceiveHit(int32 Damage){
- HP=FMath::Max(0,HP-Damage);
+ const int32 Soaked=FMath::Min(Shield,Damage);
+ Shield-=Soaked;
+ HP=FMath::Max(0,HP-(Damage-Soaked));
  HurtFlash=.2f;
 }
 
@@ -144,7 +222,11 @@ void AZSRunner::Tick(float Dt){
   }
   return;
  }
+ // Buy menu: a Slate widget with the mouse (ZSBuyMenu.h); it takes the keys while open.
+ if(Mode->bBuyOpen) return;
  if(Tap(EKeys::Escape)||Tap(EKeys::M)){Mode->OpenMenu(); return;}
+ if(Tap(EKeys::B)&&Mode->CanBuy()){Mode->OpenBuy(); return;}
+ if(Tap(EKeys::F)&&Mode->InBuyPhase()) Mode->SkipBuy();  // ready up: start the round now
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
@@ -153,7 +235,7 @@ void AZSRunner::Tick(float Dt){
  FRotator R=P->GetControlRotation().GetNormalized();
  R.Yaw+=DX*Sens; R.Pitch=FMath::Clamp(R.Pitch+DY*Sens,-83.,83.);
  P->SetControlRotation(R);
- View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?48.f:85.f,Dt,14.f));
+ View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?Gun().AimFov:85.f,Dt,14.f));
 
  // Move: run by default, Shift walks quietly, Ctrl or C crouches, aiming slows you a little.
  // The acceleration, friction and counter-strafe feel come from UZSMovement.
@@ -184,9 +266,8 @@ void AZSRunner::Tick(float Dt){
  // Movement inaccuracy: none below a third of a run, growing to the weapon's run spread at
  // full speed, and large in the air. Stopping (counter-strafing) brings it back to zero.
  {
-  const int32 S=FMath::Clamp(Slot,0,ZSWeapons::Count-1);
   const float Speed=GetVelocity().Size2D();
-  Spread=bFalling?AirSpread[S]:RunSpread[S]*FMath::Clamp((Speed-AccurateSpeed)/(RunSpeed-AccurateSpeed),0.f,1.f);
+  Spread=bFalling?Gun().AirSpread:Gun().RunSpread*FMath::Clamp((Speed-AccurateSpeed)/(RunSpeed-AccurateSpeed),0.f,1.f);
  }
  UpdateCamera(Dt,R);
 
@@ -207,32 +288,38 @@ void AZSRunner::Tick(float Dt){
  Cool-=Dt; HitFlash-=Dt; HurtFlash-=Dt;
 
  // Switch weapon, reload by key or automatically when empty.
- int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)?1:Tap(EKeys::Three)?2:Slot;
+ // Switch weapon (1 sidearm, 2 primary if you have one), reload by key or automatically when empty.
+ if(Gear[Slot]<0) Slot=0;
+ int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)&&Gear[1]>=0?1:Slot;
  if(Pick!=Slot){Slot=Pick; Loading=0; ZSAudio::StopReload(); ZSAudio::Equip(this);}
  TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
- for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Slot==1);
- const FZSWeapon& Gun=ZSWeapons::List[Slot];
+ for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Weapon()==ZSWeapons::Vermillion);
+ for(int32 I=0;I<PlaceholderGuns.Num();++I)
+  if(USceneComponent* G=PlaceholderGuns[I]) if(G->IsVisible()!=(I==Weapon())) G->SetVisibility(I==Weapon(),true);
+ const FZSWeapon& Held=Gun();
  if(Loading>0){
   Loading-=Dt;
-  if(Loading<=0) Rounds[Slot]=Gun.Capacity;
- }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Gun.Capacity){Loading=ZSWeapons::ReloadSeconds; ZSAudio::Reload(this,Slot);}
+  if(Loading<=0) Rounds[Slot]=Held.Capacity;
+ }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Held.Capacity){Loading=ZSWeapons::ReloadSeconds; ZSAudio::Reload(this,Held.Sound);}
 
  // Fire a hitscan shot from the eyes.
  // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
  // Clicking while the magazine is being reloaded gives a dry trigger click.
- if(Tap(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Loading>0) ZSAudio::Dry(this);
- if(Down(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Cool<=0&&Loading<=0&&Rounds[Slot]){
-  Mode->Attempts++; Rounds[Slot]--; Cool=Gun.Interval;
-  ZSAudio::Shot(this,Slot);
+ // No shooting during the buy phase, nor for a moment after the buy menu closes.
+ const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase();
+ if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
+ if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
+  Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
+  ZSAudio::Shot(this,Held.Sound);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
   FHitResult H;
   const FVector Aimed=Spread>.01f?FMath::VRandCone(R.Vector(),FMath::DegreesToRadians(Spread)):R.Vector();
   if(W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
-   DrawDebugLine(W,ViewWeapon&&Slot==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
+   DrawDebugLine(W,ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
-    bool bDown=Bot->TakeShot(Gun.Damage,H.ImpactPoint,Mode->Warmup);
+    bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup);
     ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
     if(bDown) Mode->OnSentinelDown();
    }

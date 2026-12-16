@@ -44,8 +44,8 @@ public:
  // World position of the muzzle, for tracers.
  FVector MuzzleWorld() const;
 
- // Weapon slot this model belongs to (index into ZSWeapons::List).
- int32 WeaponSlot=1;
+ // Weapon this model belongs to (id in ZSWeapons::List): the AK-9 Vermillion.
+ int32 WeaponSlot=4;
 
  static constexpr const TCHAR* MeshPath=TEXT("/Game/Weapons/Vermillion/SM_AK9_Vermillion.SM_AK9_Vermillion");
 
