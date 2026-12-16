@@ -1,4 +1,5 @@
 #include "ZSHudPro.h"
+#include "ZSVfxRules.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
@@ -230,6 +231,7 @@ void AZSHudPro::DrawHUD(){
  V.Attempts=M->Attempts; V.Contacts=M->Contacts;
  V.HP=A->HP; V.Slot=FMath::Clamp(A->Weapon(),0,ZSWeapons::Count-1);  // weapon id in hand
  V.Mag=A->Rounds[FMath::Clamp(A->Slot,0,1)]; V.Capacity=FMath::Max(1,ZSWeapons::List[V.Slot].Capacity);
+ V.Smokes=A->Smokes; V.Flashes=A->Flashes; V.UtilityWait=A->UtilityWait; V.FreeUtility=M->Play!=EZSPlay::Competitive;
  V.Loading=A->Loading; V.DashWait=A->DashWait; V.Cool=A->Cool; V.HitFlash=A->HitFlash; V.HurtFlash=A->HurtFlash;
  V.Speed=A->GetVelocity().Size2D(); V.Spread=A->Spread; V.Loc=A->GetActorLocation();
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
@@ -627,6 +629,14 @@ void AZSHudPro::DrawAbilities(const FView& V){
     DrawRect(FC,MX+O-4*S,MY-5*S,8*S,13*S);
     DrawRect(FC,MX+O-4*S,MY+9*S,3*S,8*S); DrawRect(FC,MX+O+1*S,MY+9*S,3*S,8*S);
    }
+  }else if(Icon==3){  // smoke: a billow of three puffs
+   Ring(MX-7*S,MY+4*S,0,7*S,0,1,IC,20); Ring(MX+7*S,MY+4*S,0,7*S,0,1,IC,20); Ring(MX,MY-5*S,0,9*S,0,1,IC,20);
+  }else if(Icon==4){  // flash: a burst
+   for(int32 K=0;K<8;++K){
+    const float A=K*PI/4, L=(K%2?9.f:15.f)*S;
+    Line(MX+FMath::Cos(A)*4*S,MY+FMath::Sin(A)*4*S,MX+FMath::Cos(A)*L,MY+FMath::Sin(A)*L,2.5f*S,IC,false);
+   }
+   Ring(MX,MY,0,4*S,0,1,IC,16);
   }else{        // breaker: lightning bolt
    Line(MX+4*S,MY-14*S,MX-5*S,MY+1*S,3*S,IC,false); Line(MX-5*S,MY+1*S,MX+5*S,MY-1*S,3*S,IC,false);
    Line(MX+5*S,MY-1*S,MX-4*S,MY+14*S,3*S,IC,false);
@@ -662,7 +672,20 @@ void AZSHudPro::DrawAbilities(const FView& V){
    DrawRect(F>.35f?Violet:Red,X,Y+Size+26*S,Size*F,3*S);
   }
  }
- Card(bSplit?V.CX+Size/2+Gap:V.CX+Gap/2,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Amber,1);
+ const float BreakerX=bSplit?V.CX+Size/2+Gap:V.CX+Gap/2;
+ Card(BreakerX,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Amber,1);
+ // Utility grenades: charges as pips under each card (Free Roam / Range: recharge timer).
+ const FLinearColor SmokeC(.35f,.95f,.85f,1), FlashC(1,.92f,.7f,1);
+ for(int32 K=0;K<2;++K){
+  const float X=BreakerX+(Size+Gap)*(K+1)+Gap;
+  const int32 Have=K?V.Flashes:V.Smokes, Max=K?ZSVfxRules::FUtility::Flashes:ZSVfxRules::FUtility::Smokes;
+  const bool Usable=V.FreeUtility||Have>0;
+  Card(X,K?TEXT("5"):TEXT("4"),K?TEXT("FLASH"):TEXT("SMOKE"),V.FreeUtility?V.UtilityWait:0,ZSVfxRules::FUtility::FreeRecharge,Usable,K?FlashC:SmokeC,K?4:3);
+  if(!V.FreeUtility) for(int32 I=0;I<Max;++I){
+   const float PW=8*S, PX=X+Size/2-(Max*PW+(Max-1)*3*S)/2+I*(PW+3*S);
+   DrawRect(I<Have?(K?FlashC:SmokeC):Alpha(Bone,.2f),PX,Y+Size+26*S,PW,3*S);
+  }
+ }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1069,7 +1092,7 @@ void AZSHudPro::DrawSplitWorld(const FView& V,const AZSRunner* A){
   }
   if(Sp->bArcLands){
    const float Pulse=.75f+.25f*FMath::Sin(V.T*9);
-   FVector2D First,PrevR; bool bHave=false;
+   FVector2D PrevR; bool bHave=false;
    for(int32 K=0;K<=24;++K){
     const FVector Pt=Sp->ArcLanding+FRotator(0,K*15.f,0).RotateVector(FVector(45,0,2));
     FVector2D P; if(!ToScreen(Pt,P)){bHave=false; continue;}

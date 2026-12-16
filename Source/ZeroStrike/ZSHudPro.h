@@ -47,6 +47,7 @@ public:
   bool Warmup=false, Live=false, Result=false;
   float Clock=0; int32 Left=0, Total=0, RP=0, Attempts=0, Contacts=0;
   int32 HP=0, Slot=0, Mag=0, Capacity=1; float Loading=0, DashWait=0, Cool=0, HitFlash=0, HurtFlash=0;
+  int32 Smokes=0, Flashes=0; float UtilityWait=0; bool FreeUtility=false;  // utility grenades (ZSGrenade.h)
   float Speed=0, Yaw=0, Spread=0; FVector Loc=FVector::ZeroVector;
   // Competitive score and money (HasDrill: a Competitive match), plus codex/gameplay extras.
   bool HasDrill=false; int32 Wins=0, Losses=0, Credits=0, Shield=0, Zone=0, Site=0;

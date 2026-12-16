@@ -7,6 +7,7 @@
 #include "ZSTactics.h"
 #include "ZSSplit.h"
 #include "ZSAudio.h"
+#include "ZSVfx.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
@@ -26,6 +27,7 @@ namespace {
  TAutoConsoleVariable<float> CVarEnemyYaw(TEXT("zs.enemy.Yaw"),90,TEXT("Yaw (degrees) that turns the enemy soldier mesh to face where the bot faces. Try -90 or 0 if they walk sideways or backwards; restart Play."));
  TAutoConsoleVariable<float> CVarEnemyHeight(TEXT("zs.enemy.Height"),180,TEXT("Height of the enemy soldier mesh in cm; restart Play."));
  TAutoConsoleVariable<int32> CVarEnemyReal(TEXT("zs.enemy.Real"),1,TEXT("1: use the imported animated soldier when it exists. 0: the code-built body."));
+ TAutoConsoleVariable<int32> CVarRagdoll(TEXT("zs.vfx.Ragdoll"),1,TEXT("1: killed soldiers go limp and fall with the shot (physics ragdoll). 0: they play the death animation."));
 }
 
 AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(ObjectInitializer){
@@ -34,6 +36,7 @@ AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(Obje
 
 void AZSSentinel::ResetForRound(){
  Life=100; Attack=1+Index*.3f;
+ EndRagdoll();
  DeadFor=-1; OneShot=0; Playing=nullptr;
  SetActorLocation(ZSArena::SentinelStart(Index));
  GetRootComponent()->SetVisibility(true,true);
@@ -42,7 +45,7 @@ void AZSSentinel::ResetForRound(){
  if(UZSSplit* S=UZSSplit::Of(this)) S->ResetRound();
 }
 
-bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice){
+bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice,const FVector& ShotDir){
  if(IsDown()) return false;
  Life-=Damage*(ImpactPoint.Z>HeadHeight?2:1);
  if(bPractice) Life=100;  // practice targets never go down
@@ -50,6 +53,7 @@ bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractic
  // Killed with its second body standing: it warps into that body (ZSSplit.h) and fights on.
  if(Life<=0&&!bPractice) if(UZSSplit* S=UZSSplit::Of(this)) if(const int32 Arrive=S->EscapeDeath()){Life=Arrive; return false;}
  if(Life>0) return false;
+ if(StartRagdoll(ImpactPoint,ShotDir)){DeadFor=0; return true;}
  SetActorEnableCollision(false);
  if(Soldier&&ZSAssets::Enemy().Get(ZSAssets::EAnim::Death)){
   // Fall down first; AnimateSkeletal hides the body a few seconds later.
@@ -59,6 +63,43 @@ bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractic
  return true;
 }
 
+bool AZSSentinel::StartRagdoll(const FVector& ImpactPoint,const FVector& ShotDir){
+ if(!CVarRagdoll.GetValueOnGameThread()||!Soldier||!Soldier->GetPhysicsAsset()) return false;
+ // Only the hidden hit box stops colliding (turning the whole actor's collision off would drop
+ // the ragdoll through the floor).
+ UStaticMeshComponent* Box=GetStaticMeshComponent();
+ BoxCollision=Box->GetCollisionEnabled();
+ Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ SoldierRest=Soldier->GetRelativeTransform();
+ Soldier->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+ Soldier->SetCollisionProfileName(TEXT("Ragdoll"));
+ Soldier->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);        // you can walk through it
+ Soldier->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);  // and shoot past it
+ Soldier->SetCollisionResponseToChannel(ECC_Camera,ECR_Ignore);
+ Soldier->SetAllBodiesSimulatePhysics(true);
+ Soldier->SetSimulatePhysics(true);
+ Soldier->WakeAllRigidBodies();
+ // Carry the walk, then throw it with the shot: a shove for the whole body, a harder one where
+ // the bullet hit.
+ const FVector Dir=ShotDir.IsNearlyZero()?FVector::ZeroVector:ShotDir.GetSafeNormal();
+ Soldier->SetAllPhysicsLinearVelocity(GaitVelocity+Dir*180+FVector(0,0,60));
+ const FName Bone=Soldier->FindClosestBone(ImpactPoint);
+ if(Bone!=NAME_None) Soldier->AddImpulse(Dir*650,Bone,true);
+ bRagdoll=true;
+ return true;
+}
+
+void AZSSentinel::EndRagdoll(){
+ if(!bRagdoll||!Soldier) return;
+ bRagdoll=false;
+ Soldier->SetSimulatePhysics(false);
+ Soldier->SetAllBodiesSimulatePhysics(false);
+ Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Soldier->AttachToComponent(GetRootComponent(),FAttachmentTransformRules::KeepRelativeTransform);
+ Soldier->SetRelativeLocationAndRotation(SoldierRest.GetLocation(),SoldierRest.GetRotation());
+ GetStaticMeshComponent()->SetCollisionEnabled(BoxCollision);
+}
+
 bool AZSSentinel::CanSee(const FVector& Eye) const {
  FVector Origin=GetActorLocation()+FVector(0,0,60);
  double D=FVector::Dist2D(Origin,Eye);
@@ -66,6 +107,7 @@ bool AZSSentinel::CanSee(const FVector& Eye) const {
  if(D>DarkSight&&AZSLightRig::IsDarkAt(GetWorld(),Eye)) return false;
  FCollisionQueryParams Q(NAME_None,false,this);
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Q.AddIgnoredActor(Mode->Player);
+ if(AZSVfx::IsBlind(this)||AZSVfx::BlocksSight(this,Origin,Eye)) return false;  // flashed, or smoke
  return !GetWorld()->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q);
 }
 
@@ -156,7 +198,11 @@ void AZSSentinel::AnimateSkeletal(float Dt,float Speed){
  const ZSAssets::FCharacter& E=ZSAssets::Enemy();
  if(DeadFor>=0){
   DeadFor+=Dt;
-  if(DeadFor>3.f&&GetRootComponent()->IsVisible()) GetRootComponent()->SetVisibility(false,true);
+  // A ragdoll lies there longer than the death animation does.
+  if(DeadFor>(bRagdoll?7.f:3.f)&&GetRootComponent()->IsVisible()){
+   GetRootComponent()->SetVisibility(false,true);
+   if(bRagdoll&&Soldier) Soldier->SetVisibility(false);  // detached, so hide it on its own
+  }
   return;
  }
  if(IsDown()) return;
@@ -305,6 +351,6 @@ void AZSSentinel::Tick(float Dt){
   ZSAudio::EnemyShot(this,Origin);
   OnFired();
   Player->ReceiveHit(ShotDamage);
-  DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
+  if(AZSVfx* Fx=AZSVfx::Get(this)) Fx->EnemyShot(this,-GetActorForwardVector(),Eye-FVector(0,0,25),true);
  }
 }

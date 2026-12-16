@@ -4,6 +4,19 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: High-end VFX and physics
+
+Branch `claude/project-thread-4ton51`. **Not compiled or played yet.** Rules checked with g++ (`Tests/Vfx`).
+
+- `ZSVfx.h/.cpp` (new): the game's particle system, all from code. CPU-simulated particles drawn as GPU instances (one draw per layer: sparks, glows, muzzle flashes, smoke), per-instance flipbook frame, colour and opacity. Debris (chips, splinters, glass, brass casings) are lit meshes that fly, spin and bounce off the map. Bullet-hole decals (fade after 25 s, max 90). Pooled flash lights. Quality follows the graphics preset's effects level; cvars `zs.vfx.Enabled/Scale/Decals/Lights`.
+- Bullet impacts per surface (picked from the kit's material and mesh names, `ZSVfxRules::SurfaceFromName`): metal sparks + light, concrete dust + chips, wood splinters, glass shards, red mist and sparks on soldiers, violet on body 2. Loose physics props get pushed by bullets.
+- Your guns: muzzle star + forward cone + glow + sparks + smoke wisp, a brass case ejected per shot (bounces and rolls), a tracer streak. Bots: the same flash with a room light, a tracer, and misses hit the wall behind you (replaces the debug lines that only showed in development builds).
+- `ZSGrenade.h/.cpp` (new): smoke (key 4) and flashbang (key 5), real Chaos rigid bodies that bounce and roll. Smoke billows to 4.3 m for 18 s and blocks bot sight and shots (`AZSVfx::BlocksSight` in `ZSTactics::CanSee/Fire` and `AZSSentinel::CanSee`). Flash blinds whoever sees it, longer the more they faced it; blind bots can't see or shoot. Competitive: 1 smoke + 2 flashes per round; Free Roam/Range recharge in 1.5 s. HUD cards with charge pips.
+- `ZSScreenFx.h/.cpp` (new): flashbang white-out with afterimage, body-swap warp (lens pinch, ripple, colour split, violet edges), hurt (colour split, red drained edges, low-health pulse), grey haze inside smoke. Post-process material, with a camera-settings fallback.
+- Ragdoll kills (`zs.vfx.Ragdoll`): killed soldiers go limp and fall with the shot, then are put back next round.
+- Art: `Tools/VFX/gen_textures.py` makes the textures (64-frame lit smoke flipbook, muzzle stars, sparks, bullet hole + normal map) into `Content/VFX/Source`; `Tools/VFX/build_vfx.py` builds the materials (soft depth-faded particles, flipbook frame blending, decal, post-process) on editor start (marker `vfx_v1.done`).
+- Touched shared files: `ZSRunner.cpp/.h` (BeginPlay, ResetForRound, ReceiveHit, the fire block, utility keys, new public members), `ZSSentinel.cpp/.h` (TakeShot, ragdoll, CanSee, basic fire), `ZSTactics.cpp` (CanSee, Fire), `ZSHudPro.cpp/.h` (ability cards), `Build.cs` (PhysicsCore), `init_unreal.py`.
+
 ## 2026-12-16: Valorant-style stops, jump and gun motion
 
 Branch `claude/project-thread-x37cve`. **Not compiled or played yet.** Reference: a Valorant Radiant match video the person picked.
