@@ -106,7 +106,7 @@ const ZSAssets::FCharacter& ZSAssets::Enemy(){
  static FCharacter C=[]{
   FCharacter R;
   FRule M; M.Any={TEXT("Manny"),TEXT("Quinn"),TEXT("Mannequin"),TEXT("Soldier"),TEXT("Swat"),TEXT("Character")};
-  M.Like={TEXT("Manny"),TEXT("SKM_")}; M.Avoid={TEXT("Arms"),TEXT("Hand"),TEXT("FP"),TEXT("Head")};
+  M.Like={TEXT("Manny"),TEXT("SKM_"),TEXT("Simple")}; M.Avoid={TEXT("Arms"),TEXT("Hand"),TEXT("FP"),TEXT("Head"),TEXT("XR"),TEXT("_left"),TEXT("_right")};
   const TArray<FAssetData> Meshes=OfClass(USkeletalMesh::StaticClass());
   FAssetData Pick=Best(Meshes,M,TEXT("/Game/ZSAssets/Enemy"),[](const FAssetData&){return true;});
   // Anything at all in the override folder wins.
