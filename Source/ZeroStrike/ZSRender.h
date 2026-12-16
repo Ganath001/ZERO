@@ -22,29 +22,47 @@ namespace ZSRender {
 }
 
 UENUM(BlueprintType)
-enum class EZSGraphicsPreset : uint8 {Low, Medium, High, Ultra};
+enum class EZSGraphicsPreset : uint8 {Low, Medium, High, Ultra, Custom};
 
-// Graphics presets and frame pacing. Lives for the whole game session.
+// Graphics presets, display and frame pacing. Lives for the whole game session.
 // - First launch of a packaged game: runs the engine's hardware benchmark and picks a preset.
-// - The choice is saved in GameUserSettings.ini, section [ZeroStrike.Graphics].
-// - In the editor nothing is applied automatically (it would change the editor's own
-//   scalability); use the console commands.
-// Console: zs.gfx.Preset Low|Medium|High|Ultra, zs.gfx.FrameCap <fps, 0 = uncapped>,
-//          zs.gfx.Benchmark (re-detect). The settings menu should call ApplyPreset/SetFrameCap.
+// - Saved in GameUserSettings.ini: the engine's own keys (resolution, window mode, VSync, frame
+//   limit, the scalability groups) plus section [ZeroStrike.Graphics] (preset, render scale,
+//   FPS counter).
+// - In the editor nothing is applied automatically at startup (it would change the editor's own
+//   scalability); the settings page and the console commands still apply when used.
+// Console: zs.gfx.Preset Low|Medium|High|Ultra, zs.gfx.FrameCap <fps, 0 = unlimited>,
+//          zs.gfx.Benchmark (re-detect). The settings page (ZSSettings.h) uses the setters below.
 UCLASS()
 class UZSGraphics : public UGameInstanceSubsystem {
  GENERATED_BODY()
 public:
  virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
+ // Low..Ultra set every engine scalability group to that level. Custom keeps the groups as
+ // they are (set one by one on the settings page) and only re-applies Zero Strike's extras.
  UFUNCTION(BlueprintCallable, Category="ZeroStrike|Graphics")
  void ApplyPreset(EZSGraphicsPreset Preset, bool bSave=true);
+ // 0 = unlimited.
  UFUNCTION(BlueprintCallable, Category="ZeroStrike|Graphics")
  void SetFrameCap(int32 Fps, bool bSave=true);
+ UFUNCTION(BlueprintCallable, Category="ZeroStrike|Graphics")
+ void SetVSync(bool bOn, bool bSave=true);
+ // Percent of the output resolution the 3D scene renders at before TSR upscales it, 50-100.
+ // 0 = the preset's own value.
+ UFUNCTION(BlueprintCallable, Category="ZeroStrike|Graphics")
+ void SetRenderScale(int32 Percent, bool bSave=true);
+ UFUNCTION(BlueprintCallable, Category="ZeroStrike|Graphics")
+ void SetShowFps(bool bOn, bool bSave=true);
  UFUNCTION(BlueprintPure, Category="ZeroStrike|Graphics")
  EZSGraphicsPreset GetPreset() const {return Preset;}
  UFUNCTION(BlueprintPure, Category="ZeroStrike|Graphics")
  int32 GetFrameCap() const {return FrameCap;}
+ bool GetVSync() const {return bVSync;}
+ int32 GetRenderScale() const {return RenderScale;}
+ bool GetShowFps() const {return bShowFps;}
+ // Render scale the preset uses when GetRenderScale() is 0.
+ static int32 PresetRenderScale(EZSGraphicsPreset P);
 
  // Runs the engine benchmark (about a second) and returns the preset it suggests.
  static EZSGraphicsPreset Recommend();
@@ -53,6 +71,13 @@ public:
  void ApplyFixtureShadows(UWorld* World) const;
 
 private:
+ // Zero Strike's cvars on top of the engine groups: render scale, shadow method, sharpening,
+ // shadow and haze resolution, TSR history. Follows the shadow and post groups, so Custom works.
+ void ApplyExtras();
+ void Save() const;
  EZSGraphicsPreset Preset=EZSGraphicsPreset::High;
  int32 FrameCap=0;
+ int32 RenderScale=0;
+ bool bVSync=false;
+ bool bShowFps=false;
 };

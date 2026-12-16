@@ -13,6 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ZSNav.h"
+#include "ZSSettings.h"
 #include "ZSStillpointLayout.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/PostProcessVolume.h"
@@ -266,14 +267,29 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
 namespace {
 const TCHAR* Section=TEXT("ZeroStrike.Graphics");
 
+// Per engine level (0 Low .. 3 Ultra): render scale, virtual shadow maps, sharpening, distance
+// field shadows, shadowed fixture budget.
 struct FPresetCVars {int32 Overall; float ScreenPct; int32 VSM; float Sharpen; int32 DistanceFieldShadow; int32 ShadowedFixtures;};
-FPresetCVars CVarsFor(EZSGraphicsPreset P){
- switch(P){
-  case EZSGraphicsPreset::Low:    return {0, 67.f,0,.8f,0, 2};
-  case EZSGraphicsPreset::Medium: return {1, 77.f,0,.7f,0, 6};
-  case EZSGraphicsPreset::High:   return {2,100.f,1,.5f,1,16};
-  default:                        return {3,100.f,1,.4f,1,64};
+FPresetCVars CVarsFor(int32 Level){
+ switch(FMath::Clamp(Level,0,3)){
+  case 0:  return {0, 67.f,0,.8f,0, 2};
+  case 1:  return {1, 77.f,0,.7f,0, 6};
+  case 2:  return {2,100.f,1,.5f,1,16};
+  default: return {3,100.f,1,.4f,1,64};
  }
+}
+
+UGameUserSettings* Settings(){return GEngine?GEngine->GetGameUserSettings():nullptr;}
+// Engine level the extras follow: the preset's, or for Custom the shadow / post groups.
+int32 ShadowLevel(EZSGraphicsPreset P){
+ if(P!=EZSGraphicsPreset::Custom) return int32(P);
+ UGameUserSettings* S=Settings();
+ return S?FMath::Clamp(S->GetShadowQuality(),0,3):2;
+}
+int32 PostLevel(EZSGraphicsPreset P){
+ if(P!=EZSGraphicsPreset::Custom) return int32(P);
+ UGameUserSettings* S=Settings();
+ return S?FMath::Clamp(S->GetPostProcessingQuality(),0,3):2;
 }
 
 void SetCVar(const TCHAR* Name, float V){
@@ -284,7 +300,7 @@ void SetCVar(const TCHAR* Name, int32 V){
 }
 
 bool ParsePreset(const FString& S, EZSGraphicsPreset& Out){
- for(int32 I=0;I<=3;I++){
+ for(int32 I=0;I<=4;I++){
   EZSGraphicsPreset P=EZSGraphicsPreset(I);
   if(S.Equals(UZSGraphics::Name(P),ESearchCase::IgnoreCase)||S==FString::FromInt(I)){Out=P;return true;}
  }
@@ -309,7 +325,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdPreset(TEXT("zs.gfx.Preset"),
   G->ApplyPreset(P);
  }));
 FAutoConsoleCommandWithWorldAndArgs CmdCap(TEXT("zs.gfx.FrameCap"),
- TEXT("zs.gfx.FrameCap <fps>: cap the frame rate, 0 for uncapped."),
+ TEXT("zs.gfx.FrameCap <fps>: cap the frame rate, 0 for unlimited."),
  FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W){
   if(UZSGraphics* G=Active(W)) G->SetFrameCap(Args.Num()?FCString::Atoi(*Args[0]):0);
  }));
@@ -330,8 +346,13 @@ const TCHAR* UZSGraphics::Name(EZSGraphicsPreset P){
   case EZSGraphicsPreset::Low: return TEXT("Low");
   case EZSGraphicsPreset::Medium: return TEXT("Medium");
   case EZSGraphicsPreset::High: return TEXT("High");
+  case EZSGraphicsPreset::Custom: return TEXT("Custom");
   default: return TEXT("Ultra");
  }
+}
+
+int32 UZSGraphics::PresetRenderScale(EZSGraphicsPreset P){
+ return P==EZSGraphicsPreset::Custom?100:FMath::RoundToInt(CVarsFor(int32(P)).ScreenPct);
 }
 
 EZSGraphicsPreset UZSGraphics::Recommend(){
@@ -341,11 +362,19 @@ EZSGraphicsPreset UZSGraphics::Recommend(){
 
 void UZSGraphics::Initialize(FSubsystemCollectionBase& Collection){
  Super::Initialize(Collection);
- if(GIsEditor) return;  // don't change the editor's own scalability; use zs.gfx.* there
+ ZSSettings::LoadControls();
+ // Read what was saved even in the editor, so the settings page shows it.
  FString Saved;
  EZSGraphicsPreset P=EZSGraphicsPreset::High;
  const bool Have=GConfig->GetString(Section,TEXT("Preset"),Saved,GGameUserSettingsIni)&&ParsePreset(Saved,P);
  GConfig->GetInt(Section,TEXT("FrameCap"),FrameCap,GGameUserSettingsIni);
+ GConfig->GetInt(Section,TEXT("RenderScale"),RenderScale,GGameUserSettingsIni);
+ GConfig->GetBool(Section,TEXT("ShowFps"),bShowFps,GGameUserSettingsIni);
+ if(UGameUserSettings* S=Settings()) bVSync=S->IsVSyncEnabled();
+ FrameCap=FMath::Max(0,FrameCap);
+ RenderScale=RenderScale<=0?0:FMath::Clamp(RenderScale,50,100);
+ Preset=P;
+ if(GIsEditor) return;  // don't change the editor's own scalability; use the settings page or zs.gfx.*
  if(!Have) P=Recommend();
  ApplyPreset(P,!Have);
  SetFrameCap(FrameCap,false);
@@ -353,45 +382,78 @@ void UZSGraphics::Initialize(FSubsystemCollectionBase& Collection){
 
 void UZSGraphics::ApplyPreset(EZSGraphicsPreset P, bool bSave){
  Preset=P;
- const FPresetCVars V=CVarsFor(P);
- if(UGameUserSettings* S=GEngine?GEngine->GetGameUserSettings():nullptr){
-  S->SetOverallScalabilityLevel(V.Overall);
-  S->SetVSyncEnabled(false);   // VSync adds a frame or more of input latency
-  S->ApplySettings(false);
+ if(UGameUserSettings* S=Settings()){
+  if(P!=EZSGraphicsPreset::Custom) S->SetOverallScalabilityLevel(int32(P));
+  // VSync and the frame limit are the player's own choice now; presets leave them alone.
+  S->SetVSyncEnabled(bVSync);
+  S->ApplyNonResolutionSettings();
+  S->SaveSettings();
  }
- SetCVar(TEXT("r.ScreenPercentage"),V.ScreenPct);
- SetCVar(TEXT("r.Shadow.Virtual.Enable"),V.VSM);
- SetCVar(TEXT("r.Tonemapper.Sharpen"),V.Sharpen);
- SetCVar(TEXT("r.DistanceFieldShadowing"),V.DistanceFieldShadow);
- // Image quality per preset: shadow resolution, haze resolution, TSR history.
- const int32 L=V.Overall;
+ ApplyExtras();
+ if(bSave) Save();
+ if(UGameInstance* GI=GetGameInstance()) ApplyFixtureShadows(GI->GetWorld());
+ UE_LOG(LogTemp,Display,TEXT("ZSGraphics: preset %s, %d%% render scale"),Name(P),RenderScale>0?RenderScale:PresetRenderScale(P));
+}
+
+void UZSGraphics::ApplyExtras(){
+ const FPresetCVars Sh=CVarsFor(ShadowLevel(Preset)), Po=CVarsFor(PostLevel(Preset));
+ const int32 L=Sh.Overall, LP=Po.Overall;
+ SetCVar(TEXT("r.ScreenPercentage"),float(RenderScale>0?RenderScale:PresetRenderScale(Preset)));
+ SetCVar(TEXT("r.Shadow.Virtual.Enable"),Sh.VSM);
+ SetCVar(TEXT("r.DistanceFieldShadowing"),Sh.DistanceFieldShadow);
+ SetCVar(TEXT("r.Tonemapper.Sharpen"),Po.Sharpen);
+ // Image quality: shadow resolution, haze resolution, TSR history.
  SetCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),L>=3?-1.f:(L==2?-.5f:0.f));
  SetCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),L>=3?-.5f:0.f);
- SetCVar(TEXT("r.VolumetricFog.GridPixelSize"),L>=3?8:16);
- SetCVar(TEXT("r.TSR.History.ScreenPercentage"),L>=3?200.f:100.f);  // steadier edges, less shimmer
- SetCVar(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),L>=3?.5f:.4f);  // brushed metal keeps real reflections
+ SetCVar(TEXT("r.VolumetricFog.GridPixelSize"),LP>=3?8:16);
+ SetCVar(TEXT("r.TSR.History.ScreenPercentage"),LP>=3?200.f:100.f);  // steadier edges, less shimmer
+ SetCVar(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),LP>=3?.5f:.4f);  // brushed metal keeps real reflections
  // Competitive clarity on every preset.
  SetCVar(TEXT("r.MotionBlurQuality"),0);
  SetCVar(TEXT("r.SceneColorFringeQuality"),0);
  SetCVar(TEXT("r.AntiAliasingMethod"),4);  // TSR
- if(bSave){
-  GConfig->SetString(Section,TEXT("Preset"),Name(P),GGameUserSettingsIni);
-  GConfig->Flush(false,GGameUserSettingsIni);
- }
- if(UGameInstance* GI=GetGameInstance()) ApplyFixtureShadows(GI->GetWorld());
- UE_LOG(LogTemp,Display,TEXT("ZSGraphics: preset %s (scalability %d, %.0f%% render scale)"),Name(P),V.Overall,V.ScreenPct);
+}
+
+void UZSGraphics::Save() const {
+ GConfig->SetString(Section,TEXT("Preset"),Name(Preset),GGameUserSettingsIni);
+ GConfig->SetInt(Section,TEXT("FrameCap"),FrameCap,GGameUserSettingsIni);
+ GConfig->SetInt(Section,TEXT("RenderScale"),RenderScale,GGameUserSettingsIni);
+ GConfig->SetBool(Section,TEXT("ShowFps"),bShowFps,GGameUserSettingsIni);
+ GConfig->Flush(false,GGameUserSettingsIni);
 }
 
 void UZSGraphics::SetFrameCap(int32 Fps, bool bSave){
  FrameCap=FMath::Max(0,Fps);
- if(UGameUserSettings* S=GEngine?GEngine->GetGameUserSettings():nullptr){
-  S->SetFrameRateLimit(float(FrameCap));
-  S->ApplySettings(false);
+ if(UGameUserSettings* S=Settings()){
+  S->SetFrameRateLimit(float(FrameCap));  // 0 = unlimited
+  S->ApplyNonResolutionSettings();
+  S->SaveSettings();
  }
- if(bSave){
-  GConfig->SetInt(Section,TEXT("FrameCap"),FrameCap,GGameUserSettingsIni);
-  GConfig->Flush(false,GGameUserSettingsIni);
+ // Belt and braces: the engine's own limiter, also when GameUserSettings is ignored (editor).
+ if(GEngine) GEngine->SetMaxFPS(float(FrameCap));
+ if(bSave) Save();
+}
+
+void UZSGraphics::SetVSync(bool bOn, bool bSave){
+ bVSync=bOn;
+ if(UGameUserSettings* S=Settings()){
+  S->SetVSyncEnabled(bOn);
+  S->ApplyNonResolutionSettings();
+  S->SaveSettings();
  }
+ SetCVar(TEXT("r.VSync"),bOn?1:0);
+ if(bSave) Save();
+}
+
+void UZSGraphics::SetRenderScale(int32 Percent, bool bSave){
+ RenderScale=Percent<=0?0:FMath::Clamp(Percent,50,100);
+ ApplyExtras();
+ if(bSave) Save();
+}
+
+void UZSGraphics::SetShowFps(bool bOn, bool bSave){
+ bShowFps=bOn;
+ if(bSave) Save();
 }
 
 void UZSGraphics::ApplyFixtureShadows(UWorld* W) const {
@@ -407,7 +469,7 @@ void UZSGraphics::ApplyFixtureShadows(UWorld* W) const {
   const FVector PA=A.GetComponentLocation(), PB=B.GetComponentLocation();
   return PA.X!=PB.X?PA.X<PB.X:PA.Y<PB.Y;
  });
- const int32 Budget=CVarsFor(Preset).ShadowedFixtures;
+ const int32 Budget=CVarsFor(ShadowLevel(Preset)).ShadowedFixtures;
  const float Step=Budget>=Fixtures.Num()?1.f:float(Fixtures.Num())/FMath::Max(1,Budget);
  for(int32 I=0;I<Fixtures.Num();I++) Fixtures[I]->SetCastShadows(false);
  for(float F=0;F<Fixtures.Num()&&Budget>0;F+=Step) Fixtures[FMath::FloorToInt(F)]->SetCastShadows(true);

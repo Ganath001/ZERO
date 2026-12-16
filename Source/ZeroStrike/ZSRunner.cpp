@@ -14,6 +14,7 @@
 #include "ZSViewWeapon.h"
 #include "ZSAudio.h"
 #include "ZSMovement.h"
+#include "ZSSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "HAL/IConsoleManager.h"
 
@@ -251,7 +252,9 @@ void AZSRunner::Tick(float Dt){
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
  bool Aim=Down(EKeys::RightMouseButton);
- float Sens=Aim?.075f:.135f;
+ // Sensitivity and invert Y come from the settings page (ZSSettings.h, zs.input.*).
+ float Sens=(Aim?.075f:.135f)*ZSSettings::MouseScale();
+ if(ZSSettings::InvertY()) DY=-DY;
  FRotator R=P->GetControlRotation().GetNormalized();
  // Apply only the change in recoil, so recovery preserves mouse corrections.
  const float KickDt=FMath::Min(Dt,.075f), Decay=FMath::Exp(-15.f*KickDt);

@@ -4,6 +4,17 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Settings page, graphics options, unlimited FPS
+
+Branch `claude/project-thread-yczbm9`. **Not compiled or played yet.**
+
+- `ZSSettings.h/.cpp` (new): SETTINGS button on the main menu opens a clickable Slate page in the menu's style. GRAPHICS: window mode, resolution up to 4K, frame limit 30-360 or unlimited, VSync, FPS counter, preset, render scale, 8 scalability groups. CONTROLS: sensitivity slider, invert Y. APPLY saves to GameUserSettings.ini; BACK / Esc discards.
+- `UZSGraphics` (ZSRender): Custom preset; presets no longer force VSync off or re-apply the resolution; new SetVSync / SetRenderScale / SetShowFps; frame cap also sets the engine limiter.
+- `DefaultEngine.ini`: engine frame smoothing off (it held games to 22-62 fps).
+- `ZSRunner`: mouse look reads `zs.input.Sensitivity` / `zs.input.InvertY` (input only).
+- HUD: FPS counter under the minimap when switched on.
+- `ZeroStrike.Build.cs`: unity build off (several files share helper names like `Bone`).
+
 ## 2026-12-16: Buy menu polish
 
 Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.**
