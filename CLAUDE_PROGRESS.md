@@ -4,6 +4,15 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Gun sounds
+
+Branch `claude/project-thread-v0jv10`. **Not compiled or heard in Unreal yet.** The synth itself compiles natively and the clips were rendered to .wav and checked by spectrum only (no one has listened yet).
+
+- `ZSAudioSynth.h`: engine-free synth. Distinct shots for SIDEWINDER (snappy), AK-9 VERMILLION (heavy, short tail for autofire) and LONGSHOT (deep blast, long tail, bolt cycle); per-weapon reloads timed to 1.25 s; dry click; equip; hit tick, headshot dink, kill confirm; a darker enemy rifle shot. Also the paused ambience generators (room tone, buzz, vents, drips, alarm, generator).
+- `ZSAudio.h/.cpp`: renders each clip once (4 variants for shots and hit ticks, ±3% pitch), plays it via `USoundWaveProcedural`. Enemy shots are 3D with natural falloff to 60 m, distance low-pass and wall occlusion.
+- Wired in with small, marked edits: `ZSRunner.cpp` (Pooja's file: shot, hit, reload, dry click, equip; at ganath's request), `ZSTactics.cpp` and `ZSSentinel.cpp` (enemy shots).
+- `Tools/AudioPreview/preview.cpp`: writes every clip plus a 5-shot rifle burst to .wav.
+
 ## 2026-12-15: Lighting quality pass (research bunker)
 
 Branch `claude/project-thread-svgk02`. **Not compiled or run yet.** See [docs/RENDERING.md](docs/RENDERING.md).

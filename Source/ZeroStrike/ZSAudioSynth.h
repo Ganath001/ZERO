@@ -154,4 +154,183 @@ struct FVoice {
  }
 };
 
+
+// ---------------------------------------------------------------------------------------
+// Weapon sounds. Each is a short clip rendered once into a buffer and then replayed.
+// ---------------------------------------------------------------------------------------
+enum class ESfx : uint8_t {
+ ShotPistol, ShotRifle, ShotSniper,   // first person: crack, body, slide/bolt, concrete tail
+ ShotEnemy,                           // a sentinel's rifle, heard from across the map
+ Dry,                                 // trigger click on an empty magazine
+ ReloadPistol, ReloadRifle, ReloadSniper,  // timed to ZSWeapons::ReloadSeconds (1.25 s)
+ Equip,                               // weapon raise
+ Hit, Headshot, Kill,                 // 2D hit confirmation for the shooter
+ Count
+};
+
+inline float SfxSeconds(ESfx S){
+ switch(S){
+  case ESfx::ShotPistol: return .75f;
+  case ESfx::ShotRifle: return .8f;
+  case ESfx::ShotSniper: return 1.9f;
+  case ESfx::ShotEnemy: return 1.1f;
+  case ESfx::Dry: return .12f;
+  case ESfx::ReloadPistol: case ESfx::ReloadRifle: case ESfx::ReloadSniper: return 1.3f;
+  case ESfx::Equip: return .35f;
+  case ESfx::Hit: return .09f;
+  case ESfx::Headshot: return .45f;
+  case ESfx::Kill: return .55f;
+  default: return .1f;
+ }
+}
+
+struct FSfxBuilder {
+ float* Buf; int N; float Rate; uint32_t Seed;
+ float Rand01(){ Seed^=Seed<<13; Seed^=Seed>>17; Seed^=Seed<<5; return (Seed&0xffffff)/float(0x1000000); }
+ float White(){ return Rand01()*2-1; }
+ int At(float Sec) const { return int(Sec*Rate); }
+
+ // Gunshot made of five layers. All levels are linear gains before the final limiter.
+ struct FShot {
+  float Crack, CrackDecay, CrackHp;      // supersonic crack: high-passed noise burst
+  float Body, BodyHz0, BodyHz1, BodyDecay;  // muzzle blast thump: falling sine
+  float Growl, GrowlLp, GrowlDecay;      // mid-range blast: low-passed noise
+  float Mech, MechHz, MechAt;            // slide / bolt ring
+  float Tail, TailDecay, TailLp;         // room tail with concrete slap-back taps
+  float CrackLp=5500;                    // top of the crack band, Hz
+ };
+ void Shot(float Start,const FShot& P){
+  float Hp=0,HpS=0,Lp=0,Lt=0,C1=0,C2=0; double Ph=0;
+  float Acl=1-std::exp(-6.2831853f*P.CrackLp/Rate);
+  int S0=At(Start);
+  float Ac=1-std::exp(-6.2831853f*P.CrackHp/Rate), Ag=1-std::exp(-6.2831853f*P.GrowlLp/Rate), At_=1-std::exp(-6.2831853f*P.TailLp/Rate);
+  for(int I=S0;I<N;I++){
+   float T=(I-S0)/Rate, Nz=White();
+   HpS+=Ac*(Nz-HpS); Hp=Nz-HpS;
+   C1+=Acl*(Hp-C1); C2+=Acl*(C1-C2); Hp=C2*1.8f;   // band-limit the crack so it bites, not hisses
+   float Crack=P.Crack*Hp*std::exp(-T*P.CrackDecay)*(T<.0015f?T/.0015f:1);
+   float Hz=P.BodyHz1+(P.BodyHz0-P.BodyHz1)*std::exp(-T*35);
+   Ph+=Hz/Rate; Ph-=std::floor(Ph);
+   float Body=P.Body*float(std::sin(6.283185307*Ph))*std::exp(-T*P.BodyDecay)*(T<.002f?T/.002f:1);
+   Lp+=Ag*(Nz-Lp);
+   float Growl=P.Growl*Lp*3*std::exp(-T*P.GrowlDecay);
+   Lt+=At_*(Nz-Lt);
+   float Tail=P.Tail*Lt*3*std::exp(-T*P.TailDecay)*(T<.02f?T/.02f:1);
+   Buf[I]+=Crack+Body+Growl+Tail;
+  }
+  if(P.Mech>0) Ring(Start+P.MechAt,P.Mech,P.MechHz,45);
+  // Concrete slap-back: two quieter, darker copies of the blast.
+  for(int K=0;K<2;K++){
+   float D=(K?.13f:.055f)+.01f*Rand01(), G=P.Tail*(K?.35f:.55f);
+   float L=0; int S1=At(Start+D);
+   for(int I=S1;I<N&&I<S1+At(.25f);I++){ float T=(I-S1)/Rate; L+=.08f*(White()-L); Buf[I]+=G*L*4*std::exp(-T*18); }
+  }
+ }
+ // Metallic ring: inharmonic partials, like a part of a gun or a steel plate.
+ void Ring(float Start,float Gain,float Hz,float Decay){
+  const float Ratios[4]={1.f,1.59f,2.14f,2.83f}, Gains[4]={1.f,.6f,.4f,.25f};
+  int S0=At(Start);
+  for(int I=S0;I<N;I++){
+   float T=(I-S0)/Rate, V=0;
+   for(int K=0;K<4;K++) V+=Gains[K]*std::sin(6.2831853f*Hz*Ratios[K]*T)*std::exp(-T*Decay*(1+K*.5f));
+   Buf[I]+=Gain*V*(T<.0005f?T/.0005f:1);
+  }
+ }
+ // Mechanical clack: a band-passed noise click plus a short ring. Bright=true for small parts.
+ void Clack(float Start,float Gain,float Hz,bool Bright){
+  float Lo=0,Hi=0; int S0=At(Start);
+  float A1=1-std::exp(-6.2831853f*Hz*1.8f/Rate), A2=1-std::exp(-6.2831853f*Hz*.35f/Rate);
+  for(int I=S0;I<N&&I<S0+At(.05f);I++){
+   float T=(I-S0)/Rate, Nz=White();
+   Lo+=A1*(Nz-Lo); Hi+=A2*(Nz-Hi);
+   Buf[I]+=Gain*(Lo-Hi)*2.5f*std::exp(-T*(Bright?160:90));
+  }
+  Ring(Start,Gain*.25f,Hz,Bright?90:60);
+ }
+ // A short scrape: noise swept between two band centres (magazine sliding in or out).
+ void Slide(float Start,float Len,float Gain,float Hz0,float Hz1){
+  float Lo=0,Hi=0; int S0=At(Start);
+  for(int I=S0;I<N&&I<S0+At(Len);I++){
+   float T=(I-S0)/Rate, U=T/Len, Hz=Hz0+(Hz1-Hz0)*U;
+   float A1=1-std::exp(-6.2831853f*Hz*1.5f/Rate), A2=1-std::exp(-6.2831853f*Hz*.5f/Rate), Nz=White();
+   Lo+=A1*(Nz-Lo); Hi+=A2*(Nz-Hi);
+   Buf[I]+=Gain*(Lo-Hi)*2*std::sin(3.1415926f*U)*(.6f+.4f*Rand01());
+  }
+ }
+ void Tone(float Start,float Len,float Gain,float Hz,float Decay){
+  int S0=At(Start);
+  for(int I=S0;I<N&&I<S0+At(Len);I++){
+   float T=(I-S0)/Rate;
+   Buf[I]+=Gain*std::sin(6.2831853f*Hz*T)*std::exp(-T*Decay)*(T<.002f?T/.002f:1);
+  }
+ }
+};
+
+// Renders sound S into Out (Count mono 16-bit samples at Rate). Count should be
+// SfxSeconds(S)*Rate. Seed varies the noise so repeated shots don't sound identical.
+inline void RenderSfx(ESfx S,int16_t* Out,int Count,float Rate,uint32_t Seed){
+ float* Buf=new float[Count]();
+ FSfxBuilder B{Buf,Count,Rate,Seed?Seed:1};
+ using FShot=FSfxBuilder::FShot;
+ float Drive=1.6f;
+ switch(S){
+  case ESfx::ShotPistol:   // snappy 9 mm: bright crack, short body, slide snap
+   B.Shot(0,FShot{.9f,70,1800, 1.0f,170,70,22, .45f,1400,30, .10f,2600,.045f, .22f,7,1100, 6500});
+   B.Clack(.07f,.18f,1900,true);
+   break;
+  case ESfx::ShotRifle:    // AK-9 Vermillion: heavy crack, chesty body, growl; short tail so autofire stays clear
+   B.Shot(0,FShot{1.0f,55,1500, 1.2f,140,55,16, .7f,1100,22, .08f,1700,.03f, .28f,6,900, 5000});
+   Drive=2.0f;
+   break;
+  case ESfx::ShotSniper:   // Longshot: huge blast, long rolling tail, then the bolt is worked
+   B.Shot(0,FShot{1.2f,35,1200, 1.6f,95,34,7, .9f,800,9, .0f,0,0, .45f,2.2f,600, 4200});
+   B.Clack(.62f,.35f,900,false); B.Slide(.66f,.12f,.18f,1500,2600);
+   B.Slide(.86f,.1f,.18f,2600,1500); B.Clack(.98f,.4f,1100,false);
+   Drive=2.2f;
+   break;
+  case ESfx::ShotEnemy:    // distant rifle: little crack, mostly blast and room
+   B.Shot(0,FShot{.35f,60,2200, .8f,120,50,14, .7f,700,15, 0,0,0, .45f,4,700, 2200});
+   break;
+  case ESfx::Dry:
+   B.Clack(0,.5f,3400,true); B.Clack(.035f,.25f,2600,true);
+   break;
+  case ESfx::ReloadPistol:  // mag release and drop, new mag seated, slide released
+   B.Clack(.08f,.4f,2200,true); B.Slide(.12f,.15f,.2f,1800,900);
+   B.Slide(.62f,.12f,.2f,900,1800); B.Clack(.76f,.6f,1500,false);
+   B.Clack(1.06f,.55f,1900,false); B.Clack(1.1f,.35f,2600,true);
+   break;
+  case ESfx::ReloadRifle:   // mag rocked out, new mag slapped in, charging handle pulled and released
+   B.Clack(.1f,.45f,1300,false); B.Slide(.14f,.2f,.22f,1400,700);
+   B.Slide(.58f,.14f,.22f,700,1500); B.Clack(.72f,.8f,1000,false); B.Clack(.75f,.3f,2400,true);
+   B.Slide(.96f,.08f,.2f,1800,3000); B.Clack(1.04f,.45f,2000,true); B.Clack(1.12f,.6f,1300,false);
+   break;
+  case ESfx::ReloadSniper:  // bolt up and back, round pressed in, bolt home and down
+   B.Clack(.08f,.45f,1200,false); B.Slide(.12f,.14f,.22f,2600,1500);
+   B.Clack(.5f,.35f,2400,true); B.Slide(.55f,.1f,.15f,1200,1800);
+   B.Slide(.85f,.14f,.22f,1500,2600); B.Clack(1.0f,.5f,1100,false); B.Clack(1.06f,.3f,1800,true);
+   break;
+  case ESfx::Equip:
+   B.Slide(0,.12f,.15f,900,1700); B.Clack(.13f,.4f,1600,false);
+   break;
+  case ESfx::Hit:           // dry tick so the shooter knows a shot landed
+   B.Tone(0,.06f,.45f,2100,70); B.Clack(0,.25f,3000,true);
+   break;
+  case ESfx::Headshot:      // bright metallic dink
+   B.Ring(0,.35f,1750,9); B.Clack(0,.3f,3600,true);
+   break;
+  case ESfx::Kill:          // low thunk then a rising two-note confirm
+   B.Tone(0,.2f,.7f,110,18); B.Tone(.06f,.18f,.3f,880,14); B.Tone(.16f,.35f,.35f,1320,9);
+   break;
+  default: break;
+ }
+ // Fade the last 30 ms, then a soft limiter for loudness without hard clipping.
+ int Fade=int(.03f*Rate);
+ for(int I=0;I<Count;I++){
+  float V=Buf[I]*Drive;
+  if(I>Count-Fade) V*=float(Count-I)/Fade;
+  V=std::tanh(V)*.92f;
+  Out[I]=int16_t(V*32000.f);
+ }
+ delete[] Buf;
+}
 }

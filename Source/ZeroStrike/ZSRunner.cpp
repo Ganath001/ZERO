@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ZSViewWeapon.h"
+#include "ZSAudio.h"
 
 AZSRunner::AZSRunner(){
  PrimaryActorTick.bCanEverTick=true;
@@ -137,19 +138,22 @@ void AZSRunner::Tick(float Dt){
 
  // Switch weapon, reload by key or automatically when empty.
  int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)?1:Tap(EKeys::Three)?2:Slot;
- if(Pick!=Slot){Slot=Pick; Loading=0;}
+ if(Pick!=Slot){Slot=Pick; Loading=0; ZSAudio::StopReload(); ZSAudio::Equip(this);}
  TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
  for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Slot==1);
  const FZSWeapon& Gun=ZSWeapons::List[Slot];
  if(Loading>0){
   Loading-=Dt;
   if(Loading<=0) Rounds[Slot]=Gun.Capacity;
- }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Gun.Capacity) Loading=ZSWeapons::ReloadSeconds;
+ }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Gun.Capacity){Loading=ZSWeapons::ReloadSeconds; ZSAudio::Reload(this,Slot);}
 
  // Fire a hitscan shot from the eyes.
  // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
+ // Clicking while the magazine is being reloaded gives a dry trigger click.
+ if(Tap(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Gun.Interval;
+  ZSAudio::Shot(this,Slot);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
   FHitResult H;
@@ -157,7 +161,9 @@ void AZSRunner::Tick(float Dt){
    DrawDebugLine(W,ViewWeapon&&Slot==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
-    if(Bot->TakeShot(Gun.Damage,H.ImpactPoint,Mode->Warmup)) Mode->OnSentinelDown();
+    bool bDown=Bot->TakeShot(Gun.Damage,H.ImpactPoint,Mode->Warmup);
+    ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
+    if(bDown) Mode->OnSentinelDown();
    }
   }
  }

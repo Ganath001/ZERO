@@ -20,6 +20,7 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Main menu | `ZSMenu.h/.cpp` | Slate main menu with clickable mode buttons (Competitive, Free Roam, Range), Resume and Quit. |
 | Firing range | `ZSRange.h/.cpp` | The Range mode's lanes, targets spots and lights. |
 | Rendering | `ZSRender.h/.cpp`, `ZSInstancer.h/.cpp` | Fixture tones, haze, camera look, graphics presets, instancing. See [RENDERING.md](RENDERING.md). |
+| Sound | `ZSAudio.h/.cpp`, `ZSAudioSynth.h` | Gun shots, reloads, dry clicks, weapon switch, hit/headshot/kill confirms, enemy shots in 3D. All synthesised in code; `Tools/AudioPreview` writes them to .wav. |
 | Module | `ZeroStrike.h/.cpp`, `ZeroStrike.Build.cs` | Engine boilerplate. Only touch this to add an engine module dependency. |
 
 ## How the parts talk to each other
