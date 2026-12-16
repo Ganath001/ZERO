@@ -145,6 +145,44 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  ];
 }
 
+TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FText& Sub,const FText& TagText,const FLinearColor& Accent,int32 Current){
+ const bool Playing=Current==Action;
+ return SNew(SBox).HeightOverride(92)
+ [
+  SNew(SButton).ButtonStyle(&ModeStyle[FMath::Clamp(Action-1,0,2)]).Cursor(EMouseCursor::Hand)
+  .OnClicked_Lambda([this,Action]{return Pick(Action);})
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(5)[SNew(SImage).Image(&White).ColorAndOpacity(Accent)]]
+   +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(22,0,0,0)
+   [
+    SNew(SVerticalBox)
+    +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Title).Font(MenuFont(24,"Bold",120)).ColorAndOpacity(FSlateColor::UseForeground())]
+    +SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)[SNew(STextBlock).Text(Sub).Font(MenuFont(11,"Regular",40)).ColorAndOpacity(Dim)]
+   ]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12,0,8,0)
+   [
+    SNew(STextBlock).Text(Playing?LOCTEXT("Restart","RESTART"):TagText).Font(MenuFont(10,"Bold",200)).ColorAndOpacity(Accent)
+   ]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,20,0)
+   [
+    SNew(STextBlock).Text(LOCTEXT("Play",">")).Font(MenuFont(22,"Bold")).ColorAndOpacity(FSlateColor::UseForeground())
+   ]
+  ]
+ ];
+}
+
+TSharedRef<SWidget> SZSMenu::PlainButton(int32 Action,const FText& Label,const FButtonStyle* Style){
+ return SNew(SButton).ButtonStyle(Style).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+  .OnClicked_Lambda([this,Action]{return Pick(Action);})
+  [SNew(STextBlock).Text(Label).Font(MenuFont(13,"Bold",200)).ColorAndOpacity(FSlateColor::UseForeground())];
+}
+
+FReply SZSMenu::Pick(int32 Action){
+ if(OnPick) OnPick(Action);
+ return FReply::Handled();
+}
+
 FReply SZSMenu::OpenSettings(){
  if(!Pages.IsValid()||!SettingsHost.IsValid()) return FReply::Handled();
  // A fresh page each time, so it starts from what is saved now.
