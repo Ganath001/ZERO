@@ -107,10 +107,10 @@ void BuildCoveLighting(UWorld* W){
  UMaterialInterface* Glow=LedMaterial(W,TEXT("LedWarm"),CoveColor);
  UMaterialInterface* Guide=LedMaterial(W,TEXT("LedTeal"),TealGuide);
  UMaterialInterface* Bracket=LedMaterial(W,TEXT("Graphite"),FLinearColor(.08f,.085f,.09f));
- int32 Lights=0;
+ int32 NumLights=0;
  for(const FZSPoly& Poly:Walls){
   if(!Poly.Closed) continue;
-  const bool Outer=&Poly==&Walls[0];  // the facility shell: lit side faces in; rocks face out
+  const bool bOuterShell=&Poly==&Walls[0];  // the facility shell: lit side faces in; rocks face out
   for(int32 I=0;I<Poly.N;I++){
    const FPx PA=Poly.P[I], PB=Poly.P[(I+1)%Poly.N];
    const FVector2D A=CoveToWorld(PA), B=CoveToWorld(PB), D=B-A;
@@ -121,7 +121,7 @@ void BuildCoveLighting(UWorld* W){
    const FVector2D Probe=(A+B)/2+Right*150;
    const FPx PP={float(Probe.Y/PxToCm+MapCentre.X),float(-Probe.X/PxToCm+MapCentre.Y)};
    const bool RightIsInside=FZSNav::InPoly(PP,Poly.P,Poly.N);
-   const FVector2D Into=(RightIsInside==Outer)?Right:-Right;
+   const FVector2D Into=(RightIsInside==bOuterShell)?Right:-Right;
    const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Dir.Y,Dir.X));
    const double FaceYaw=FMath::RadiansToDegrees(FMath::Atan2(Into.Y,Into.X));
    // Keep clear of the corner pillars.
@@ -153,11 +153,11 @@ void BuildCoveLighting(UWorld* W){
     L->SetVolumetricScatteringIntensity(.4f);
     L->SetIndirectLightingIntensity(1.f);
     RL->Tags.Add(TEXT("ZS.Cove"));
-    Lights++;
+    NumLights++;
    }
   }
  }
- UE_LOG(LogTemp,Log,TEXT("ZSRender: %d cove lights"),Lights);
+ UE_LOG(LogTemp,Log,TEXT("ZSRender: %d cove lights"),NumLights);
 }
 }
 
@@ -217,7 +217,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
  }
 
  // Camera: one unbound post-process volume.
- APostProcessVolume* PP=FindOrSpawn<APostProcessVolume>(W,[](APostProcessVolume* V){return V->bUnbound;});
+ APostProcessVolume* PP=FindOrSpawn<APostProcessVolume>(W,[](APostProcessVolume* V){return V->bUnbound!=0;});
  if(PP){
   PP->bUnbound=true;
   FPostProcessSettings& S=PP->Settings;

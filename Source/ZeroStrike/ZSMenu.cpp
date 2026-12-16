@@ -128,7 +128,7 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  ];
 }
 
-TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FText& Sub,const FText& Tag,const FLinearColor& Accent,int32 Current){
+TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FText& Sub,const FText& TagText,const FLinearColor& Accent,int32 Current){
  const bool Playing=Current==Action;
  return SNew(SBox).HeightOverride(92)
  [
@@ -145,7 +145,7 @@ TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FT
    ]
    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12,0,8,0)
    [
-    SNew(STextBlock).Text(Playing?LOCTEXT("Restart","RESTART"):Tag).Font(MenuFont(10,"Bold",200)).ColorAndOpacity(Accent)
+    SNew(STextBlock).Text(Playing?LOCTEXT("Restart","RESTART"):TagText).Font(MenuFont(10,"Bold",200)).ColorAndOpacity(Accent)
    ]
    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,20,0)
    [
