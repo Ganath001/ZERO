@@ -18,117 +18,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
-namespace {
- // Swept hair shell in reference-mesh space, skinned rigidly to the head.
- void DressTemplate(USkeletalMeshComponent* Body,int32 Variant,bool Tied){
-  static constexpr uint32 Dyes[]={0xc04a32,0x158888,0xd18a30,0x58549a,0x3476ad};
-  auto Color=[](uint32 V){return FLinearColor::FromSRGBColor(FColor(V>>16,V>>8,V,255));};
-  FLinearColor Dye=Color(Dyes[Variant%5]);
-  for(int32 Slot=0;Slot<Body->GetNumMaterials();++Slot){
-   if(auto* M=Body->CreateDynamicMaterialInstance(Slot)){
-    M->SetVectorParameterValue(TEXT("Paint Tint"),Dye);
-    M->SetVectorParameterValue(TEXT("LogoTint"),Color(0xffdfa0));
-    M->SetScalarParameterValue(TEXT("MetalPaintMetallic"),.25f);
-    M->SetScalarParameterValue(TEXT("MetalPaintRoughness"),.48f);
-   }
-  }
-  const FReferenceSkeleton& Ref=Body->GetSkeletalMeshAsset()->GetRefSkeleton();
-  const FName Head(TEXT("head"));
-  int32 Bone=Ref.FindBoneIndex(Head);
-  if(Bone==INDEX_NONE) return;
-  FTransform Bind=FTransform::Identity;
-  for(;Bone!=INDEX_NONE;Bone=Ref.GetParentIndex(Bone)) Bind*=Ref.GetRefBonePose()[Bone];
-  AActor* Owner=Body->GetOwner();
-  auto* Hair=NewObject<UProceduralMeshComponent>(Owner);
-  Owner->AddInstanceComponent(Hair);
-  Hair->SetupAttachment(Body,Head);
-  Hair->SetRelativeTransform(FTransform(Bind.GetRotation().Inverse(),FVector::ZeroVector));
-  Hair->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-  Hair->SetCanEverAffectNavigation(false);
-  TArray<FVector> Points,Normals;
-  TArray<int32> Indices;
-  constexpr int Sides=40,Rows=14;
-  auto Sweep=[&](FVector Center,FVector Radii,bool Cap){
-   const int Base=Points.Num();
-   for(int Row=0;Row<=Rows;++Row) for(int J=0;J<Sides;++J){
-    const double A=2*PI*J/Sides;
-    const double B=(Cap?1.72-.68*FMath::Sin(A)+.1*FMath::Cos(3*A):PI)*Row/Rows;
-    const double Groove=1+.036*FMath::Cos(10*A+3*B)*FMath::Sin(B);
-    FVector N(FMath::Cos(A)*FMath::Sin(B),FMath::Sin(A)*FMath::Sin(B),FMath::Cos(B));
-    Points.Add(Center+Radii*N*Groove);
-    Normals.Add((N/Radii).GetSafeNormal());
-    if(Row){
-     int P=Base+(Row-1)*Sides+J,Q=Base+(Row-1)*Sides+(J+1)%Sides;
-     Indices.Append({P,Q,P+Sides,Q,Q+Sides,P+Sides});
-    }
-   }
-  };
-  constexpr uint32 HairDyes[]={0x50281c,0xa33f1d,0x302328,0xe3d1ac,0x1c283e};
-  constexpr uint32 Highlights[]={0x85452b,0xe47c36,0x654036,0xffecd0,0x43547a};
-  const int Style=Variant%5;
-  FZSForms Locks(Owner,Body,Head);
-  Locks.Mesh->SetRelativeTransform(Hair->GetRelativeTransform());
-  for(int Layer=0;Layer<2;Layer++){
-   for(int K=0;K<15;++K){
-    if((K%4==1)!=bool(Layer)) continue;
-    double X=K-7, Side=X<0?-1.:1., H=FMath::Abs(X);
-    switch(Style){
-     case 0: // Copper, swept high and back
-      Locks.Stroke({X*1.25,7,15-H*.45},{X*1.65,14,32-H},{X*1.5-3,-10,18-H*.5},2.3,4,.12);
-      break;
-     case 1: // High tied tail and temple wisps
-      Locks.Stroke({X,3,17},{X*1.5,-23,35-H},{X*.7+4,-19,-6+H},2.1,4.8,.16);
-      if(H>5) Locks.Stroke({X,6,18},{Side*14,12,14},{Side*11,11,1+H*.5},1.7,2,.13);
-      break;
-     case 2: // Dense curls with a rounded crown
-      for(int J=-2;J<=2;J++){
-       double Z=23-H*.7-J*J*.7+FMath::Sin(double(K+J))*1.3;
-       Locks.Stroke({X*1.65,J*4.,Z-6},{X*1.9+3,J*5.,Z+6},{X*1.8-1,J*5.+2,Z-1},2.6,4.7,1.7);
-      }
-      break;
-     case 3: // Pale asymmetric bob with longer strands on one side
-      Locks.Stroke({X*.6,0,18},{Side*16,X+3,26},{Side*(10+H*.6),X+3,Side>0?-5+H:2+H},2.5,4,.22);
-      if(H<5) Locks.Stroke({X,4,19},{X-4,14,20},{X-7,13,11+X*.4},2.4,3,.1);
-      break;
-     default: // Narrow indigo crest
-      Locks.Stroke({X*.55,9,15},{X*.8,6,28-H*.6},{X*.45,-13,27-H},1.6,2.5,.1);
-    }
-   }
-   Locks.Finish(Layer?Highlights[Style]:HairDyes[Style]);
-  }
-  Locks.Mesh->RegisterComponent();
-  Sweep(FVector(0,1,9),FVector(10.7,12.8,Tied?12:10.8),true);
-  if(Variant==1){
-   Sweep(FVector(0,-10,15),FVector(6.7,6.6,6.9),false);
-   Sweep(FVector(0,-14,5),FVector(4.7,4.9,11),false);
-  }
-  Hair->CreateMeshSection(0,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
-  if(auto* BaseMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
-   auto* Mat=UMaterialInstanceDynamic::Create(BaseMat,Hair);
-   Mat->SetVectorParameterValue(TEXT("Color"),Color(HairDyes[Style]));
-   Hair->SetMaterial(0,Mat);
-  }
-  // Wraparound two-tone lenses and ear cups share the head attachment.
-  auto Finish=[&](int Section,uint32 Tint){
-   Hair->CreateMeshSection(Section,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
-   if(auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
-    auto* M=UMaterialInstanceDynamic::Create(Parent,Hair);
-    M->SetVectorParameterValue(TEXT("Color"),Color(Tint));
-    Hair->SetMaterial(Section,M);
-   }
-   Points.Reset(); Normals.Reset(); Indices.Reset();
-  };
-  Points.Reset(); Normals.Reset(); Indices.Reset();
-  Sweep(FVector(0,9.4,8),FVector(10.4,6.1,3.8),false);
-  for(double Side:{-1.,1.}) Sweep(FVector(9.6*Side,1,6),FVector(2.3,4.2,5),false);
-  Finish(1,0x18212b);
-  Sweep(FVector(0,10.6,8.3),FVector(9.8,5.5,2.55),false);
-  for(double Side:{-1.,1.}) Sweep(FVector(11.3*Side,1,6),FVector(1.1,3.2,3.45),false);
-  constexpr uint32 Lenses[]={0xffb246,0x9effdf,0xfef4bd,0xec91bc,0x71e6de};
-  Finish(2,Lenses[Style]);
-  Hair->RegisterComponent();
- }
-}
+#include "ZSOperatives.h"
+#include "Materials/MaterialInterface.h"
 
 namespace {
  TAutoConsoleVariable<float> CVarEnemyYaw(TEXT("zs.enemy.Yaw"),90,TEXT("Yaw (degrees) that turns the enemy soldier mesh to face where the bot faces. Try -90 or 0 if they walk sideways or backwards; restart Play."));
@@ -201,9 +92,20 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetUsingAbsoluteScale(true);
  USkeletalMesh* Model=E.Mesh;
  const bool Template=Model->GetPathName().StartsWith(TEXT("/Game/Mannequins/Meshes/"));
- if(Template && Index%2==1){
+ if(Template && (Index==0 || Index==2 || Index==4)){
   auto* Quinn=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),nullptr,LOAD_NoWarn|LOAD_Quiet);
   if(Quinn && Quinn->GetSkeleton()==Model->GetSkeleton()) Model=Quinn;
+ }
+ bool bAzure=false;
+ if(Template && Index==0){
+  auto* Veil=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/ZSModels/SK_Veil.SK_Veil"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  auto* Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_Azure.M_Azure"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  if(Veil && Ink && Veil->GetSkeleton()==Model->GetSkeleton()){
+   Model=Veil;
+   Soldier->SetMaterial(0,Ink);
+   bAzure=true;
+   UE_LOG(LogTemp,Display,TEXT("Zero Strike: Veil Azure rig active"));
+  }
  }
  Soldier->SetSkeletalMeshAsset(Model);
  Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -219,7 +121,7 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
  Soldier->RegisterComponent();
  if(Template){
-  DressTemplate(Soldier,Index,Model->GetName().Contains(TEXT("Quinn")));
+  if(!bAzure) ZSOperatives::Build(Soldier,Index);
   for(const FString& Pace:{FString(TEXT("Walk")),FString(TEXT("Jog"))}){
    for(auto Dir:{TEXT("Fwd"),TEXT("Fwd_Right"),TEXT("Right"),TEXT("Bwd_Right"),TEXT("Bwd"),TEXT("Bwd_Left"),TEXT("Left"),TEXT("Fwd_Left")}){
     FString Name=TEXT("MF_Rifle_")+Pace+TEXT("_")+Dir;
@@ -229,8 +131,14 @@ bool AZSSentinel::BuildSkeletal(){
    }
   }
  }
- ZSAssets::AttachRifle(Soldier,false);
- PlayAnim(E.Get(ZSAssets::EAnim::Idle),true);
+ if(FParse::Param(FCommandLine::Get(),TEXT("ZSRosterPreview"))){
+  SetActorLocation(FVector(10150,(Index-2)*95,86));
+  SetActorRotation(FRotator::ZeroRotator);
+  Soldier->PlayAnimation(LoadObject<UAnimSequence>(nullptr,TEXT("/Game/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle")),true);
+ }else{
+  ZSAssets::AttachRifle(Soldier,false);
+  PlayAnim(E.Get(ZSAssets::EAnim::Idle),true);
+ }
  GetStaticMeshComponent()->SetHiddenInGame(true);
  TArray<AActor*> Kids; GetAttachedActors(Kids);
  for(AActor* K:Kids) if(K) K->SetActorHiddenInGame(true);
@@ -239,6 +147,7 @@ bool AZSSentinel::BuildSkeletal(){
 }
 
 void AZSSentinel::AnimateSkeletal(float Dt,float Speed){
+ if(FParse::Param(FCommandLine::Get(),TEXT("ZSRosterPreview"))) return;
  using ZSAssets::EAnim;
  const ZSAssets::FCharacter& E=ZSAssets::Enemy();
  if(DeadFor>=0){

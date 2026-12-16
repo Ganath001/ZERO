@@ -1,4 +1,5 @@
 #include "ZSCapture.h"
+#include "GameFramework/HUD.h"
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "Engine/Engine.h"
@@ -55,6 +56,10 @@ void Tick(AZSMode* Mode,float Dt){
    P->Spawn=S.At;  // so a round reset doesn't pull it back
    P->SetActorLocation(S.At,false,nullptr,ETeleportType::TeleportPhysics);
    if(auto* PC=Cast<APlayerController>(P->GetController())) PC->SetControlRotation(S.Look);
+  }
+  if(FParse::Param(FCommandLine::Get(),TEXT("ZSRosterPreview"))){
+   P->SetActorHiddenInGame(true);
+   if(auto* PC=Cast<APlayerController>(P->GetController())) if(auto* HUD=PC->GetHUD()) HUD->bShowHUD=false;
   }
   bPlaced=true; Wait=0;
   return;

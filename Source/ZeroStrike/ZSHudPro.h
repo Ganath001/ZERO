@@ -34,6 +34,7 @@ class AZSRunner;
 UCLASS()
 class AZSHudPro : public AHUD {
  GENERATED_BODY()
+ UPROPERTY(Transient) TObjectPtr<UTexture2D> RosterArt;
 public:
  virtual void BeginPlay() override;
  virtual void DrawHUD() override;

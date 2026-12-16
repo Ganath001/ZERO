@@ -1,4 +1,8 @@
 #include "ZSHudPro.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "Engine/Texture2D.h"
+#include "GameFramework/PlayerController.h"
+
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "ZSSentinel.h"
@@ -201,6 +205,18 @@ void AZSHudPro::DrawHUD(){
  auto* A=Cast<AZSRunner>(GetOwningPawn());
  auto* M=GetWorld()?GetWorld()->GetAuthGameMode<AZSMode>():nullptr;
  if(!A||!M) return;
+ if(uint8(M->Play)==3 && !M->bMenuOpen && PlayerOwner &&
+    (PlayerOwner->IsInputKeyDown(EKeys::F8)||FParse::Param(FCommandLine::Get(),TEXT("ZSShowArt")))){
+  if(!RosterArt) RosterArt=UKismetRenderingLibrary::ImportFileAsTexture2D(this,FPaths::ProjectContentDir()/TEXT("RosterArt/Lineup.png"));
+  if(RosterArt){
+   float W=Canvas->ClipX,H=Canvas->ClipY;
+   float Fit=FMath::Min(W/RosterArt->GetSizeX(),H/RosterArt->GetSizeY());
+   float IW=Fit*RosterArt->GetSizeX(),IH=Fit*RosterArt->GetSizeY();
+   DrawRect(FLinearColor::Black,0,0,W,H);
+   DrawTexture(RosterArt,(W-IW)/2,(H-IH)/2,IW,IH,0,0,1,1);
+   return;
+  }
+ }
 
  FView V;
  V.W=Canvas->ClipX; V.H=Canvas->ClipY; V.CX=V.W/2; V.CY=V.H/2;
