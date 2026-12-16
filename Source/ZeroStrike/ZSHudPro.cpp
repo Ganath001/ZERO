@@ -149,9 +149,21 @@ void AZSHudPro::Quad(FVector2D A,FVector2D B,FVector2D C,FVector2D D,FLinearColo
 }
 
 void AZSHudPro::Panel(float X,float Y,float W,float H,float Skew,FLinearColor Top,FLinearColor Bottom){
- // Parallelogram: the top edge is shifted right by Skew (negative leans the other way).
- Quad(FVector2D(X+FMath::Max(Skew,0.f),Y),FVector2D(X+W+FMath::Max(Skew,0.f),Y),
-      FVector2D(X+W+FMath::Max(-Skew,0.f),Y+H),FVector2D(X+FMath::Max(-Skew,0.f),Y+H),Top,Top,Bottom,Bottom);
+ // Skew kept for old call sites. Zero (every current call) draws a rounded glass card.
+ if(FMath::Abs(Skew)>.5f){
+  Quad(FVector2D(X+FMath::Max(Skew,0.f),Y),FVector2D(X+W+FMath::Max(Skew,0.f),Y),
+       FVector2D(X+W+FMath::Max(-Skew,0.f),Y+H),FVector2D(X+FMath::Max(-Skew,0.f),Y+H),Top,Top,Bottom,Bottom);
+  return;
+ }
+ const float R=FMath::Clamp(FMath::Min(W,H)*.28f,4.f,16.f);
+ const FLinearColor Mid=FMath::Lerp(Top,Bottom,.5f);
+ DrawRect(Mid,X+R,Y,W-2*R,H);
+ DrawRect(Mid,X,Y+R,R,H-2*R);
+ DrawRect(Mid,X+W-R,Y+R,R,H-2*R);
+ Ring(X+R,Y+R,0,R,1.5f*PI,.25f,Mid,12);
+ Ring(X+W-R,Y+R,0,R,0,.25f,Mid,12);
+ Ring(X+W-R,Y+H-R,0,R,.5f*PI,.25f,Mid,12);
+ Ring(X+R,Y+H-R,0,R,PI,.25f,Mid,12);
 }
 
 void AZSHudPro::HGrad(float X,float Y,float W,float H,FLinearColor L,FLinearColor R){
@@ -180,17 +192,35 @@ void AZSHudPro::Ring(float X,float Y,float R0,float R1,float From,float Frac,FLi
  Canvas->DrawItem(Item);
 }
 
+// Fully rounded bar. Width can be shorter than height; it collapses to a circle.
+void AZSHudPro::Pill(float X,float Y,float W,float H,FLinearColor C){
+ if(W<1.f||H<1.f||C.A<=.001f) return;
+ const float R=FMath::Min(H,W)*.5f;
+ if(W<=H+1.f){Ring(X+W*.5f,Y+H*.5f,0,R,0,1,C,16); return;}
+ DrawRect(C,X+R,Y,W-2*R,H);
+ Ring(X+R,Y+R,0,R,PI,.5f,C,14);        // left cap: down -> left -> up
+ Ring(X+W-R,Y+R,0,R,0,.5f,C,14);       // right cap: up -> right -> down
+}
+
 void AZSHudPro::Frame(float X,float Y,float W,float H,float T,FLinearColor C){
- DrawRect(C,X,Y,W,T); DrawRect(C,X,Y+H-T,W,T); DrawRect(C,X,Y+T,T,H-2*T); DrawRect(C,X+W-T,Y+T,T,H-2*T);
+ const float R=FMath::Clamp(FMath::Min(W,H)*.28f,4.f,16.f);
+ // Straight runs, then quarter arcs on the corners so the outline matches Panel.
+ Line(X+R,Y+T*.5f,X+W-R,Y+T*.5f,T,C,false);
+ Line(X+R,Y+H-T*.5f,X+W-R,Y+H-T*.5f,T,C,false);
+ Line(X+T*.5f,Y+R,X+T*.5f,Y+H-R,T,C,false);
+ Line(X+W-T*.5f,Y+R,X+W-T*.5f,Y+H-R,T,C,false);
+ Ring(X+R,Y+R,R-T,R,1.5f*PI,.25f,C,10);
+ Ring(X+W-R,Y+R,R-T,R,0,.25f,C,10);
+ Ring(X+W-R,Y+H-R,R-T,R,.5f*PI,.25f,C,10);
+ Ring(X+R,Y+H-R,R-T,R,PI,.25f,C,10);
 }
 
 float AZSHudPro::KeyCap(const FString& Key,float X,float Y,float Size,bool Lit){
- // X, Y is the cap's centre. Wider caps for words like SHIFT.
+ // X, Y is the cap's centre. A pill, not a square key.
  const FSlateFontInfo F=Font(Size*.55f);
- const float W=FMath::Max(Size,(float)Measure(Key,F).X+Size*.5f);
- DrawRect(Alpha(Ink,Lit?1:.6f),X-W/2,Y-Size/2,W,Size);
- Frame(X-W/2,Y-Size/2,W,Size,FMath::Max(1.f,Size*.06f),Lit?Alpha(Bone,.85f):Alpha(Bone,.3f));
- DrawRect(Lit?Alpha(Bone,.25f):Alpha(Bone,.08f),X-W/2,Y+Size/2-Size*.12f,W,Size*.12f);
+ const float W=FMath::Max(Size,(float)Measure(Key,F).X+Size*.7f);
+ Pill(X-W/2,Y-Size/2,W,Size,Alpha(Ink,Lit?.95f:.55f));
+ Frame(X-W/2,Y-Size/2,W,Size,FMath::Max(1.f,Size*.08f),Lit?Alpha(Bone,.7f):Alpha(Bone,.25f));
  Text(Key,X,Y-Size*.04f,Size*.55f,Lit?Bone:Dim,EAlign::Centre,true,0);
  return W;
 }
@@ -577,26 +607,22 @@ void AZSHudPro::DrawKillFeed(const FView& V){
 
 void AZSHudPro::DrawVitals(const FView& V){
  const float S=V.S,X=22*S,Y=V.H-104*S,W=330*S,H=78*S;
- HGrad(X,Y,W,H,Alpha(Ink,.75f),Alpha(Ink,0));
- DrawRect(Teal,X,Y+6*S,3*S,H-12*S);
+ Panel(X,Y,W,H,0,Alpha(Ink,.82f),Alpha(Ink,.62f));
+ DrawRect(Teal,X+10*S,Y+14*S,3*S,H-28*S);
 
  const bool Low=V.HP<35;
  const FLinearColor HC=V.HP<=0?Dim:Low?Red:Bone;
  Text(FString::FromInt(FMath::Max(0,V.HP)),X+62*S,Y+H*.5f,50*S,HC,EAlign::Centre);
 
  const float BX=X+122*S,BW=190*S;
- // Shield (codex/gameplay buy phase; max 50).
  Text(V.Shield>0?FString::Printf(TEXT("SHIELD  %d"),V.Shield):FString(TEXT("NO SHIELD")),BX,Y+18*S,11*S,V.Shield>0?FLinearColor(.45f,.75f,1,1):Dim);
- DrawRect(Alpha(Bone,.1f),BX,Y+29*S,BW,5*S);
- if(V.Shield>0) HGrad(BX,Y+29*S,BW*FMath::Clamp(V.Shield/50.f,0.f,1.f),5*S,FLinearColor(.3f,.6f,1,1),FLinearColor(.55f,.85f,1,1));
- // Health bar with damage chip and quarter ticks.
+ Pill(BX,Y+29*S,BW,6*S,Alpha(Bone,.12f));
+ if(V.Shield>0) Pill(BX,Y+29*S,BW*FMath::Clamp(V.Shield/50.f,0.f,1.f),6*S,FLinearColor(.45f,.75f,1,1));
  const float HY=Y+42*S,HH=12*S;
- DrawRect(Alpha(Bone,.1f),BX,HY,BW,HH);
- DrawRect(Alpha(Bone,.55f),BX,HY,BW*FMath::Clamp(TrailHP/100.f,0.f,1.f),HH);
+ Pill(BX,HY,BW,HH,Alpha(Bone,.12f));
+ Pill(BX,HY,BW*FMath::Clamp(TrailHP/100.f,0.f,1.f),HH,Alpha(Bone,.4f));
  const float Fill=BW*FMath::Clamp(ShownHP/100.f,0.f,1.f);
- if(Low) HGrad(BX,HY,Fill,HH,FLinearColor(.75f,.1f,.15f,1),Red);
- else HGrad(BX,HY,Fill,HH,FLinearColor(.78f,.76f,.72f,1),Bone);
- for(int32 I=1;I<4;++I) DrawRect(Alpha(Ink,1),BX+BW*I/4.f-1*S,HY,2*S,HH);
+ Pill(BX,HY,Fill,HH,Low?Red:Bone);
  Text(TEXT("HEALTH"),BX,Y+H-12*S,11*S,Dim,EAlign::Left,false);
  if(V.HasDrill) Text(FString::Printf(TEXT("$ %d"),V.Credits),BX+BW,Y+H-12*S,12*S,Gold,EAlign::Right);
 }
@@ -694,8 +720,7 @@ void AZSHudPro::DrawAbilities(const FView& V){
 void AZSHudPro::DrawWeapon(const FView& V){
  const float S=V.S,W=310*S,H=78*S,X=V.W-22*S-W,Y=V.H-104*S;
  const FZSWeapon& Gun=ZSWeapons::List[V.Slot];
- HGrad(X,Y,W,H,Alpha(Ink,0),Alpha(Ink,.75f));
- DrawRect(Gold,X+W-3*S,Y+6*S,3*S,H-12*S);
+ Panel(X,Y,W,H,0,Alpha(Ink,.62f),Alpha(Ink,.82f));
 
  const bool Low=V.Mag<=FMath::Max(1,V.Capacity/4);
  const FLinearColor MC=V.Mag==0?Red:Low?FMath::Lerp(Red,Bone,.3f):Bone;
@@ -703,30 +728,26 @@ void AZSHudPro::DrawWeapon(const FView& V){
  Text(FString::Printf(TEXT("/ %d"),V.Capacity),X+W-66*S,Y+H*.5f+9*S,18*S,Dim);
  Text(Gun.Name,X+26*S,Y+18*S,14*S,Bone);
 
- // One tick per round, filled while loaded (up to 30, which covers every gun).
  const int32 N=FMath::Min(V.Capacity,30);
  const float TW=(130*S)/N, TX=X+26*S, TY=Y+H-22*S;
  for(int32 I=0;I<N;++I){
   const bool Full=I<V.Mag;
-  DrawRect(Full?Alpha(MC,.9f):Alpha(Bone,.14f),TX+I*TW,TY,FMath::Max(1.f,TW-2*S),8*S);
+  Pill(TX+I*TW,TY,FMath::Max(2.f,TW-3*S),8*S,Full?Alpha(MC,.9f):Alpha(Bone,.14f));
  }
- // Reload sweep.
  if(V.Loading>0){
   const float P=1-FMath::Clamp(V.Loading/ZSWeapons::ReloadSeconds,0.f,1.f);
-  DrawRect(Alpha(Bone,.12f),X,Y+H+4*S,W,4*S);
-  HGrad(X,Y+H+4*S,W*P,4*S,Alpha(Gold,.4f),Gold);
+  Pill(X+16*S,Y+H+4*S,W-32*S,5*S,Alpha(Bone,.12f));
+  Pill(X+16*S,Y+H+4*S,(W-32*S)*P,5*S,Gold);
   Text(TEXT("RELOADING"),X+26*S,Y+39*S,12*S,Alpha(Gold,.7f+.3f*FMath::Sin(V.T*12)));
  }else if(V.Mag==0) Text(TEXT("PRESS R TO RELOAD"),X+26*S,Y+39*S,12*S,Red);
 
- // Carried weapons (1 sidearm, 2 primary), stacked above the panel; primary on top.
  for(int32 I=0;I<2;++I){
   const int32 Id=V.Gear[I];
   const bool On=I==V.Hand&&Id>=0;
   const float RY=Y-(2-(1-I))*28*S-8*S, RW=On?230*S:200*S, RX=V.W-22*S-RW;
-  HGrad(RX,RY,RW,24*S,Alpha(Ink,0),Alpha(Ink,On?.85f:.55f));
-  if(On) DrawRect(Gold,V.W-22*S-3*S,RY,3*S,24*S);
-  Text(Id>=0?FString(ZSWeapons::List[Id].Name):FString(TEXT("NO PRIMARY")),V.W-34*S,RY+12*S,On?14*S:12*S,On?Bone:Id>=0?Dim:Alpha(Dim,.5f),EAlign::Right,On);
-  Text(FString::FromInt(I+1),RX+30*S,RY+12*S,11*S,On?Gold:Dim,EAlign::Centre);
+  Panel(RX,RY,RW,24*S,0,Alpha(Ink,On?.8f:.4f),Alpha(Ink,On?.7f:.3f));
+  Text(Id>=0?FString(ZSWeapons::List[Id].Name):FString(TEXT("NO PRIMARY")),V.W-40*S,RY+12*S,On?14*S:12*S,On?Bone:Id>=0?Dim:Alpha(Dim,.5f),EAlign::Right,On);
+  Text(FString::FromInt(I+1),RX+18*S,RY+12*S,11*S,On?Gold:Dim,EAlign::Centre);
  }
 }
 

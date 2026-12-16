@@ -46,10 +46,10 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  const FLinearColor Accents[3]={Red,Teal,Gold};
  for(int32 I=0;I<3;++I){
   const FLinearColor A=Accents[I];
-  ModeStyle[I]=MakeStyle(FLinearColor(1,1,1,.035f),FLinearColor(A.R,A.G,A.B,.16f),FLinearColor(A.R,A.G,A.B,.3f),FLinearColor(1,1,1,.08f),FLinearColor(A.R,A.G,A.B,.9f),Bone,FLinearColor::White,6);
+  ModeStyle[I]=MakeStyle(FLinearColor(1,1,1,.035f),FLinearColor(A.R,A.G,A.B,.16f),FLinearColor(A.R,A.G,A.B,.3f),FLinearColor(1,1,1,.08f),FLinearColor(A.R,A.G,A.B,.9f),Bone,FLinearColor::White,16);
  }
- PrimaryStyle=MakeStyle(FLinearColor(Red.R,Red.G,Red.B,.92f),Red,FLinearColor(.75f,.18f,.24f,1),FLinearColor(0,0,0,0),FLinearColor(1,1,1,.6f),FLinearColor::White,FLinearColor::White,6);
- QuietStyle=MakeStyle(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.08f),FLinearColor(1,1,1,.14f),FLinearColor(1,1,1,.12f),FLinearColor(1,1,1,.45f),Dim,Bone,6);
+ PrimaryStyle=MakeStyle(FLinearColor(Red.R,Red.G,Red.B,.92f),Red,FLinearColor(.75f,.18f,.24f,1),FLinearColor(0,0,0,0),FLinearColor(1,1,1,.6f),FLinearColor::White,FLinearColor::White,16);
+ QuietStyle=MakeStyle(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.08f),FLinearColor(1,1,1,.14f),FLinearColor(1,1,1,.12f),FLinearColor(1,1,1,.45f),Dim,Bone,16);
 
  int32 Tier=0; for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Ranks);++I) if(InArgs._RP>=Ranks[I].From) Tier=I;
  const FText RankText=FText::FromString(FString::Printf(TEXT("%s   %d RP"),Ranks[Tier].Name,InArgs._RP));

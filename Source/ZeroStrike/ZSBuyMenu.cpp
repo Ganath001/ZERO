@@ -118,16 +118,16 @@ private:
 
 void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMode){
  Mode=InMode;
- CardStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.04f),6,FLinearColor(1,1,1,.09f),1.f));
- CardStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.1f),6,FLinearColor(Gold.R,Gold.G,Gold.B,.85f),1.5f));
- CardStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.22f),6,FLinearColor(Gold.R,Gold.G,Gold.B,.9f),1.5f));
- CardStyle.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.02f),6,FLinearColor(1,1,1,.05f),1.f));
+ CardStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.04f) ,14,FLinearColor(1,1,1,.09f),1.f));
+ CardStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.1f) ,14,FLinearColor(Gold.R,Gold.G,Gold.B,.85f),1.5f));
+ CardStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.22f) ,14,FLinearColor(Gold.R,Gold.G,Gold.B,.9f),1.5f));
+ CardStyle.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.02f) ,14,FLinearColor(1,1,1,.05f),1.f));
  CardStyle.SetNormalPadding(FMargin(0)); CardStyle.SetPressedPadding(FMargin(0,1,0,0));
  CardStyle.SetNormalForeground(FSlateColor(Bone)); CardStyle.SetHoveredForeground(FSlateColor(FLinearColor::White));
  CardStyle.SetPressedForeground(FSlateColor(FLinearColor::White)); CardStyle.SetDisabledForeground(FSlateColor(Faint));
  CloseStyle=CardStyle;
- CloseStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.1f),6,FLinearColor(1,1,1,.5f),1.5f));
- CloseStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.16f),6,FLinearColor(1,1,1,.5f),1.5f));
+ CloseStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.1f) ,14,FLinearColor(1,1,1,.5f),1.5f));
+ CloseStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.16f) ,14,FLinearColor(1,1,1,.5f),1.5f));
 
  // Header: title, phase and timer on the left; credits on the right.
  TSharedRef<SWidget> Header=SNew(SHorizontalBox)
@@ -135,7 +135,7 @@ void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMo
   [
    SNew(SVerticalBox)
    +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(LOCTEXT("Title","ARMORY")).Font(BuyFont(40,"Bold",80)).ColorAndOpacity(Bone)]
-   +SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)
+   +SVerticalBox::Slot().AutoHeight().Padding(0 ,14,0,0)
    [
     SNew(STextBlock).Font(BuyFont(12,"Bold",200)).ColorAndOpacity(Gold)
     .Text_Lambda([this]{

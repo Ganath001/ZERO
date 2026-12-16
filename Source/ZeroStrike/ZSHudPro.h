@@ -13,11 +13,11 @@ class AZSMode;
 class AZSRunner;
 
 // Zero Strike's HUD and main menu (Claude). Replaces the old AZSHud. Drawn with the Canvas
-// only, so it needs no assets: angled panels with gradients, a top score strip with the round
-// clock and enemy pips, health and shield bottom left, abilities bottom centre, ammo and
-// weapon slots bottom right, a dynamic outlined crosshair, hit and kill markers, kill feed,
-// multi-kill banners, a Stillpoint minimap with spotted enemies, breaker prompts, a blackout
-// tag, round start and VICTORY / DEFEAT banners, and the buy-phase card.
+// only, so it needs no assets: rounded glass panels, a top score capsule with the round
+// clock and enemy pips, health and shield pills bottom left, rounded ability cards bottom
+// centre, ammo and weapon slots bottom right, a dynamic outlined crosshair, hit and kill
+// markers, kill feed, multi-kill banners, a Stillpoint minimap with spotted enemies, breaker
+// prompts, a blackout tag, round start and VICTORY / DEFEAT banners, and the buy-phase card.
 //
 // The main menu (game start, and Esc / M mid-game) is a Slate widget (ZSMenu.h) that this HUD
 // adds to the viewport with UI-only input and a visible cursor; it picks the mode
@@ -73,6 +73,7 @@ private:
  void HGrad(float X, float Y, float W, float H, FLinearColor L, FLinearColor R);
  void Diamond(float X, float Y, float R, FLinearColor C);
  void Ring(float X, float Y, float R0, float R1, float From, float Frac, FLinearColor C, int32 Segments=48);
+ void Pill(float X, float Y, float W, float H, FLinearColor C);
  void Frame(float X, float Y, float W, float H, float T, FLinearColor C);
  float KeyCap(const FString& Key, float X, float Y, float Size, bool Lit=true);
  void Line(float X0, float Y0, float X1, float Y1, float T, FLinearColor C, bool Outline=true);
