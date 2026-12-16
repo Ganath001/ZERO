@@ -19,6 +19,7 @@
 #include "ProceduralMeshComponent.h"
 
 #include "ZSOperatives.h"
+#include "Materials/MaterialInterface.h"
 
 namespace {
  TAutoConsoleVariable<float> CVarEnemyYaw(TEXT("zs.enemy.Yaw"),90,TEXT("Yaw (degrees) that turns the enemy soldier mesh to face where the bot faces. Try -90 or 0 if they walk sideways or backwards; restart Play."));
@@ -95,6 +96,17 @@ bool AZSSentinel::BuildSkeletal(){
   auto* Quinn=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),nullptr,LOAD_NoWarn|LOAD_Quiet);
   if(Quinn && Quinn->GetSkeleton()==Model->GetSkeleton()) Model=Quinn;
  }
+ bool bAzure=false;
+ if(Template && Index==0){
+  auto* Veil=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/ZSModels/SK_Veil.SK_Veil"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  auto* Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_Azure.M_Azure"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  if(Veil && Ink && Veil->GetSkeleton()==Model->GetSkeleton()){
+   Model=Veil;
+   Soldier->SetMaterial(0,Ink);
+   bAzure=true;
+   UE_LOG(LogTemp,Display,TEXT("Zero Strike: Veil Azure rig active"));
+  }
+ }
  Soldier->SetSkeletalMeshAsset(Model);
  Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  Soldier->SetAnimationMode(EAnimationMode::AnimationSingleNode);
@@ -109,7 +121,7 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
  Soldier->RegisterComponent();
  if(Template){
-  ZSOperatives::Build(Soldier,Index);
+  if(!bAzure) ZSOperatives::Build(Soldier,Index);
   for(const FString& Pace:{FString(TEXT("Walk")),FString(TEXT("Jog"))}){
    for(auto Dir:{TEXT("Fwd"),TEXT("Fwd_Right"),TEXT("Right"),TEXT("Bwd_Right"),TEXT("Bwd"),TEXT("Bwd_Left"),TEXT("Left"),TEXT("Fwd_Left")}){
     FString Name=TEXT("MF_Rifle_")+Pace+TEXT("_")+Dir;

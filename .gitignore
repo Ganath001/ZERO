@@ -18,3 +18,7 @@ Build/
 # Plugin build output
 Plugins/**/Binaries/
 Plugins/**/Intermediate/
+
+# Rebuilt from Art/Veil/SK_Veil.fbx on first editor start
+/Content/ZSModels/SK_Veil.uasset
+/Content/ZSModels/M_Azure.uasset
