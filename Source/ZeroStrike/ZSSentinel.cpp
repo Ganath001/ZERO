@@ -9,6 +9,17 @@
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
 #include "ZSModel.h"
+#include "ZSAssets.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
+
+namespace {
+ TAutoConsoleVariable<float> CVarEnemyYaw(TEXT("zs.enemy.Yaw"),90,TEXT("Yaw (degrees) that turns the enemy soldier mesh to face where the bot faces. Try -90 or 0 if they walk sideways or backwards; restart Play."));
+ TAutoConsoleVariable<float> CVarEnemyHeight(TEXT("zs.enemy.Height"),180,TEXT("Height of the enemy soldier mesh in cm; restart Play."));
+ TAutoConsoleVariable<int32> CVarEnemyReal(TEXT("zs.enemy.Real"),1,TEXT("1: use the imported animated soldier when it exists. 0: the code-built body."));
+}
 
 AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(ObjectInitializer){
  PrimaryActorTick.bCanEverTick=true;
@@ -16,6 +27,7 @@ AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(Obje
 
 void AZSSentinel::ResetForRound(){
  Life=100; Attack=1+Index*.3f;
+ DeadFor=-1; OneShot=0; Playing=nullptr;
  SetActorLocation(ZSArena::SentinelStart(Index));
  GetRootComponent()->SetVisibility(true,true);
  SetActorEnableCollision(true);
@@ -29,7 +41,11 @@ bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractic
  else{bHunting=true;}     // getting shot gives the bot a reason to move
  if(Life>0) return false;
  SetActorEnableCollision(false);
- GetRootComponent()->SetVisibility(false,true);
+ if(Soldier&&ZSAssets::Enemy().Get(ZSAssets::EAnim::Death)){
+  // Fall down first; AnimateSkeletal hides the body a few seconds later.
+  DeadFor=0;
+  PlayAnim(ZSAssets::Enemy().Get(ZSAssets::EAnim::Death),false);
+ }else GetRootComponent()->SetVisibility(false,true);
  return true;
 }
 
@@ -49,7 +65,78 @@ void AZSSentinel::Walk(const FVector& Move,float Dt){
  if(Block.bBlockingHit) AddActorWorldOffset(FVector::VectorPlaneProject(Move,Block.Normal)*Dt*(1-Block.Time),true);
 }
 
+void AZSSentinel::OnFired(){bFiredFlag=true;}
+
+void AZSSentinel::PlayAnim(UAnimSequence* Anim,bool bLoop,float Rate){
+ if(!Soldier||!Anim) return;
+ if(Anim!=Playing){
+  Soldier->PlayAnimation(Anim,bLoop);
+  Playing=Anim;
+ }
+ Soldier->SetPlayRate(Rate);
+}
+
+bool AZSSentinel::BuildSkeletal(){
+ if(!CVarEnemyReal.GetValueOnGameThread()) return false;
+ const ZSAssets::FCharacter& E=ZSAssets::Enemy();
+ if(!E.Mesh) return false;
+ Soldier=NewObject<USkeletalMeshComponent>(this,TEXT("Soldier"));
+ AddInstanceComponent(Soldier);
+ Soldier->SetupAttachment(GetRootComponent());
+ Soldier->SetUsingAbsoluteScale(true);
+ Soldier->SetSkeletalMeshAsset(E.Mesh);
+ Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Soldier->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+ Soldier->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+ // Size: mannequins are about 180 cm, but scale from the mesh so any soldier fits.
+ const FBoxSphereBounds B=E.Mesh->GetBounds();
+ const float H=FMath::Max(1.f,(float)B.BoxExtent.Z*2);
+ Soldier->SetWorldScale3D(FVector(FMath::Clamp(CVarEnemyHeight.GetValueOnGameThread()/H,.01f,100.f)));
+ // Feet on the floor: the hidden box is 170 cm tall with its centre 85 cm up (see BuildBody).
+ const FVector Scale=GetActorScale3D();
+ Soldier->SetRelativeLocation(FVector(0,0,-85/FMath::Max(.01,Scale.Z)));
+ Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
+ Soldier->RegisterComponent();
+ ZSAssets::AttachRifle(Soldier,false);
+ PlayAnim(E.Get(ZSAssets::EAnim::Idle),true);
+ GetStaticMeshComponent()->SetHiddenInGame(true);
+ TArray<AActor*> Kids; GetAttachedActors(Kids);
+ for(AActor* K:Kids) if(K) K->SetActorHiddenInGame(true);
+ LastPos=GetActorLocation();
+ return true;
+}
+
+void AZSSentinel::AnimateSkeletal(float Dt,float Speed){
+ using ZSAssets::EAnim;
+ const ZSAssets::FCharacter& E=ZSAssets::Enemy();
+ if(DeadFor>=0){
+  DeadFor+=Dt;
+  if(DeadFor>3.f&&GetRootComponent()->IsVisible()) GetRootComponent()->SetVisibility(false,true);
+  return;
+ }
+ if(IsDown()) return;
+ const bool Hit=Life<LastLife;
+ LastLife=Life;
+ OneShot-=Dt;
+ if(Hit&&E.Get(EAnim::Hit)){
+  PlayAnim(E.Get(EAnim::Hit),false); Playing=nullptr;  // allow re-trigger
+  OneShot=FMath::Min(.45f,E.Get(EAnim::Hit)->GetPlayLength());
+ }else if(bFiredFlag&&Speed<60&&OneShot<=0&&E.Get(EAnim::Fire)){
+  PlayAnim(E.Get(EAnim::Fire),false); Playing=nullptr;
+  OneShot=FMath::Min(.5f,E.Get(EAnim::Fire)->GetPlayLength());
+ }
+ bFiredFlag=false;
+ if(OneShot>0) return;
+ // Locomotion. Play rate follows speed against each clip's natural pace, so feet don't slide.
+ UAnimSequence* Run=E.Get(EAnim::Run);
+ UAnimSequence* Walk=E.Get(EAnim::Walk)?E.Get(EAnim::Walk):Run;
+ if(Speed>260&&Run) PlayAnim(Run,true,FMath::Clamp(Speed/400.f,.7f,1.4f));
+ else if(Speed>25&&Walk) PlayAnim(Walk,true,FMath::Clamp(Speed/(Walk==Run?400.f:170.f),.6f,1.6f));
+ else PlayAnim(E.Get(EAnim::Idle),true);
+}
+
 void AZSSentinel::BuildBody(){
+ if(BuildSkeletal()) return;
  const FZSModelData* Data=ZSModel::Load(TEXT("Sentinel.zsm"));
  if(!Data) return;  // keep the box
  Body=NewObject<USceneComponent>(this,TEXT("Body"));
@@ -75,10 +162,11 @@ void AZSSentinel::BuildBody(){
 
 // The model faces -X. A positive pitch swings a hanging limb's end toward +X (backwards).
 void AZSSentinel::AnimateBody(float Dt){
- if(!Body||Dt<=0) return;
+ if((!Body&&!Soldier)||Dt<=0) return;
  const FVector Pos=GetActorLocation();
  const float Speed=FMath::Min(600.f,(float)FVector::Dist2D(Pos,LastPos)/Dt);
  LastPos=Pos;
+ if(Soldier){AnimateSkeletal(Dt,Speed); return;}
  AnimTime+=Dt;
  Stride=FMath::FInterpTo(Stride,FMath::Clamp(Speed/300.f,0.f,1.f),Dt,6.f);
  Phase+=Dt*Speed*.035f;
@@ -154,6 +242,7 @@ void AZSSentinel::Tick(float Dt){
   Attack=FMath::FRandRange(.95f,1.8f);
   FVector Origin=GetActorLocation()+FVector(0,0,60);
   ZSAudio::EnemyShot(this,Origin);
+  OnFired();
   Player->ReceiveHit(ShotDamage);
   DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
  }

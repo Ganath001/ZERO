@@ -8,12 +8,21 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "ZSAssets.h"
 
 namespace {
  TAutoConsoleVariable<float> CVarYaw(TEXT("zs.vm.Yaw"),0,TEXT("Extra yaw (degrees) applied to the rifle view model. 180 if the muzzle points backwards."));
  TAutoConsoleVariable<float> CVarPitch(TEXT("zs.vm.Pitch"),0,TEXT("Extra pitch (degrees) applied to the rifle view model."));
  TAutoConsoleVariable<float> CVarRoll(TEXT("zs.vm.Roll"),0,TEXT("Extra roll (degrees) applied to the rifle view model. 180 if it is upside down."));
  TAutoConsoleVariable<float> CVarLength(TEXT("zs.vm.Length"),64,TEXT("Length of the rifle view model in cm."));
+ TAutoConsoleVariable<int32> CVarArms(TEXT("zs.vm.Arms"),1,TEXT("1: real first-person arms holding the imported rifle (when imported). 0: the floating Vermillion. Restart Play."));
+ TAutoConsoleVariable<float> CVarArmsYaw(TEXT("zs.arms.Yaw"),-90,TEXT("Yaw (degrees) applied to the first-person arms mesh. Try 90 or 0 if the arms point the wrong way."));
+ TAutoConsoleVariable<FString> CVarArmsOffset(TEXT("zs.arms.Offset"),TEXT("0 0 0"),TEXT("Extra offset of the first-person arms: forward right up, in cm."));
+ // Where the right hand's grip sits, relative to the hip centre (forward, right, up), in cm.
+ const FVector HandTarget(-6,0,-6);
  TAutoConsoleVariable<FString> CVarOffset(TEXT("zs.vm.Offset"),TEXT("0 0 0"),TEXT("Extra hip offset of the rifle view model: forward right up, in cm."));
 
  // Where the middle of the rifle sits at the hip, in camera space (forward, right, up).
@@ -25,6 +34,14 @@ namespace {
   for(int32 i=0;i<FMath::Min(3,P.Num());i++) V[i]=FCString::Atof(*P[i]);
   return V;
  }
+ FVector ParseVec(const FString& Text){
+  TArray<FString> P; Text.ParseIntoArrayWS(P);
+  FVector V=FVector::ZeroVector;
+  for(int32 i=0;i<FMath::Min(3,P.Num());i++) V[i]=FCString::Atof(*P[i]);
+  return V;
+ }
+ const TCHAR* HandBones[]={TEXT("hand_r"),TEXT("mixamorig:RightHand"),TEXT("RightHand"),TEXT("Hand_R")};
+ const TCHAR* MuzzleSockets[]={TEXT("Muzzle"),TEXT("MuzzleFlash"),TEXT("Muzzle_Socket"),TEXT("muzzle"),TEXT("SOCKET_Muzzle")};
 }
 
 UZSViewWeapon::UZSViewWeapon(){
@@ -34,6 +51,14 @@ UZSViewWeapon::UZSViewWeapon(){
 
 UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera){
  if(!Runner||!Camera) return nullptr;
+ if(CVarArms.GetValueOnGameThread()&&ZSAssets::Arms().Mesh&&ZSAssets::Rifle()){
+  auto* VW=NewObject<UZSViewWeapon>(Runner,TEXT("ArmsViewModel"));
+  Runner->AddInstanceComponent(VW);
+  VW->SetupAttachment(Camera);
+  VW->RegisterComponent();
+  if(VW->BuildArms(Runner)) return VW;
+  VW->DestroyComponent();
+ }
  UStaticMesh* Asset=LoadObject<UStaticMesh>(nullptr,MeshPath,nullptr,LOAD_NoWarn|LOAD_Quiet);
  if(!Asset){
   UE_LOG(LogTemp,Warning,TEXT("Vermillion mesh not imported yet (%s). Using the stand-in. See Tools/Vermillion/README.md."),MeshPath);
@@ -113,6 +138,80 @@ void UZSViewWeapon::Fit(){
  Flash->SetRelativeLocation(MuzzleLocal);
 }
 
+bool UZSViewWeapon::BuildArms(AZSRunner* Runner){
+ const ZSAssets::FCharacter& A=ZSAssets::Arms();
+ Pivot=NewObject<USceneComponent>(Runner,TEXT("ArmsPivot"));
+ Runner->AddInstanceComponent(Pivot);
+ Pivot->SetupAttachment(this);
+ Pivot->RegisterComponent();
+
+ Arms=NewObject<USkeletalMeshComponent>(Runner,TEXT("FirstPersonArms"));
+ Runner->AddInstanceComponent(Arms);
+ Arms->SetupAttachment(Pivot);
+ Arms->SetSkeletalMeshAsset(A.Mesh);
+ Arms->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Arms->SetCastShadow(false);
+ Arms->bOnlyOwnerSee=true;
+ Arms->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+ Arms->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+ Arms->RegisterComponent();
+ ArmsRifle=Cast<UPrimitiveComponent>(ZSAssets::AttachRifle(Arms,true));
+ if(!ArmsRifle){Arms->DestroyComponent(); Arms=nullptr; return false;}
+ PlayArms(A.Get(ZSAssets::EAnim::Idle),true);
+
+ Flash=NewObject<UPointLightComponent>(Runner,TEXT("ArmsFlash"));
+ Runner->AddInstanceComponent(Flash);
+ Flash->SetupAttachment(Pivot);
+ Flash->SetLightColor(FLinearColor(1.f,.75f,.45f));
+ Flash->SetAttenuationRadius(420);
+ Flash->SetIntensity(0);
+ Flash->SetCastShadows(false);
+ Flash->RegisterComponent();
+
+ AddTickPrerequisiteActor(Runner);
+ LastCool=Runner->Cool;
+ ArmsFitIn=2;   // wait for an evaluated pose before measuring the hand
+ // Rough first placement so the first frames aren't wildly off.
+ Arms->SetRelativeRotation(FRotator(0,CVarArmsYaw.GetValueOnGameThread(),0));
+ Arms->SetRelativeLocation(FVector(-20,0,-150));
+ return true;
+}
+
+void UZSViewWeapon::PlayArms(UAnimSequence* Anim,bool bLoop){
+ if(!Arms||!Anim) return;
+ if(Anim!=ArmsPlaying||!bLoop) Arms->PlayAnimation(Anim,bLoop);
+ ArmsPlaying=Anim;
+}
+
+// Places the arms so the right hand sits at HandTarget in pivot space; the rifle follows the
+// hand. Works from the evaluated pose, so it doesn't depend on how the mesh was authored.
+void UZSViewWeapon::FitArms(){
+ if(!Arms||!Pivot) return;
+ AppliedArmsYaw=CVarArmsYaw.GetValueOnGameThread();
+ AppliedArmsOffset=ParseVec(CVarArmsOffset.GetValueOnGameThread());
+ FName Hand=NAME_None;
+ for(const TCHAR* B:HandBones) if(Arms->GetBoneIndex(B)!=INDEX_NONE) {Hand=B; break;}
+ const FQuat Q=FRotator(0,AppliedArmsYaw,0).Quaternion();
+ FVector HandMesh=FVector::ZeroVector;
+ if(Hand!=NAME_None) HandMesh=Arms->GetSocketTransform(Hand,RTS_Component).GetLocation();
+ Arms->SetRelativeRotation(Q);
+ Arms->SetRelativeLocation(HandTarget+AppliedArmsOffset-Q.RotateVector(HandMesh*Arms->GetRelativeScale3D()));
+ Arms->UpdateComponentToWorld();
+ if(ArmsRifle) ArmsRifle->UpdateComponentToWorld();
+ // Muzzle and sight, in pivot space, from the rifle's socket or its bounds.
+ const FTransform ToPivot=Pivot->GetComponentTransform();
+ if(ArmsRifle){
+  const FBoxSphereBounds RB=ArmsRifle->CalcBounds(ArmsRifle->GetComponentTransform().GetRelativeTransform(ToPivot));
+  const FBox Box=RB.GetBox();
+  MuzzleLocal=FVector(Box.Max.X+1.5f,Box.GetCenter().Y,Box.GetCenter().Z+Box.GetExtent().Z*.35f);
+  for(const TCHAR* S:MuzzleSockets) if(ArmsRifle->DoesSocketExist(S)){
+   MuzzleLocal=ToPivot.InverseTransformPosition(ArmsRifle->GetSocketLocation(S)); break;
+  }
+  SightLocal=FVector(Box.GetCenter().X,Box.GetCenter().Y,Box.Max.Z);
+ }
+ Flash->SetRelativeLocation(MuzzleLocal);
+}
+
 FVector UZSViewWeapon::MuzzleWorld() const{
  return Pivot?Pivot->GetComponentTransform().TransformPosition(MuzzleLocal):GetComponentLocation();
 }
@@ -120,16 +219,21 @@ FVector UZSViewWeapon::MuzzleWorld() const{
 void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunction* ThisTickFunction){
  Super::TickComponent(Dt,TickType,ThisTickFunction);
  auto* Runner=Cast<AZSRunner>(GetOwner());
- if(!Runner||!Mesh||!Pivot) return;
+ if(!Runner||(!Mesh&&!Arms)||!Pivot) return;
  Dt=FMath::Min(Dt,.05f);
 
- if(FRotator(CVarPitch.GetValueOnGameThread(),CVarYaw.GetValueOnGameThread(),CVarRoll.GetValueOnGameThread())!=AppliedFix
+ if(Arms){
+  if(ArmsFitIn>0&&--ArmsFitIn==0) FitArms();
+  else if(ArmsFitIn==0&&(CVarArmsYaw.GetValueOnGameThread()!=AppliedArmsYaw||ParseVec(CVarArmsOffset.GetValueOnGameThread())!=AppliedArmsOffset)) FitArms();
+ }else if(FRotator(CVarPitch.GetValueOnGameThread(),CVarYaw.GetValueOnGameThread(),CVarRoll.GetValueOnGameThread())!=AppliedFix
   ||ParseOffset()!=AppliedOffset||CVarLength.GetValueOnGameThread()!=AppliedLength) Fit();
 
  const bool Shown=Runner->Slot==WeaponSlot;
- if(Mesh->IsVisible()!=Shown){
-  Mesh->SetVisibility(Shown);
+ USceneComponent* Shape=Arms?static_cast<USceneComponent*>(Arms):static_cast<USceneComponent*>(Mesh);
+ if(Shape->IsVisible()!=Shown){
+  Shape->SetVisibility(Shown,true);
   Inspect=-1; Reload=Kick=0;
+  if(Arms&&Shown) ArmsFitIn=2;  // measure the hand again in the current pose
  }
  const bool Fired=Runner->Cool>LastCool+.01f;
  LastCool=Runner->Cool;
@@ -152,6 +256,18 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  Sprint=FMath::FInterpTo(Sprint,Sprinting?1.f:0.f,Dt,8.f);
  Reload=FMath::FInterpTo(Reload,Reloading?1.f:0.f,Dt,9.f);
 
+ if(Arms){
+  const ZSAssets::FCharacter& A=ZSAssets::Arms();
+  ArmsOneShot-=Dt;
+  if(Reloading&&!bWasReloading&&A.Get(ZSAssets::EAnim::Reload)){
+   PlayArms(A.Get(ZSAssets::EAnim::Reload),false);
+   ArmsOneShot=A.Get(ZSAssets::EAnim::Reload)->GetPlayLength();
+  }else if(Fired&&!Reloading&&A.Get(ZSAssets::EAnim::Fire)){
+   PlayArms(A.Get(ZSAssets::EAnim::Fire),false);
+   ArmsOneShot=FMath::Min(.35f,A.Get(ZSAssets::EAnim::Fire)->GetPlayLength());
+  }else if(ArmsOneShot<=0) PlayArms(A.Get(ZSAssets::EAnim::Idle),true);
+  bWasReloading=Reloading;
+ }
  if(Fired){
   Kick=FMath::Min(Kick+.75f,1.4f);
   KickRoll=FMath::FRandRange(-1.f,1.f);
@@ -195,6 +311,6 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  Pivot->SetRelativeLocationAndRotation(Loc,Rot);
 
  // Veins flare on each shot, if the imported material exposes ShotBoost.
- for(int32 i=0;i<Mesh->GetNumMaterials();i++)
+ if(Mesh) for(int32 i=0;i<Mesh->GetNumMaterials();i++)
   if(auto* M=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(i))) M->SetScalarParameterValue(TEXT("ShotBoost"),FMath::Min(1.f,Kick));
 }

@@ -7,6 +7,9 @@ class AZSRunner;
 class UCameraComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
+class USkeletalMeshComponent;
+class UPrimitiveComponent;
+class UAnimSequence;
 
 // First-person view model for the AK-9 Vermillion, the default primary rifle (weapon slot 2).
 //
@@ -14,6 +17,12 @@ class UPointLightComponent;
 // Tools/Vermillion/README.md for the one-time import), fits it to rifle size in front of the
 // camera and animates it procedurally: idle sway, look sway, walk bob, sprint tilt, aim down
 // sights (right mouse), recoil on every shot, a reload dip and an inspect spin (Y key).
+//
+// When Unreal's first-person arms and a rifle have been brought in (ZSAssets, see
+// Tools/FreeAssets), the player sees real arms holding that rifle instead, playing their idle,
+// fire and reload animations on top of the same procedural sway, bob, recoil and aim. Console:
+// zs.vm.Arms 0 goes back to the floating Vermillion; zs.arms.Yaw / zs.arms.Offset fix the
+// arms if they come in turned or too high.
 // It only reads the player's state (Slot, Cool, Loading); damage, ammo and fire rate stay in
 // AZSRunner and ZSWeapons, unchanged.
 //
@@ -42,6 +51,18 @@ public:
 
 private:
  void Fit();
+ bool BuildArms(AZSRunner* Runner);
+ void FitArms();
+ void PlayArms(UAnimSequence* Anim,bool bLoop);
+
+ UPROPERTY() TObjectPtr<USkeletalMeshComponent> Arms;
+ UPROPERTY() TObjectPtr<UPrimitiveComponent> ArmsRifle;
+ UPROPERTY() TObjectPtr<UAnimSequence> ArmsPlaying;
+ int32 ArmsFitIn=-1;        // frames until the arms are fitted (needs one evaluated pose)
+ float ArmsOneShot=0;
+ bool bWasReloading=false;
+ FVector AppliedArmsOffset=FVector(1e9);
+ float AppliedArmsYaw=1e9;
 
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
  UPROPERTY() TObjectPtr<USceneComponent> Pivot;    // animated: sway, recoil, reload, inspect

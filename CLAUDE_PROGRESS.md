@@ -159,3 +159,17 @@ Branch `claude/project-thread-xtah62`. **Not compiled or played yet.**
 - `ZSModel.h/.cpp` loads `.zsm` files at runtime into `UProceduralMeshComponent`s, so nothing needs importing. Adds the `ProceduralMeshComponent` module and plugin.
 - `AZSSentinel` builds the body on its first tick, hides the old box and visor (the box keeps its collision, so hits and headshots work as before) and animates a walk cycle, breathing, lean and a hit flinch.
 - Materials: tinted engine basic material (no glow yet). If the soldier renders inside out, run `zs.model.FlipWinding 1` and restart Play, then tell Claude to flip the file.
+
+## 2026-12-16: Real assets: animated soldiers, first-person arms, photo textures, real props
+
+Branch `claude/project-thread-nqq2kl`. **Not compiled or played yet.** See `Tools/FreeAssets/README.md`, credits in `docs/CREDITS.md`.
+
+- **Characters and rifle**: Unreal's own template mannequin, first-person arms, rifle and animations, copied from the engine's `Templates` folder into `Content/` on first editor start (`Tools/FreeAssets/import_free_assets.py`, run by `init_unreal.py`). `ZSAssets.h/.cpp` finds them by name in the asset registry (no hard-coded paths); `/Game/ZSAssets/{Enemy,Arms,Weapons}` overrides win.
+- **Enemies** (`ZSSentinel`): skeletal soldier with rifle, idle/walk/run with play rate matched to speed (fixes the sliding), fire, hit, death (body falls, hidden after 3 s). Box collision unchanged. Falls back to `Sentinel.zsm`. `OnFired()` hook added in `ZSTactics.cpp` (one line).
+- **Player** (`ZSViewWeapon`): first-person arms holding the rifle, idle/fire/reload animations under the existing sway/bob/recoil/ADS. Hand auto-placed from the evaluated pose. `zs.vm.Arms 0` restores the Vermillion.
+- **Textures**: Poly Haven CC0 2K photo sets replace the generated kit textures (Hazard kept). Kit re-imports once (marker `Saved/ZeroStrike/envkit_v2.done`).
+- **Props** (`ZSArena`): Poly Haven crates stacked to fill small/medium cover (invisible box keeps collision), barrels + jerrycan, steel shelves, fluorescent ceiling fixtures, extinguishers by breakers. Glb/gltf flattened to one mesh each (`flatten_gltf.py`).
+
+### Needs from a real build
+- Compile; first editor start runs both imports (watch Output Log). Check `ZSAssets:` log lines for what was picked.
+- Tune by eye: `zs.enemy.Yaw`, `zs.arms.Yaw`, `zs.arms.Offset`. Then make them defaults.

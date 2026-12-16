@@ -3,6 +3,9 @@
 #include "Engine/StaticMeshActor.h"
 #include "ZSSentinel.generated.h"
 
+class USkeletalMeshComponent;
+class UAnimSequence;
+
 // Enemy bot. Each round it holds its post (defender spawn, A or B). It starts hunting when it
 // spots the player or when its hold time runs out, and walks a route around walls and cover
 // (ZSArena::FindPath). Once it can see the player it closes to StopDistance, strafes, and
@@ -19,6 +22,8 @@ public:
  // Applies a player's shot. Returns true if this shot took the sentinel down.
  bool TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice);
  bool IsDown() const {return Life<=0;}
+ // Called when this bot fires (basic AI below and ZSTactics), to play the fire animation.
+ void OnFired();
 
  int32 Index=0;     // 0..SentinelCount-1, sets start spot and timing
  int32 Life=100;
@@ -34,6 +39,19 @@ public:
  static constexpr float HoldSeconds=18;   // first bot leaves its post after this; others later
 
 private:
+ // Real animated soldier (ZSAssets::Enemy(): Unreal's template mannequin or your own mesh under
+ // /Game/ZSAssets/Enemy) with a rifle in hand, used when it has been imported. Idle, walk and
+ // run follow the bot's speed (play rate matched to it so feet don't slide), plus fire, hit
+ // and death. Without it, the code-built body below is used.
+ bool BuildSkeletal();
+ void AnimateSkeletal(float Dt,float Speed);
+ void PlayAnim(UAnimSequence* Anim,bool bLoop,float Rate=1);
+ UPROPERTY() TObjectPtr<USkeletalMeshComponent> Soldier;
+ UPROPERTY() TObjectPtr<UAnimSequence> Playing;
+ float OneShot=0;    // seconds left of a fire or hit animation
+ float DeadFor=-1;   // seconds since death (death animation), -1 while alive
+ bool bFiredFlag=false;
+
  // Armoured human body (Content/ZSModels/Sentinel.zsm) drawn in place of the box. The box stays,
  // hidden, as the hit and movement collision. Parts swing procedurally: walk cycle, breathing,
  // lean and a flinch when hit.
