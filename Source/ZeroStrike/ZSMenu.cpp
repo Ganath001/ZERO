@@ -1,4 +1,7 @@
 #include "ZSMenu.h"
+#include "ZSSettings.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -90,7 +93,16 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   SNew(SHorizontalBox)
   +SHorizontalBox::Slot().AutoWidth()
   [
-   SNew(SBox).WidthOverride(150).HeightOverride(44)[PlainButton(5,LOCTEXT("Quit","QUIT"),&QuietStyle)]
+   SNew(SBox).WidthOverride(170).HeightOverride(44)
+   [
+    SNew(SButton).ButtonStyle(&QuietStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+    .OnClicked_Lambda([this]{return OpenSettings();})
+    [SNew(STextBlock).Text(LOCTEXT("Settings","SETTINGS")).Font(MenuFont(13,"Bold",200)).ColorAndOpacity(FSlateColor::UseForeground())]
+   ]
+  ]
+  +SHorizontalBox::Slot().AutoWidth().Padding(10,0,0,0)
+  [
+   SNew(SBox).WidthOverride(120).HeightOverride(44)[PlainButton(5,LOCTEXT("Quit","QUIT"),&QuietStyle)]
   ]
   +SHorizontalBox::Slot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center)
   [
@@ -102,9 +114,7 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   SNew(STextBlock).Text(InArgs._CanResume?LOCTEXT("KeysR","CLICK A MODE   -   1 2 3 QUICK PICK   -   ESC RESUME"):LOCTEXT("Keys","CLICK A MODE   -   1 2 3 QUICK PICK")).Font(MenuFont(10,"Regular",150)).ColorAndOpacity(FLinearColor(1,1,1,.35f))
  ];
 
- ChildSlot
- [
-  SNew(SOverlay)
+ TSharedRef<SWidget> Main=SNew(SOverlay)
   // Dim the live scene, more on the left behind the column.
   +SOverlay::Slot()[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(0,0,0,.30f))]
   +SOverlay::Slot().HAlign(HAlign_Left)
@@ -124,49 +134,37 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   +SOverlay::Slot().HAlign(HAlign_Left).Padding(640,0,0,0)
   [
    SNew(SBox).WidthOverride(2)[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(Red.R,Red.G,Red.B,.7f))]
-  ]
- ];
-}
+  ];
 
-TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FText& Sub,const FText& TagText,const FLinearColor& Accent,int32 Current){
- const bool Playing=Current==Action;
- return SNew(SBox).HeightOverride(92)
+ // Page 0 the menu above, page 1 the settings page (built when first opened).
+ ChildSlot
  [
-  SNew(SButton).ButtonStyle(&ModeStyle[FMath::Clamp(Action-1,0,2)]).Cursor(EMouseCursor::Hand)
-  .OnClicked_Lambda([this,Action]{return Pick(Action);})
-  [
-   SNew(SHorizontalBox)
-   +SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(5)[SNew(SImage).Image(&White).ColorAndOpacity(Accent)]]
-   +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(22,0,0,0)
-   [
-    SNew(SVerticalBox)
-    +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Title).Font(MenuFont(24,"Bold",120)).ColorAndOpacity(FSlateColor::UseForeground())]
-    +SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)[SNew(STextBlock).Text(Sub).Font(MenuFont(11,"Regular",40)).ColorAndOpacity(Dim)]
-   ]
-   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12,0,8,0)
-   [
-    SNew(STextBlock).Text(Playing?LOCTEXT("Restart","RESTART"):TagText).Font(MenuFont(10,"Bold",200)).ColorAndOpacity(Accent)
-   ]
-   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,20,0)
-   [
-    SNew(STextBlock).Text(LOCTEXT("Play",">")).Font(MenuFont(22,"Bold")).ColorAndOpacity(FSlateColor::UseForeground())
-   ]
-  ]
+  SAssignNew(Pages,SWidgetSwitcher).WidgetIndex(0)
+  +SWidgetSwitcher::Slot()[Main]
+  +SWidgetSwitcher::Slot()[SAssignNew(SettingsHost,SBox)]
  ];
 }
 
-TSharedRef<SWidget> SZSMenu::PlainButton(int32 Action,const FText& Label,const FButtonStyle* Style){
- return SNew(SButton).ButtonStyle(Style).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-  .OnClicked_Lambda([this,Action]{return Pick(Action);})
-  [SNew(STextBlock).Text(Label).Font(MenuFont(13,"Bold",200)).ColorAndOpacity(FSlateColor::UseForeground())];
-}
-
-FReply SZSMenu::Pick(int32 Action){
- if(OnPick) OnPick(Action);
+FReply SZSMenu::OpenSettings(){
+ if(!Pages.IsValid()||!SettingsHost.IsValid()) return FReply::Handled();
+ // A fresh page each time, so it starts from what is saved now.
+ TWeakPtr<SZSMenu> Weak=StaticCastSharedRef<SZSMenu>(AsShared());
+ Settings=SNew(SZSSettings,[Weak]{if(TSharedPtr<SZSMenu> M=Weak.Pin()) M->CloseSettings();});
+ SettingsHost->SetContent(Settings.ToSharedRef());
+ Pages->SetActiveWidgetIndex(1);
+ if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Settings,EFocusCause::SetDirectly);
  return FReply::Handled();
 }
 
+void SZSMenu::CloseSettings(){
+ // The page stays alive (hidden) until the next open: this runs from inside its own BACK click.
+ if(Pages.IsValid()) Pages->SetActiveWidgetIndex(0);
+ if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(SharedThis(this),EFocusCause::SetDirectly);
+}
+
 FReply SZSMenu::OnKeyDown(const FGeometry& MyGeometry,const FKeyEvent& InKeyEvent){
+ // The settings page handles its own keys; nothing behind it reacts while it's open.
+ if(Pages.IsValid()&&Pages->GetActiveWidgetIndex()==1) return FReply::Handled();
  const FKey K=InKeyEvent.GetKey();
  if(K==EKeys::One) return Pick(1);
  if(K==EKeys::Two) return Pick(2);

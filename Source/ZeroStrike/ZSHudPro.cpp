@@ -20,6 +20,9 @@
 #include "InputCoreTypes.h"
 #include "ZSMenu.h"
 #include "ZSBuyMenu.h"
+#include "ZSRender.h"
+#include "Misc/App.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SWeakWidget.h"
 
@@ -227,6 +230,18 @@ void AZSHudPro::DrawHUD(){
  DrawCards(V);
  DrawCrosshair(V);
  DrawBanners(V);
+ DrawFps(V);
+}
+
+// FPS counter (settings page, GRAPHICS > FPS counter): under the minimap, averaged over half a
+// second so it's readable. Uses the real frame time, not the clamped HUD one.
+void AZSHudPro::DrawFps(const FView& V){
+ const UZSGraphics* G=GetGameInstance()?GetGameInstance()->GetSubsystem<UZSGraphics>():nullptr;
+ if(!G||!G->GetShowFps()) return;
+ FpsTime+=FApp::GetDeltaTime(); ++FpsFrames;
+ if(FpsTime>=.5f){FpsShown=FpsFrames/FpsTime; MsShown=1000.f*FpsTime/FpsFrames; FpsTime=0; FpsFrames=0;}
+ const FLinearColor C=FpsShown>=110?Teal:FpsShown>=55?Bone:Red;
+ Text(FString::Printf(TEXT("%d FPS   %.1f MS"),FMath::RoundToInt(FpsShown),MsShown),22*V.S,248*V.S,12*V.S,C,EAlign::Left,true);
 }
 
 void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){

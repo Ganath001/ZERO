@@ -87,6 +87,7 @@ private:
  void DrawPrompts(const FView& V);
  void DrawCards(const FView& V);
  void DrawBanners(const FView& V);
+ void DrawFps(const FView& V);  // settings page: FPS counter
  void SyncMenu(AZSMode* M);
  void CloseMenuWidget();
  void SyncBuy(AZSMode* M);
@@ -110,4 +111,5 @@ private:
  int32 NearBreaker=-1;
   // index into ZSStillpointLayout::Breakers within reach, or -1
  int32 RoundNumber=0; bool LastWon=false; int32 ResultKills=0;
+ float FpsTime=0; int32 FpsFrames=0; float FpsShown=0, MsShown=0;  // FPS counter, averaged over half a second
 };

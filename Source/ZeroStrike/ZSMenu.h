@@ -10,6 +10,10 @@
 // and gives the game the mouse back when the menu closes.
 //
 // Picks reported to OnPick: 1 Competitive, 2 Free Roam, 3 Range, 4 Resume, 5 Quit.
+// SETTINGS opens the settings page (ZSSettings.h) inside this widget; BACK returns here.
+class SZSSettings;
+class SWidgetSwitcher;
+
 class SZSMenu : public SCompoundWidget {
 public:
  SLATE_BEGIN_ARGS(SZSMenu) : _CanResume(false), _RP(0), _Current(0) {}
@@ -26,6 +30,12 @@ private:
  TSharedRef<SWidget> ModeButton(int32 Action, const FText& Title, const FText& Sub, const FText& Tag, const FLinearColor& Accent, int32 Current);
  TSharedRef<SWidget> PlainButton(int32 Action, const FText& Label, const FButtonStyle* Style);
  FReply Pick(int32 Action);
+ FReply OpenSettings();
+ void CloseSettings();
+
+ TSharedPtr<SWidgetSwitcher> Pages;  // 0 main menu, 1 settings
+ TSharedPtr<SZSSettings> Settings;
+ TSharedPtr<class SBox> SettingsHost;
 
  TFunction<void(int32)> OnPick;
  // Styles and brushes live here so the widgets can point at them.

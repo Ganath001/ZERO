@@ -28,12 +28,19 @@ No sky, sun or clouds. `ZSRender::SetupEnvironment(World)` runs at the end of `Z
 
 Re-run in game with `zs.gfx.Environment`.
 
-## Presets
-`UZSGraphics` (game-instance subsystem). Console: `zs.gfx.Preset Low|Medium|High|Ultra`,
-`zs.gfx.FrameCap <fps>` (0 = uncapped), `zs.gfx.Benchmark`. A packaged game benchmarks the
-PC on first launch and saves the choice to GameUserSettings.ini `[ZeroStrike.Graphics]`. In
-the editor nothing is applied until you type a command. The settings menu can call
-`ApplyPreset` / `SetFrameCap`.
+## Presets and the settings page
+`UZSGraphics` (game-instance subsystem). Main menu > SETTINGS (`ZSSettings.h/.cpp`) is the
+player-facing page: window mode, resolution (every mode the monitor reports, up to 4K and
+above), frame rate limit (30-360 or unlimited), VSync, FPS counter, quality preset, render scale
+(Auto or 50-100%), and each engine scalability group. Changing one group makes the preset
+Custom; the Zero Strike extras below then follow the Shadows and Post-processing groups.
+Changes wait for APPLY, then save to GameUserSettings.ini (engine keys plus
+`[ZeroStrike.Graphics]` and `[ZeroStrike.Controls]`). Presets no longer touch VSync or the
+frame limit. `bSmoothFrameRate` is off in DefaultEngine.ini so unlimited is really unlimited.
+Console: `zs.gfx.Preset Low|Medium|High|Ultra`, `zs.gfx.FrameCap <fps>` (0 = unlimited),
+`zs.gfx.Benchmark`, `zs.input.Sensitivity`, `zs.input.InvertY`. A packaged game benchmarks the
+PC on first launch. In the editor nothing is applied at startup; the page still applies when
+used (window mode and resolution only change in Standalone or a packaged build).
 
 | Preset | Engine level | Lumen | Shadows | Render scale (TSR) | Shadowed fixtures | GPU budget |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -44,7 +51,7 @@ the editor nothing is applied until you type a command. The settings menu can ca
 
 Ultra also sharpens virtual shadow maps one level, halves the volumetric haze grid size
 (crisper light shafts), doubles TSR history resolution (less shimmer on thin edges) and
-traces Lumen reflections on rougher metal. Every preset: TSR, VSync off (latency), no motion blur or chromatic aberration, sharpening.
+traces Lumen reflections on rougher metal. Every preset: TSR, no motion blur or chromatic aberration, sharpening.
 Target: 120 fps or more at High on a mid-range gaming GPU at 1440p; Low for 240 Hz or old GPUs.
 Budget split at High: ~2 ms base pass and shadows, ~3 ms Lumen, ~1 ms haze and post, rest
 for TSR, UI and headroom. Measure with `stat unit`, `stat gpu` and `ProfileGPU`.
