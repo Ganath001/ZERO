@@ -224,6 +224,29 @@ struct FBuilder {
    KRun(TEXT("Cornice"),A,B,WallHeight-35,14,WallThick+10,EZSKit::SteelGrey,false,WallThick-30);
    FVector2D WA=ToWorld(A), WB=ToWorld(B);
    double Len=(WB-WA).Size();
+   // Cast-concrete lift joints and tie recesses. Span both faces with one
+   // non-colliding piece so the existing instancer can batch each finish.
+   if(Len>510 && !(Rock&&I%3==0)){
+    const FVector2D Along=(WB-WA)/Len;
+    const double Angle=FMath::RadiansToDegrees(FMath::Atan2(Along.Y,Along.X));
+    const int32 Bays=FMath::Clamp(FMath::RoundToInt(Len/375.),2,12);
+    const double Depth=WallThick+1.2;
+    KBox(TEXT("PourJoint"),FVector((WA+WB)*.5,411),FVector(Len-48,Depth,2.2),Angle,EZSKit::ConcreteDark,false);
+    for(int32 Bay=1;Bay<Bays;++Bay){
+     const FVector2D Joint=WA+Along*(Len*Bay/Bays);
+     KBox(TEXT("PanelJoint"),FVector(Joint,342),FVector(2.3,Depth,560-124),Angle,EZSKit::ConcreteDark,false);
+     if(Cylinder){
+      for(double Z:{156.,385.,441.}){
+       KShape(Cylinder,TEXT("FormTie"),FVector(Joint+Along*17,Z),FVector(6,6,Depth+.2),
+        FRotator(90,Angle+90,0),EZSKit::ConcreteDark,false);
+      }
+     }
+     if((Bay+I)%3==0){
+      KBox(TEXT("PatchedSkirt"),FVector(Joint,62),FVector(84,WallThick+5,84),Angle,EZSKit::SteelBlue,false);
+      KBox(TEXT("OxideEdge"),FVector(Joint,21),FVector(82,WallThick+5.5,3),Angle,EZSKit::Rust,false);
+     }
+    }
+   }
    // Recessed extractor banks above head height, offset from the structural bays.
    if(Len>740 && (I%3!=1 || Len>1800)){
     const FVector2D Axis=(WB-WA)/Len;
