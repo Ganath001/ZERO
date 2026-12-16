@@ -21,6 +21,8 @@ namespace ZSAudio {
  void Jump(const UObject* Ctx);
  // Landing thud; FallSpeed is the downward speed at impact in cm/s (quiet below ~300).
  void Land(const UObject* Ctx,float FallSpeed);
+ // One footstep of the player's run, quiet and in the head (2D). Volume 0..1.
+ void Footstep(const UObject* Ctx,float Volume);
  // A sentinel's shot at a world position: 3D, falls off with distance, muffled behind walls.
  void EnemyShot(const UObject* Ctx,const FVector& At);
 }

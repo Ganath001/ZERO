@@ -12,7 +12,7 @@ Clear five sentinels before time or health runs out. Cover blocks sight. A win e
 
 | Input | Action |
 | --- | --- |
-| WASD / Shift / Space | Move / sprint / jump |
+| WASD / Shift / Ctrl or C / Space | Move (run) / walk quietly / crouch / jump |
 | Q | Dash in your movement direction, three-second cooldown |
 | Mouse / left / right | Look / fire / zoom |
 | 1, 2, 3 / R | Switch slot / reload |

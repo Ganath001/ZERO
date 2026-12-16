@@ -26,7 +26,7 @@ constexpr float ViewHalfAngle=65;     // degrees
 constexpr float CloseSense=350;       // cm: noticed even from behind
 constexpr float GunshotRange=3500;    // cm
 constexpr float FootstepRange=1300;   // cm, sprinting only
-constexpr float SprintSpeed=500;      // cm/s; the player's walk is 450
+// Footsteps: the player is heard above AZSRunner::LoudSpeed (running; Shift-walking and crouching are silent).
 constexpr float ThinkInterval=.2f;    // seconds
 constexpr float WalkSpeed=175, PushSpeed=230, RunSpeed=330, StrafeSpeed=210;
 
@@ -75,7 +75,7 @@ void UZSTactics::FrameUpdate(AZSMode* Mode){
  double Now=GetWorld()->GetTimeSeconds();
  float Loud=0;
  if(Mode->Attempts>LastAttempts) Loud=GunshotRange;                      // the player fired
- else if(P->GetVelocity().Size2D()>SprintSpeed) Loud=FootstepRange;      // the player is running
+ else if(P->GetVelocity().Size2D()>AZSRunner::LoudSpeed) Loud=FootstepRange;  // the player is running
  LastAttempts=Mode->Attempts;
  if(Loud<=0) return;
  for(TObjectPtr<AZSSentinel> Other:Mode->Sentinels){

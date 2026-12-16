@@ -166,6 +166,7 @@ enum class ESfx : uint8_t {
  Equip,                               // weapon raise
  Hit, Headshot, Kill,                 // 2D hit confirmation for the shooter
  Jump, Land,                          // footwork: push-off scuff, boots and gear landing
+ Step,                                // one running footstep on concrete (render 4 seeds for variety)
  Count
 };
 
@@ -183,6 +184,7 @@ inline float SfxSeconds(ESfx S){
   case ESfx::Kill: return .55f;
   case ESfx::Jump: return .2f;
   case ESfx::Land: return .35f;
+  case ESfx::Step: return .24f;
   default: return .1f;
  }
 }
@@ -331,6 +333,16 @@ inline void RenderSfx(ESfx S,int16_t* Out,int Count,float Rate,uint32_t Seed){
    B.Tone(0,.18f,.9f,75,22); B.Slide(0,.06f,.5f,700,400); B.Clack(.02f,.12f,1400,false);
    B.Slide(.03f,.15f,.12f,3000,2000); B.Clack(.07f,.08f,2600,true);
    break;
+  case ESfx::Step: {        // rubber heel strike, grit under the sole, faint gear jingle
+   const float Lean=B.Rand01();   // each seed lands a little differently (left/right foot)
+   B.Tone(0,.09f,.55f,85+30*Lean,45);
+   B.Slide(0,.045f,.42f,900+300*Lean,500);
+   B.Slide(.035f,.07f,.16f,2600,1800+600*Lean);
+   B.Clack(.01f,.05f,1500+500*Lean,false);
+   if(Lean>.6f) B.Clack(.05f,.03f,3100,true);
+   Drive=1.3f;
+   break;
+  }
   default: break;
  }
  // Fade the last 30 ms, then a soft limiter for loudness without hard clipping.

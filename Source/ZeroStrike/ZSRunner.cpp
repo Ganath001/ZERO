@@ -12,17 +12,52 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ZSViewWeapon.h"
 #include "ZSAudio.h"
+#include "ZSMovement.h"
+#include "Components/CapsuleComponent.h"
+#include "HAL/IConsoleManager.h"
 
-AZSRunner::AZSRunner(){
+static TAutoConsoleVariable<float> CVarBob(TEXT("zs.move.Bob"),1.f,
+ TEXT("Camera step bob, strafe lean and landing dip strength. 0 turns them off, 1 is the default."));
+
+namespace {
+// Most a weapon's shots stray while running at full speed, and while in the air (degrees).
+constexpr float RunSpread[ZSWeapons::Count]={2.2f,3.6f,7.f};
+constexpr float AirSpread[ZSWeapons::Count]={5.f,7.f,12.f};
+constexpr float StepLength=190;  // cm of travel per footstep
+}
+
+AZSRunner::AZSRunner(const FObjectInitializer& ObjectInitializer)
+ :Super(ObjectInitializer.SetDefaultSubobjectClass<UZSMovement>(ACharacter::CharacterMovementComponentName)){
  PrimaryActorTick.bCanEverTick=true;
  View=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
  View->SetupAttachment(GetRootComponent());
- View->SetRelativeLocation(FVector(0,0,82));
+ CamZ=StandEye-GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+ View->SetRelativeLocation(FVector(0,0,CamZ));
  View->bUsePawnControlRotation=true;
+ auto* Move=GetCharacterMovement();
  // 560 cm/s at 1.43x gravity peaks at about 112 cm: enough to get onto the 1 m box stacks.
- GetCharacterMovement()->JumpZVelocity=560;
- GetCharacterMovement()->GravityScale=1.43f;
- GetCharacterMovement()->AirControl=.3f;  // enough steering to land on a ledge
+ Move->JumpZVelocity=560;
+ Move->GravityScale=1.43f;
+ Move->AirControl=.3f;  // enough steering to land on a ledge
+ Move->MaxWalkSpeed=RunSpeed;
+ Move->MaxWalkSpeedCrouched=CrouchSpeed;
+ Move->SetCrouchedHalfHeight(60);
+}
+
+void AZSRunner::OnStartCrouch(float HalfHeightAdjust,float ScaledHalfHeightAdjust){
+ Super::OnStartCrouch(HalfHeightAdjust,ScaledHalfHeightAdjust);
+ // On the ground the capsule centre just dropped; hold the eyes where they were and let
+ // UpdateCamera lower them smoothly. In the air the centre stays and the feet tuck up.
+ if(GetCharacterMovement()->IsMovingOnGround()) CamZ+=ScaledHalfHeightAdjust;
+}
+
+bool AZSRunner::CanJumpInternal_Implementation() const{
+ return JumpIsAllowedInternal();
+}
+
+void AZSRunner::OnEndCrouch(float HalfHeightAdjust,float ScaledHalfHeightAdjust){
+ Super::OnEndCrouch(HalfHeightAdjust,ScaledHalfHeightAdjust);
+ if(GetCharacterMovement()->IsMovingOnGround()) CamZ-=ScaledHalfHeightAdjust;
 }
 
 void AZSRunner::BeginPlay(){
@@ -33,10 +68,14 @@ void AZSRunner::BeginPlay(){
  auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
  auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
  if(!ViewWeapon && Sphere && Mat){
+  Hands=NewObject<USceneComponent>(this,TEXT("Hands"));
+  AddInstanceComponent(Hands);
+  Hands->SetupAttachment(View);
+  Hands->RegisterComponent();
   auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
-   C->SetupAttachment(View);
+   C->SetupAttachment(Hands);
    C->SetStaticMesh(Sphere);
    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
    C->SetCastShadow(false);
@@ -69,10 +108,12 @@ void AZSRunner::BeginPlay(){
 }
 
 void AZSRunner::ResetForRound(){
+ UnCrouch();
  SetActorLocation(Spawn);
  GetCharacterMovement()->StopMovementImmediately();
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
+ Dip=DipVel=Spread=0; bWasFalling=false; FallSpeed=0;
  for(int I=0;I<ZSWeapons::Count;I++) Rounds[I]=ZSWeapons::List[I].Capacity;
 }
 
@@ -114,18 +155,40 @@ void AZSRunner::Tick(float Dt){
  P->SetControlRotation(R);
  View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?48.f:85.f,Dt,14.f));
 
- // Move, sprint, jump.
- GetCharacterMovement()->MaxWalkSpeed=Aim?315:(Down(EKeys::LeftShift)?700:450);
+ // Move: run by default, Shift walks quietly, Ctrl or C crouches, aiming slows you a little.
+ // The acceleration, friction and counter-strafe feel come from UZSMovement.
+ auto* Move=GetCharacterMovement();
+ const bool bWalk=Down(EKeys::LeftShift);
+ const bool bCrouchKey=Down(EKeys::LeftControl)||Down(EKeys::C);
+ if(bCrouchKey&&!bIsCrouched) Crouch();
+ else if(!bCrouchKey&&bIsCrouched) UnCrouch();  // waits for headroom on its own
+ Move->MaxWalkSpeed=(bWalk?WalkSpeed:RunSpeed)*(Aim?AimSpeedScale:1.f);
+ Move->MaxWalkSpeedCrouched=CrouchSpeed*(Aim?AimSpeedScale:1.f);
  FRotator Flat(0,R.Yaw,0);
  AddMovementInput(Flat.Vector(),Down(EKeys::W)-Down(EKeys::S));
  AddMovementInput(Flat.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
  if(Tap(EKeys::SpaceBar)&&CanJump()){Jump(); ZSAudio::Jump(this);}
- // Landing thud, louder the harder the fall.
- bool bFalling=GetCharacterMovement()->IsFalling();
+ // Landing: thud louder the harder the fall, a camera dip, and a short loss of speed so
+ // hopping isn't faster than running.
+ bool bFalling=Move->IsFalling();
  if(bFalling) FallSpeed=FMath::Max(FallSpeed,float(-GetVelocity().Z));
- else if(bWasFalling){ZSAudio::Land(this,FallSpeed); FallSpeed=0;}
+ else if(bWasFalling){
+  ZSAudio::Land(this,FallSpeed);
+  DipVel-=FMath::Clamp(FallSpeed*.16f,0.f,150.f);
+  if(FallSpeed>380){Move->Velocity.X*=.8f; Move->Velocity.Y*=.8f;}
+  FallSpeed=0;
+ }
  bWasFalling=bFalling;
  if(!Down(EKeys::SpaceBar)) StopJumping();
+
+ // Movement inaccuracy: none below a third of a run, growing to the weapon's run spread at
+ // full speed, and large in the air. Stopping (counter-strafing) brings it back to zero.
+ {
+  const int32 S=FMath::Clamp(Slot,0,ZSWeapons::Count-1);
+  const float Speed=GetVelocity().Size2D();
+  Spread=bFalling?AirSpread[S]:RunSpread[S]*FMath::Clamp((Speed-AccurateSpeed)/(RunSpeed-AccurateSpeed),0.f,1.f);
+ }
+ UpdateCamera(Dt,R);
 
  // Dash in the movement direction, or forward when standing still.
  DashWait=FMath::Max(0.f,DashWait-Dt);
@@ -164,7 +227,8 @@ void AZSRunner::Tick(float Dt){
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
   FHitResult H;
-  if(W->LineTraceSingleByChannel(H,Eye,Eye+R.Vector()*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
+  const FVector Aimed=Spread>.01f?FMath::VRandCone(R.Vector(),FMath::DegreesToRadians(Spread)):R.Vector();
+  if(W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
    DrawDebugLine(W,ViewWeapon&&Slot==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
@@ -174,4 +238,57 @@ void AZSRunner::Tick(float Dt){
    }
   }
  }
+}
+
+// Camera feel: smooth crouch height, step bob with footsteps, landing dip and a slight lean
+// into strafes. Positions move the camera component (the weapon follows); the small rolls and
+// pitches go through the camera's additive offset so they never touch the aim itself.
+void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
+ Dt=FMath::Min(Dt,.05f);
+ auto* Move=GetCharacterMovement();
+ const float Scale=FMath::Max(0.f,CVarBob.GetValueOnGameThread());
+ const float Half=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+ CamZ=FMath::FInterpTo(CamZ,(bIsCrouched?CrouchEye:StandEye)-Half,Dt,13.f);
+
+ // Steps: the bob and the footstep sounds share one phase, so a step lands on each dip.
+ const FVector Vel=GetVelocity();
+ const float Speed=Vel.Size2D();
+ const bool Grounded=Move->IsMovingOnGround();
+ if(Grounded&&Speed>20){
+  const int32 Before=FMath::FloorToInt(StepPhase/PI);
+  StepPhase+=Speed*Dt/StepLength*PI;
+  if(FMath::FloorToInt(StepPhase/PI)!=Before&&Speed>LoudSpeed)
+   ZSAudio::Footstep(this,FMath::GetMappedRangeValueClamped(FVector2f(LoudSpeed,RunSpeed),FVector2f(.55f,1.f),Speed));
+ }else if(!Grounded) StepPhase=FMath::FloorToFloat(StepPhase/PI)*PI+PI*.5f;  // first step on landing comes half a stride later
+ BobAmount=FMath::FInterpTo(BobAmount,Grounded?FMath::Clamp(Speed/RunSpeed,0.f,1.f):0.f,Dt,8.f);
+ const float Bob=BobAmount*Scale;
+ const float BobUp=Bob*.75f*(FMath::Abs(FMath::Sin(StepPhase))-.6f);
+ const float BobSide=Bob*.35f*FMath::Cos(StepPhase);
+
+ // Lean a fraction of a degree into a strafe.
+ const FVector Right=FRotator(0,Look.Yaw,0).RotateVector(FVector::RightVector);
+ Lean=FMath::FInterpTo(Lean,float(Vel|Right)/RunSpeed*.55f*Scale,Dt,7.f);
+
+ // Landing dip: a damped spring kicked by the landing.
+ const float K=180.f, Damp=19.f;
+ DipVel+=(-K*Dip-Damp*DipVel)*Dt;
+ Dip+=DipVel*Dt;
+ Dip=FMath::Clamp(Dip,-9.f,3.f);
+ const float DipShown=Dip*Scale;
+
+ View->SetRelativeLocation(FVector(0,BobSide,CamZ+BobUp+DipShown));
+ View->ClearAdditiveOffset();
+ View->AddAdditiveOffset(FTransform(FRotator(DipShown*.25f,0,Lean+Bob*.2f*FMath::Cos(StepPhase))),0);
+
+ // Stand-in rifle: lags behind fast turns and dips with the steps. (The imported AK-9 view
+ // model animates itself in UZSViewWeapon.)
+ if(Hands){
+  const FRotator D=(Look-LastLook).GetNormalized();
+  const FVector2D Target(FMath::Clamp(float(D.Yaw)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f),FMath::Clamp(float(D.Pitch)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f));
+  HandSway=FMath::Vector2DInterpTo(HandSway,Target,Dt,9.f);
+  Hands->SetRelativeLocationAndRotation(
+   FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
+   FRotator(HandSway.Y*.7f,HandSway.X*1.2f,BobSide*1.5f));
+ }
+ LastLook=Look;
 }
