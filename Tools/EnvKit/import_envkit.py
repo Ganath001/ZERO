@@ -6,7 +6,8 @@ Runs by itself the first time the editor opens (Content/Python/init_unreal.py ca
 Safe to re-run: it replaces what it made before.
 
 What it makes, all under /Game/Environment/Kit:
-  Textures/T_<Set>_{BC,N,ORM,M}   from Content/Environment/Kit/Source/Textures
+  Textures/T_<Set>_{BC,N,ORM,M}   from Content/Environment/Kit/Source/Textures (Poly Haven CC0
+                                  photo-scanned sets, see Tools/FreeAssets; Hazard is generated)
   Materials/M_ZSKit               one master material, world-aligned (no UVs needed, so it
                                   works on the code-built boxes and cylinders), with a paint
                                   tint that only colours the painted parts (mask texture)
@@ -199,9 +200,9 @@ def run():
     with unreal.ScopedSlowTask(40, "Importing Stillpoint shelter kit") as task:
         task.make_dialog(False)
         for f in sorted(os.listdir(SRC)):
-            if not f.endswith(".png"):
+            if not f.lower().endswith((".png", ".jpg")):
                 continue
-            stem = f[:-4]                       # T_Set_KIND
+            stem = os.path.splitext(f)[0]       # T_Set_KIND
             kind = stem.rsplit("_", 1)[1]
             sname = stem[2:].rsplit("_", 1)[0]
             task.enter_progress_frame(1, f)

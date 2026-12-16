@@ -1,4 +1,5 @@
 #include "ZSArena.h"
+#include "ZSAssets.h"
 #include "ZSInstancer.h"
 #include "ZSKit.h"
 #include "ZSLights.h"
@@ -100,6 +101,61 @@ struct FBuilder {
  }
  AStaticMeshActor* KShape(UStaticMesh* Mesh,const TCHAR* Label,const FVector& Centre,const FVector& Size,const FRotator& Rot,EZSKit Look,bool Solid){
   return Skin(Shape(Mesh,Label,Centre,Size,Rot,ZSKit::Fallback(Look),Solid),Look);
+ }
+
+ // A real modeled prop (Poly Haven, imported by Tools/FreeAssets) fitted into a box. Mode:
+ // 0 stretch to fill the box, 1 uniform scale standing on the box's bottom, 2 uniform hanging
+ // from its top. The prop's long side is turned to the box's long side. No collision: callers
+ // keep an invisible box for that. Returns null if the prop isn't imported.
+ AStaticMeshActor* Prop(const TCHAR* Id,const TCHAR* Label,const FVector& Centre,const FVector& Size,double Yaw,int32 Mode){
+  UStaticMesh* M=ZSAssets::Prop(Id);
+  if(!M) return nullptr;
+  const FBox Bx=M->GetBoundingBox();
+  const FVector E=Bx.GetSize().ComponentMax(FVector(.1));
+  const bool Turn=(Size.X>=Size.Y)!=(E.X>=E.Y);
+  const FVector Target=Turn?FVector(Size.Y,Size.X,Size.Z):Size;  // in the prop's own axes
+  FVector Sc=Target/E;
+  if(Mode!=0) Sc=FVector(Sc.GetMin());
+  const FQuat Q=FRotator(0,Yaw+(Turn?90:0),0).Quaternion();
+  FVector Anchor=Bx.GetCenter(), At=Centre;
+  if(Mode==1){Anchor.Z=Bx.Min.Z; At.Z-=Size.Z/2;}
+  if(Mode==2){Anchor.Z=Bx.Max.Z; At.Z+=Size.Z/2;}
+  AStaticMeshActor* A=W->SpawnActor<AStaticMeshActor>(At-Q.RotateVector(Anchor*Sc),Q.Rotator());
+  auto* C=A->GetStaticMeshComponent();
+  C->SetMobility(EComponentMobility::Movable);
+  C->SetStaticMesh(M);
+  A->SetActorScale3D(Sc);
+  C->SetCollisionProfileName(TEXT("NoCollision"));
+  A->Tags.Add(FName(Label));
+#if WITH_EDITOR
+  A->SetActorLabel(Label);
+#endif
+  return A;
+ }
+ // An invisible box that only blocks (keeps the old collision where a prop now stands).
+ AStaticMeshActor* Blocker(const TCHAR* Label,const FVector& Centre,const FVector& Size,double Yaw){
+  AStaticMeshActor* A=Box(Label,Centre,Size,Yaw,0x808080,true);
+  A->SetActorHiddenInGame(true);
+  return A;
+ }
+ // Fills a box with a neat stack of crates (Ids alternate per crate), for cover.
+ bool CrateStack(const TCHAR* const* Ids,int32 NumIds,const FVector& Centre,const FVector& Size,int32 Seed){
+  UStaticMesh* First=ZSAssets::Prop(Ids[0]);
+  if(!First) return false;
+  const FVector E=First->GetBoundingBox().GetSize().ComponentMax(FVector(1));
+  const double CLong=FMath::Max(E.X,E.Y), CShort=FMath::Min(E.X,E.Y);
+  const bool XLong=Size.X>=Size.Y;
+  const int32 NX=FMath::Max(1,FMath::RoundToInt((XLong?Size.X/CLong:Size.X/CShort)));
+  const int32 NY=FMath::Max(1,FMath::RoundToInt((XLong?Size.Y/CShort:Size.Y/CLong)));
+  const int32 NZ=FMath::Max(1,FMath::RoundToInt(Size.Z/E.Z));
+  const FVector Cell(Size.X/NX,Size.Y/NY,Size.Z/NZ);
+  int32 K=Seed;
+  for(int32 Z=0;Z<NZ;Z++) for(int32 Y=0;Y<NY;Y++) for(int32 X=0;X<NX;X++,K++){
+   const FVector C=Centre-Size/2+Cell*FVector(X+.5,Y+.5,Z+.5);
+   const double Jitter=((K*37)%7-3)*.8;  // a degree or two, so stacks look hand-placed
+   Prop(Ids[K%NumIds],TEXT("Crate"),C,Cell*FVector(.98,.98,1),Jitter,0);
+  }
+  return true;
  }
 
  // A box stretched between two pixels. Bottom and Height in cm; Width across the run.
@@ -232,6 +288,11 @@ void Barrels(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
  for(int32 K=0;K<N;K++){
   FVector C=S.At((K-(N-1)*.5)*56,27,0);
   EZSKit Body=(Seed+K)%3==0?EZSKit::SteelBlue:((Seed+K)%3==1?EZSKit::Rust:EZSKit::SteelYellow);
+  if(B.Prop(TEXT("Barrel_01"),TEXT("Barrel"),C+FVector(0,0,45),FVector(50,50,90),(Seed*53+K*97)%360,1)){
+   if(Solid) B.KShape(B.Cylinder,TEXT("BarrelBlock"),C+FVector(0,0,45),FVector(50,50,90),FRotator::ZeroRotator,Body,true)->SetActorHiddenInGame(true);
+   if(K==N-1) B.Prop(TEXT("metal_jerrycan_green"),TEXT("Jerrycan"),S.At((N*.5)*56+10,20,25),FVector(36,17,50),S.Yaw+90,1);
+   continue;
+  }
   B.KShape(B.Cylinder,TEXT("Barrel"),C+FVector(0,0,45),FVector(50,50,90),FRotator::ZeroRotator,Body,Solid);
   for(double Z:{28.0,62.0}) B.KShape(B.Cylinder,TEXT("BarrelRing"),C+FVector(0,0,Z),FVector(53,53,4),FRotator::ZeroRotator,EZSKit::SteelGrey,false);
   B.KShape(B.Cylinder,TEXT("BarrelLid"),C+FVector(0,0,91),FVector(46,46,2),FRotator::ZeroRotator,EZSKit::SteelGrey,false);
@@ -239,6 +300,10 @@ void Barrels(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
 }
 
 void Shelf(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
+ if(B.Prop(TEXT("steel_frame_shelves_01"),TEXT("Shelf"),S.At(0,16,100),FVector(30,192,200),S.Yaw,1)){
+  if(Solid) B.Blocker(TEXT("ShelfBlock"),S.At(0,16,100),FVector(30,192,200),S.Yaw);
+  return;
+ }
  for(double A:{-92.0,92.0}) for(double O:{3.0,29.0})
   B.KBox(TEXT("ShelfPost"),S.At(A,O,100),FVector(4,4,200),S.Yaw,EZSKit::SteelGrey,Solid);
  for(int32 L=0;L<3;L++){
@@ -387,7 +452,12 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   FVector Size((D.B-D.T)*PxToCm,(D.R-D.L)*PxToCm,D.H*100);
   const double Long=FMath::Max(Size.X,Size.Y);
   const EZSKit Steel[]={EZSKit::SteelBlue,EZSKit::SteelMint,EZSKit::SteelYellow};
-  if(Long<=320){
+  // Real crates (Poly Haven) when imported: an invisible box keeps the exact same collision.
+  static const TCHAR* Wooden[]={TEXT("wooden_military_crate")};
+  static const TCHAR* Military[]={TEXT("old_military_crate"),TEXT("wooden_military_crate")};
+  if(Long<=600&&B.CrateStack(Long<=320?Wooden:Military,Long<=320?1:2,FVector(C.X,C.Y,Size.Z/2),Size,CoverIndex)){
+   B.Blocker(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0);
+  }else if(Long<=320){
    B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Wood);
    for(int32 K=0;K<4;K++){
     FVector Corner(C.X+(K&1?1:-1)*(Size.X/2-4),C.Y+(K&2?1:-1)*(Size.Y/2-4),Size.Z/2);
@@ -469,7 +539,8 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  };
  for(int32 I=0;I<Count(Lights);I++){
   FVector2D C=ToWorld(Lights[I]);
-  B.KBox(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,EZSKit::SteelGrey,false);
+  if(!B.Prop(TEXT("mounted_fluorescent_lights"),TEXT("LightFixture"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,2))
+   B.KBox(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,EZSKit::SteelGrey,false);
   auto* Tube=B.Box(TEXT("LightTube"),FVector(C.X,C.Y,WallHeight-13),FVector(26,180,5),0,Fixture,false);
   // Only the two spawn lights cast shadows, to keep the cost down.
   auto* L=Light(FVector(C.X,C.Y,WallHeight-45),LightCandela,LightRadius,FLinearColor(1,.96,.9),I<2);
@@ -493,6 +564,10 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   FVector2D LampAt=C+Face*12;
   auto* Lamp=B.Box(TEXT("BreakerLamp"),FVector(LampAt.X,LampAt.Y,195),FVector(6,20,12),Yaw,0x30ff60,false);
   BreakerBox->Tags.Add(TEXT("ZS.NoInstance")); Lamp->Tags.Add(TEXT("ZS.NoInstance"));
+  {  // a fire extinguisher on the floor beside each breaker panel
+   const FVector2D Side(-Face.Y,Face.X), Ex=C+Face*22+Side*70;
+   B.Prop(TEXT("korean_fire_extinguisher_01"),TEXT("Extinguisher"),FVector(Ex.X,Ex.Y,33),FVector(28,37,66),Yaw,1);
+  }
   FVector2D Front=C+Face*120;
   Rig->AddBreaker(BreakerBox,Lamp->GetStaticMeshComponent(),FVector(Front.X,Front.Y,100),FString(ANSI_TO_TCHAR(K.Name)));
  }

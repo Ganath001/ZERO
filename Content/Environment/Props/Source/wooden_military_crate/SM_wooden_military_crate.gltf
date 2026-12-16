@@ -1,0 +1,325 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "ZeroStrike flatten_gltf"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_wooden_military_crate",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_wooden_military_crate",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "mode": 4,
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "mode": 4,
+     "indices": 7,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "mode": 4,
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 11044,
+   "type": "VEC3",
+   "min": [
+    -0.6210327744483948,
+    0.0,
+    -0.25988930463790894
+   ],
+   "max": [
+    0.6210327744483948,
+    0.4182193875312805,
+    0.25988930463790894
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 11044,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 11044,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 43644,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 5196,
+   "type": "VEC3",
+   "min": [
+    -0.6012791991233826,
+    0.4132080376148224,
+    -0.23482029139995575
+   ],
+   "max": [
+    0.6012791991233826,
+    0.4648151993751526,
+    0.23840267956256866
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 5196,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -0.9999988675117493,
+    -0.9999987483024597
+   ],
+   "max": [
+    0.9999935030937195,
+    0.9999988675117493,
+    0.9999951720237732
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 5196,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 20994,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 936,
+   "type": "VEC3",
+   "min": [
+    -0.39389294385910034,
+    0.3933980464935303,
+    0.23141194880008698
+   ],
+   "max": [
+    0.39389297366142273,
+    0.4380820691585541,
+    0.23862430453300476
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 936,
+   "type": "VEC3",
+   "min": [
+    -0.9999750852584839,
+    -0.9997026920318604,
+    -0.9998301267623901
+   ],
+   "max": [
+    0.9999752044677734,
+    0.9996978044509888,
+    0.9998334646224976
+   ]
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 936,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 4320,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 132528,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132528,
+   "byteLength": 132528,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 265056,
+   "byteLength": 88352,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 353408,
+   "byteLength": 174576,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 527984,
+   "byteLength": 62352,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 590336,
+   "byteLength": 62352,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 652688,
+   "byteLength": 41568,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 694256,
+   "byteLength": 83976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 778232,
+   "byteLength": 11232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 789464,
+   "byteLength": 11232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 800696,
+   "byteLength": 7488,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 808184,
+   "byteLength": 17280,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "SM_wooden_military_crate.bin",
+   "byteLength": 825464
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "wooden_military_crate",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "wooden_military_crate_nor_gl",
+   "uri": "textures/wooden_military_crate_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "wooden_military_crate_diff",
+   "uri": "textures/wooden_military_crate_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "wooden_military_crate_metal-wooden_military_crate_rough",
+   "uri": "textures/wooden_military_crate_arm_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

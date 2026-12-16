@@ -1,0 +1,416 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "ZeroStrike flatten_gltf"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_korean_fire_extinguisher_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_korean_fire_extinguisher_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "mode": 4,
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "mode": 4,
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "mode": 4,
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6575,
+   "type": "VEC3",
+   "min": [
+    -0.1399787813425064,
+    -3.978568940965488e-08,
+    -0.12324045598506927
+   ],
+   "max": [
+    0.1399787962436676,
+    0.6592506766319275,
+    0.24420279264450073
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6575,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6575,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 28683,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 270,
+   "type": "VEC3",
+   "min": [
+    -0.02108774706721306,
+    0.5549080967903137,
+    0.06598098576068878
+   ],
+   "max": [
+    0.021115895360708237,
+    0.5971118211746216,
+    0.07201548665761948
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 270,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    -1.3745055184699595e-05
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 270,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 960,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC3",
+   "min": [
+    -0.08279979974031448,
+    0.47684013843536377,
+    -0.07724466919898987
+   ],
+   "max": [
+    -0.0016376094426959753,
+    0.5324327349662781,
+    0.007371075451374054
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC3",
+   "min": [
+    -0.3175714910030365,
+    -0.8047323226928711,
+    -0.6129290461540222
+   ],
+   "max": [
+    0.317572683095932,
+    0.8048202991485596,
+    0.6116798520088196
+   ]
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 96,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 78900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78900,
+   "byteLength": 78900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 157800,
+   "byteLength": 52600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 210400,
+   "byteLength": 114732,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 325132,
+   "byteLength": 3240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 328372,
+   "byteLength": 3240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 331612,
+   "byteLength": 2160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 333772,
+   "byteLength": 3840,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 337612,
+   "byteLength": 360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 337972,
+   "byteLength": 360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 338332,
+   "byteLength": 240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 338572,
+   "byteLength": 384,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "SM_korean_fire_extinguisher_01.bin",
+   "byteLength": 338956
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "korean_fire_extinguisher_01_body",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "alphaMode": "BLEND",
+   "doubleSided": true,
+   "name": "korean_fire_extinguisher_01_glass",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     1,
+     1,
+     0.30000001192092896
+    ],
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   }
+  },
+  {
+   "alphaMode": "BLEND",
+   "name": "korean_fire_extinguisher_01_paper",
+   "normalTexture": {
+    "index": 6
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 7
+    },
+    "metallicRoughnessTexture": {
+     "index": 8
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  },
+  {
+   "sampler": 0,
+   "source": 6
+  },
+  {
+   "sampler": 0,
+   "source": 7
+  },
+  {
+   "sampler": 0,
+   "source": 8
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_body_nor_gl",
+   "uri": "textures/korean_fire_extinguisher_01_body_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_body_diff.png",
+   "uri": "textures/korean_fire_extinguisher_01_body_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_body_metal.png-korean_fire_extinguisher_01_body_rough.png",
+   "uri": "textures/korean_fire_extinguisher_01_body_arm_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_glass_nor_gl",
+   "uri": "textures/korean_fire_extinguisher_01_glass_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_glass_diff",
+   "uri": "textures/korean_fire_extinguisher_01_glass_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_glass_metal-korean_fire_extinguisher_01_glass_rough",
+   "uri": "textures/korean_fire_extinguisher_01_glass_arm_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_paper_nor_gl",
+   "uri": "textures/korean_fire_extinguisher_01_paper_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_paper_diff-korean_fire_extinguisher_01_paper_opacity",
+   "uri": "textures/korean_fire_extinguisher_01_paper_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "korean_fire_extinguisher_01_paper_metal-korean_fire_extinguisher_01_paper_rough",
+   "uri": "textures/korean_fire_extinguisher_01_paper_arm_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

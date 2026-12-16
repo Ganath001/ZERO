@@ -1,0 +1,286 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "ZeroStrike flatten_gltf"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "SM_mounted_fluorescent_lights",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SM_mounted_fluorescent_lights",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "mode": 4,
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "mode": 4,
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2230,
+   "type": "VEC3",
+   "min": [
+    -0.4554613530635834,
+    -0.03226889297366142,
+    -0.02111145295202732
+   ],
+   "max": [
+    0.4554613530635834,
+    8.53327801451087e-05,
+    0.021078461781144142
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2230,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2230,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9084,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 408,
+   "type": "VEC3",
+   "min": [
+    -0.442333847284317,
+    -0.03162555396556854,
+    -0.020710017532110214
+   ],
+   "max": [
+    0.442333847284317,
+    -0.017349135130643845,
+    0.020528828725218773
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 408,
+   "type": "VEC3",
+   "min": [
+    -0.7679973244667053,
+    -1.0,
+    -1.0
+   ],
+   "max": [
+    0.7679973244667053,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 408,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1536,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 26760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26760,
+   "byteLength": 26760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 53520,
+   "byteLength": 17840,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71360,
+   "byteLength": 36336,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107696,
+   "byteLength": 4896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112592,
+   "byteLength": 4896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 117488,
+   "byteLength": 3264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 120752,
+   "byteLength": 6144,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "SM_mounted_fluorescent_lights.bin",
+   "byteLength": 126896
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "mounted_fluorescent_lights",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "doubleSided": true,
+   "emissiveTexture": {
+    "index": 3
+   },
+   "name": "mounted_fluorescent_lights_glass",
+   "normalTexture": {
+    "index": 4
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 5
+    },
+    "metallicRoughnessTexture": {
+     "index": 6
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "mounted_fluorescent_lights_nor_gl",
+   "uri": "textures/mounted_fluorescent_lights_nor_gl_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "mounted_fluorescent_lights_diff",
+   "uri": "textures/mounted_fluorescent_lights_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "mounted_fluorescent_lights_metal-mounted_fluorescent_lights_rough",
+   "uri": "textures/mounted_fluorescent_lights_arm_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "mounted_fluorescent_lights_emission",
+   "uri": "textures/mounted_fluorescent_lights_emission_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ]
+}

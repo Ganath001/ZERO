@@ -329,6 +329,7 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode){
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot); Q.AddIgnoredActor(P);
  if(W->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q)) return;  // lost the line
  ZSAudio::EnemyShot(Bot,Origin);
+ Bot->OnFired();
  float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
  if(B.Mind.RollHit(Chance)){
   P->ReceiveHit(AZSSentinel::ShotDamage);

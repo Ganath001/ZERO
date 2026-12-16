@@ -1,26 +1,42 @@
 # Runs automatically when the Zero Strike editor starts (Python Editor Script plugin).
-# Imports the Stillpoint shelter kit the first time, so its materials exist without any manual
-# step. Delete /Game/Environment/Kit/Materials/M_ZSKit to make it run again on the next start.
+# 1. Imports the Stillpoint shelter kit (wall, floor and metal materials) when its textures
+#    change version, so its materials exist without any manual step.
+# 2. Copies Unreal's free template characters, arms, weapons and animations into the project
+#    and imports the Poly Haven props (Tools/FreeAssets/import_free_assets.py).
+# Each step leaves a marker in Saved/ZeroStrike; delete it to run that step again.
 import os
 import runpy
 import unreal
 
-_KIT_MASTER = "/Game/Environment/Kit/Materials/M_ZSKit"
-_SCRIPT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()),
-                       "Tools", "EnvKit", "import_envkit.py")
+KIT_VERSION = 2        # 2: Poly Haven photo textures replace the generated ones
+FREE_VERSION = 1       # must match VERSION in import_free_assets.py
+
+_PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
+_SAVED = os.path.join(_PROJECT, "Saved", "ZeroStrike")
+_KIT = os.path.join(_PROJECT, "Tools", "EnvKit", "import_envkit.py")
+_FREE = os.path.join(_PROJECT, "Tools", "FreeAssets", "import_free_assets.py")
 _handle = None
 
 
-def _import_kit_once(_dt):
-    global _handle
-    unreal.unregister_slate_post_tick_callback(_handle)
+def _step(name, script, marker):
+    path = os.path.join(_SAVED, marker)
+    if os.path.isfile(path) or not os.path.isfile(script):
+        return
     try:
-        if not unreal.EditorAssetLibrary.does_asset_exist(_KIT_MASTER) and os.path.isfile(_SCRIPT):
-            unreal.log("Zero Strike: importing the Stillpoint shelter kit (first run)...")
-            runpy.run_path(_SCRIPT, run_name="__main__")
+        unreal.log("Zero Strike: %s (first run, this can take a few minutes)..." % name)
+        runpy.run_path(script, run_name="__main__")
+        os.makedirs(_SAVED, exist_ok=True)
+        with open(path, "w") as f:
+            f.write("ok\n")
     except Exception as e:  # never block the editor
-        unreal.log_error("Zero Strike: shelter kit import failed: %s" % e)
+        unreal.log_error("Zero Strike: %s failed: %s" % (name, e))
+
+
+def _first_tick(_dt):
+    unreal.unregister_slate_post_tick_callback(_handle)
+    _step("importing the shelter kit materials", _KIT, "envkit_v%d.done" % KIT_VERSION)
+    _step("adding free characters, weapons and props", _FREE, "free_assets_v%d.done" % FREE_VERSION)
 
 
 # Wait for the first editor tick so the asset registry and Slate are up.
-_handle = unreal.register_slate_post_tick_callback(_import_kit_once)
+_handle = unreal.register_slate_post_tick_callback(_first_tick)
