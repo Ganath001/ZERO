@@ -143,7 +143,7 @@ bool AZSSentinel::BuildSkeletal(){
   if(Quinn && Quinn->GetSkeleton()==Model->GetSkeleton()) Model=Quinn;
  }
  bool bAzure=false;
- if(Template && Index==0){
+ if(Index==0){
   auto* Veil=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/ZSModels/SK_Veil.SK_Veil"),nullptr,LOAD_Quiet|LOAD_NoWarn);
   auto* Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_Azure.M_Azure"),nullptr,LOAD_Quiet|LOAD_NoWarn);
   if(Veil && Ink && Veil->GetSkeleton()==Model->GetSkeleton()){
@@ -166,7 +166,7 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetRelativeLocation(FVector(0,0,-85/FMath::Max(.01,Scale.Z)));
  Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
  Soldier->RegisterComponent();
- if(Template){
+ if(Template||bAzure){
   if(!bAzure) ZSOperatives::Build(Soldier,Index);
   for(const FString& Pace:{FString(TEXT("Walk")),FString(TEXT("Jog"))}){
    for(auto Dir:{TEXT("Fwd"),TEXT("Fwd_Right"),TEXT("Right"),TEXT("Bwd_Right"),TEXT("Bwd"),TEXT("Bwd_Left"),TEXT("Left"),TEXT("Fwd_Left")}){
@@ -301,7 +301,7 @@ void AZSSentinel::Tick(float Dt){
  if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
  UWorld* W=GetWorld();
  auto* Mode=W->GetAuthGameMode<AZSMode>();
- if(!Mode||!Mode->IsRoundLive()||!Mode->Player||IsDown()) return;
+ if(!Mode||!Mode->CanSentinelsAct()||!Mode->Player||IsDown()) return;
  AZSRunner* Player=Mode->Player;
  FVector Eye=Player->EyeLocation();
  FVector Pos=GetActorLocation();

@@ -65,7 +65,7 @@ bool UZSTactics::Drive(AZSSentinel* Bot,float Dt){
  if(!B.bReady||FVector::Dist2D(Loc,B.LastLocation)>300) Self->ResetBot(Bot,B,Mode);
  B.Speed=0;
 
- if(Mode->IsRoundLive()&&Mode->Player&&!Bot->IsDown()){
+ if(Mode->CanSentinelsAct()&&Mode->Player&&!Bot->IsDown()){
   Self->FrameUpdate(Mode);
   Self->Run(Bot,B,Mode,Dt);
  }

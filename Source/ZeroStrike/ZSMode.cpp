@@ -65,7 +65,7 @@ void AZSMode::ChooseMode(EZSPlay NewPlay){
  Warmup=false;
  bMenuOpen=false; ModeAge=0;
  RangeKills=0;
- for(float& R:Respawn) R=0;
+ RoamReset=0; for(float& R:Respawn) R=0;
  CloseBuy();
  Econ.NewMatch();
  if(Player){
@@ -171,12 +171,16 @@ bool AZSMode::Purchase(int32 Item){
  return true;
 }
 
-// Free Roam has no enemies; the Range moves the sentinels onto its lanes as still targets.
+bool AZSMode::CanSentinelsAct() const {
+ return IsRoundLive()||(Play==EZSPlay::FreeRoam&&!bMenuOpen&&!bBuyOpen&&Player&&Player->HP>0);
+}
+
+// Slot zero is Veil in every mode. Range opponents remain practice targets.
 void AZSMode::PlaceForMode(){
  for(int32 I=0;I<Sentinels.Num();++I){
   AZSSentinel* Bot=Sentinels[I];
   if(!Bot) continue;
-  if(Play==EZSPlay::FreeRoam){
+  if(Play==EZSPlay::FreeRoam&&I!=0){
    Bot->Life=0;
    Bot->SetActorEnableCollision(false);
    Bot->GetRootComponent()->SetVisibility(false,true);
@@ -191,7 +195,7 @@ void AZSMode::PlaceForMode(){
    Bot->SetActorRotation(FRotator::ZeroRotator);
   }
  }
- if(Play==EZSPlay::FreeRoam) Left=0;
+ if(Play==EZSPlay::FreeRoam) Left=Sentinels.IsValidIndex(0)&&Sentinels[0]?1:0;
 }
 
 void AZSMode::OnSentinelDown(){
@@ -207,7 +211,25 @@ void AZSMode::Tick(float Dt){
  MenuAge+=Dt; ModeAge+=Dt; BuyAge+=Dt;
  TickBomb(Dt);  // beep light and blast flash, also on the result screen
  if(bMenuOpen) return;  // paused while the menu is up
- if(Play==EZSPlay::FreeRoam) return;
+ if(Play==EZSPlay::FreeRoam){
+  if(Player->HP<=0){
+   if((RoamReset+=Dt)>=2.f){
+    CloseBuy();
+    ResetRound();
+    RoamReset=Respawn[0]=0;
+   }
+   return;
+  }
+  if(Sentinels.IsValidIndex(0)){
+   AZSSentinel* Veil=Sentinels[0];
+   if(Veil&&Veil->IsDown()&&(Respawn[0]+=Dt)>=4.f){
+    Veil->ResetForRound();
+    Respawn[0]=0;
+    Left=1;
+   }
+  }
+  return;
+ }
  if(Play==EZSPlay::Range){
   // Downed targets stand back up on their lane after a moment.
   for(int32 I=0;I<Sentinels.Num()&&I<int32(UE_ARRAY_COUNT(Respawn));++I){
