@@ -6,10 +6,10 @@
 // - Each round opens with a 20 s buy phase behind the spawn barrier.
 // - Win a round: +3000. Lose: +1900, then +2400, then +2900 for a third loss in a row and
 //   after (the loss bonus). A win resets the loss streak.
-// - +200 per kill. Credits never go above 5000.
+// - +200 per kill, +300 for planting the bomb (ZSBomb.h), win or lose. Credits never go above 5000.
 // - First to 7 round wins takes the match; the next match starts over with a pistol round.
 struct FZSEconomy {
- static constexpr int Start=800, Cap=5000, Kill=200, WinIncome=3000;
+ static constexpr int Start=800, Cap=5000, Kill=200, WinIncome=3000, PlantBonus=300;
  static constexpr int LossIncome[3]={1900,2400,2900};
  static constexpr int WinsNeeded=7;
  static constexpr float BuySeconds=20;
@@ -34,6 +34,7 @@ struct FZSEconomy {
   return true;
  }
  void OnKill(){Earn(Kill);}
+ void OnPlant(){Earn(PlantBonus);}
  // What losing this round would pay, given the current streak.
  int LossBonus() const {return LossIncome[LossStreak<2?LossStreak:2];}
  void EndRound(bool bWon){
