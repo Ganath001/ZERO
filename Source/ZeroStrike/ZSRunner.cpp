@@ -245,9 +245,11 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::F)&&Mode->InBuyPhase()) Mode->SkipBuy();  // ready up: start the round now
  // Down in a round where the bomb is planted: the round plays out without you.
  if(HP<=0) return;
- // Bomb: hold E inside site A or B to plant it (AZSMode::UpdatePlant, ZSBomb.h). While
- // planting you can't move, jump, dash or shoot; letting go starts the plant over.
- bPlanting=Mode->UpdatePlant(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
+ // Bomb (AZSMode::UpdateUse, ZSBomb.h): hold E inside site A or B to plant it when attacking,
+ // or at the planted bomb to defuse it when defending. Meanwhile you can't move, jump, dash or
+ // shoot; letting go starts a plant over (a defuse keeps its half-way checkpoint). G drops it.
+ bPlanting=Mode->UpdateUse(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
+ if(Tap(EKeys::G)) Mode->DropBomb();
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
@@ -316,16 +318,21 @@ void AZSRunner::Tick(float Dt){
   return;
  }
  Cool-=Dt; HitFlash-=Dt; HurtFlash-=Dt;
+ if(Tracer&&TracerLife>0&&(TracerLife-=Dt)<=0) Tracer->SetVisibility(false);
 
  // Switch weapon, reload by key or automatically when empty.
  // Switch weapon (1 sidearm, 2 primary if you have one), reload by key or automatically when empty.
  if(Gear[Slot]<0) Slot=0;
  int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)&&Gear[1]>=0?1:Slot;
  if(Pick!=Slot){Slot=Pick; Loading=0; ZSAudio::StopReload(); ZSAudio::Equip(this);}
- TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
- for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Weapon()==ZSWeapons::Vermillion);
- for(int32 I=0;I<PlaceholderGuns.Num();++I)
-  if(USceneComponent* G=PlaceholderGuns[I]) if(G->IsVisible()!=(I==Weapon())) G->SetVisibility(I==Weapon(),true);
+ // Show the model of the gun in hand, only when it changes (not every frame).
+ if(Weapon()!=ShownWeapon){
+  ShownWeapon=Weapon();
+  TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
+  for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(ShownWeapon==ZSWeapons::Vermillion);
+  for(int32 I=0;I<PlaceholderGuns.Num();++I)
+   if(USceneComponent* G=PlaceholderGuns[I]) G->SetVisibility(I==ShownWeapon,true);
+ }
  const FZSWeapon& Held=Gun();
  if(Loading>0){
   Loading-=Dt;
@@ -347,7 +354,7 @@ void AZSRunner::Tick(float Dt){
   FHitResult H;
   const FVector Aimed=Spread>.01f?FMath::VRandCone(R.Vector(),FMath::DegreesToRadians(Spread)):R.Vector();
   if(W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
-   DrawDebugLine(W,ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
+   ShowTracer(ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup);
@@ -420,4 +427,29 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
    FRotator(HandSway.Y*.7f+KickHeight*2,HandSway.X*1.2f-PoseCarry.Y,-2*PoseCarry.Y-21*LowerPose));
  }
  LastLook=Look;
+}
+
+void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
+ const FVector D=To-From;
+ const float Len=D.Size();
+ if(Len<1) return;
+ if(!Tracer){
+  UStaticMesh* Rod=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+  UMaterialInterface* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+  if(!Rod) return;
+  Tracer=NewObject<UStaticMeshComponent>(this,TEXT("Tracer"));
+  Tracer->SetStaticMesh(Rod);
+  Tracer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+  Tracer->SetCastShadow(false);
+  Tracer->SetMobility(EComponentMobility::Movable);
+  Tracer->SetupAttachment(GetRootComponent());
+  Tracer->SetUsingAbsoluteLocation(true); Tracer->SetUsingAbsoluteRotation(true); Tracer->SetUsingAbsoluteScale(true);
+  if(Mat){auto* M=UMaterialInstanceDynamic::Create(Mat,Tracer); M->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.f,.62f,.2f)); Tracer->SetMaterial(0,M);}
+  Tracer->RegisterComponent();
+ }
+ // The cylinder is 100 cm tall along Z and 100 cm wide: stretch it along the shot, 1.2 cm thick.
+ Tracer->SetWorldLocationAndRotation(From+D*.5f,FRotationMatrix::MakeFromZ(D/Len).Rotator());
+ Tracer->SetWorldScale3D(FVector(.012f,.012f,Len/100));
+ Tracer->SetVisibility(true);
+ TracerLife=.055f;
 }

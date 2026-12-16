@@ -2,7 +2,11 @@
 // Bomb rules for Competitive, CS / Valorant style. Engine-free so Tests/Bomb can check them
 // with plain g++.
 //
-// - The attacker (the player) carries the bomb. Hold E inside site A or B for 4 s to plant;
+// - Sides switch at halftime (FZSEconomy::PlayerAttacks): first half you carry and plant and
+//   the sentinels defuse; second half a sentinel carries it, they plant and you defuse.
+// - The carrier can drop it (G for you; a sentinel drops it when it goes down). Any attacker
+//   walking over a dropped bomb picks it up.
+// - The attacker carries the bomb. Hold E inside site A or B for 4 s to plant;
 //   letting go, leaving the site or leaving the ground starts the plant over.
 // - Once planted it ticks for 40 s, beeping faster as it runs down, then detonates: the
 //   attackers win the round, and anyone within BlastRadius dies.
@@ -11,12 +15,13 @@
 // - Finishing the defuse wins the round for the defenders, even with 0.1 s on the fuse.
 #include "ZSStillpointLayout.h"
 
-enum class EZSBomb : unsigned char {Carried, Planted, Defused, Exploded};
+enum class EZSBomb : unsigned char {Carried, Dropped, Planted, Defused, Exploded};
 
 struct FZSBomb {
  static constexpr float PlantSeconds=4, FuseSeconds=40, DefuseSeconds=7, HalfDefuse=3.5f;
  static constexpr float DefuseReach=120;   // cm: how close a defender must stand
  static constexpr float BlastRadius=1500;  // cm: deadly inside this
+ static constexpr float PickupReach=110;   // cm: walk this close to a dropped bomb to take it
 
  EZSBomb State=EZSBomb::Carried;
  float Plant=0;      // seconds of plant progress (while E is held on a site)
@@ -24,9 +29,13 @@ struct FZSBomb {
  float Defuse=0;     // seconds of defuse progress
  bool bHalf=false;   // the half-defuse checkpoint has been reached
  int Site=-1;        // 0 = A, 1 = B once planted
+ int Carrier=-1;     // who has it while Carried: -1 the player, 0+ a sentinel's index
  float X=0,Y=0,Z=0;  // world position once planted, cm
 
- void Reset(){State=EZSBomb::Carried; Plant=Fuse=Defuse=0; bHalf=false; Site=-1; X=Y=Z=0;}
+ void Reset(int InCarrier=-1){State=EZSBomb::Carried; Plant=Fuse=Defuse=0; bHalf=false; Site=-1; Carrier=InCarrier; X=Y=Z=0;}
+ // Drops the bomb where it lies (X, Y, Z set by the caller).
+ void Drop(){if(State==EZSBomb::Carried){State=EZSBomb::Dropped; Plant=0;}}
+ void PickUp(int Who){if(State==EZSBomb::Dropped){State=EZSBomb::Carried; Carrier=Who;}}
  bool IsPlanted() const {return State==EZSBomb::Planted;}
 
  // Plant progress for one frame. OnSite is SiteAt() of the planter (-1 off site). Returns
@@ -72,6 +81,11 @@ struct FZSBomb {
   return -1;
  }
  // Site centre (the floor letter) in world cm.
+ // Any Stillpoint pixel to world cm.
+ static void PxToWorld(ZSStillpointLayout::FPx P,float& WX,float& WY){
+  using namespace ZSStillpointLayout;
+  WX=-(P.Y-MapCentre.Y)*PxToCm; WY=(P.X-MapCentre.X)*PxToCm;
+ }
  static void SiteCentre(int Site,float& WX,float& WY){
   using namespace ZSStillpointLayout;
   const FPx L=Site==0?LetterA:LetterB;

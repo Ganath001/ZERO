@@ -23,6 +23,16 @@ Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.**
 - Every card shows the gun's outline (side view from its placeholder shape, now shared in `ZSWeapons::Shape`); shields get a crest badge.
 - Motion: the panel fades and rises in, the gold rule draws across, cards follow one by one, hovering slides and lights the outline, a purchase flashes the card teal, credits roll down instead of jumping.
 
+## 2026-12-16: Bomb sides, drop/pickup, tracer and gun-model fixes
+
+Branch `claude/project-thread-bmggb8`. **Not compiled or played yet.** Rules checked with g++ (`Tests/Bomb`, `Tests/Economy`).
+
+- Halftime after round 6 (`FZSEconomy::HalfRounds`): from round 7 you defend from the defender spawn and the sentinels start in the attacker room. Money resets to 800, round 7 is a pistol round, your guns go back to the Sidewinder.
+- Defending: a random sentinel carries the bomb to a random site (`AZSMode::BotSite`), the rest escort; it plants after holding still on the site for 4 s. You hold E at the bomb to defuse (7 s, half checkpoint). Win by stopping the plant (wipe them or run out the clock) or defusing; lose if you die or it detonates. Plant bonus only pays your side.
+- Drop / pickup: G drops the bomb in front of you; walk over it to take it back. A sentinel carrying it drops it where it falls and the nearest other sentinel fetches it.
+- Bug fixes in `ZSRunner`: bullet tracers are now a real thin mesh (`AZSRunner::ShowTracer`) instead of a debug line, so they show in packaged builds. Gun models switch visibility only when the weapon in hand changes, not every frame.
+- HUD: side-specific objective lines, halftime banner, defuse prompt and ring, dropped-bomb marker.
+
 ## 2026-12-16: Bomb plant and defuse
 
 Branch `claude/project-thread-bmggb8`, stacked on the economy branch above. **Not compiled or played yet.** The rules are checked with g++ (`Tests/Bomb`).

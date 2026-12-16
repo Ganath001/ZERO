@@ -37,6 +37,17 @@ int main(){
  CHECK(Bm.TickFuse(1.01f)); CHECK(Bm.State==EZSBomb::Exploded);
  CHECK(!Bm.TickDefuse(10,true));
 
+ // Drop and pick up: a dropped bomb can't be planted; picking it up changes the carrier.
+ Bm.Reset(-1); Bm.Drop(); CHECK(Bm.State==EZSBomb::Dropped);
+ CHECK(!Bm.TickPlant(10,true,0));
+ Bm.PickUp(3); CHECK(Bm.State==EZSBomb::Carried); CHECK(Bm.Carrier==3);
+ CHECK(Bm.TickPlant(5,true,1));
+
+ // Halftime: round 7 switches sides, resets money and is a pistol round.
+ FZSEconomy H; H.NewMatch();
+ for(int R=1;R<=6;R++){H.BeginRound(); CHECK(H.PlayerAttacks()); H.EndRound(true);}
+ H.BeginRound(); CHECK(!H.PlayerAttacks()); CHECK(H.Halftime()); CHECK(H.PistolRound()); CHECK(H.Credits==800);
+
  // Economy: planting pays the attacker the plant bonus.
  FZSEconomy E; E.NewMatch(); E.OnPlant(); CHECK(E.Credits==800+FZSEconomy::PlantBonus);
 

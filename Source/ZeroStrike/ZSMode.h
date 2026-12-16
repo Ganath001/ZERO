@@ -60,13 +60,23 @@ public:
  bool Owns(int32 Item) const;
  bool CanAfford(int32 Item) const;
 
- // Bomb (ZSBomb.h). The player attacks: hold E on site A or B to plant, then the sentinels
- // must defuse it before it detonates. Called by the player every frame with whether E is
- // held; returns true while a plant is in progress (the player is rooted).
- bool UpdatePlant(float Dt,bool bHolding);
- // Called every frame by a sentinel standing at the planted bomb and working on it.
+ // Bomb (ZSBomb.h). First half the player attacks: hold E on site A or B to plant, and the
+ // sentinels defuse. After halftime the sentinels attack (one carries the bomb to BotSite)
+ // and the player holds E at the planted bomb to defuse.
+ bool PlayerAttacks() const {return Play!=EZSPlay::Competitive||Econ.PlayerAttacks();}
+ // Called by the player every frame with whether E is held. Plants when attacking, defuses when
+ // defending. Returns true while a plant or defuse is in progress (the player is rooted).
+ bool UpdateUse(float Dt,bool bHolding);
+ // G: the player drops the bomb in front of them (attacking, before the plant).
+ void DropBomb();
+ // Called every frame by a sentinel working on the bomb: defusing (it defends) or planting (it
+ // carries the bomb on a site).
  void NoteDefusing(AZSSentinel* Bot);
+ void NoteBotPlanting(AZSSentinel* Bot);
  bool IsDefusing() const;
+ bool IsPlayerDefusing() const {return IsDefusing()&&bPlayerDefusing;}
+ bool PlayerCarries() const {return Bomb.State==EZSBomb::Carried&&Bomb.Carrier<0&&PlayerAttacks();}
+ int32 BotSite=0;               // site the sentinels attack this round (0 A, 1 B)
  FVector BombLocation() const {return FVector(Bomb.X,Bomb.Y,Bomb.Z);}
  FZSBomb Bomb;
  int32 PlantSite=-1;            // site the player stands in while carrying (0 A, 1 B), else -1
@@ -108,6 +118,13 @@ private:
  void EndRound(bool bWon,EZSEnd Why);
  void BuildBomb();
  void ShowBomb(const FVector& At);
+ void UpdateCarry(float Dt);
+ void OnPlanted(bool bByPlayer);
+ FVector FloorUnder(const FVector& At) const;
+ FVector DefenderSpawn() const;
+ float DropAge=99;
+ double PlantSeenAt=-1;
+ bool bPlayerDefusing=false;
  void TickBomb(float Dt);
  void Detonate();
  float BeepIn=0, Blink=0, Blast=0;
