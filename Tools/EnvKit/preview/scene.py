@@ -57,17 +57,6 @@ def room_side(poly,i,inside):
     A,B=W(poly[i]),W(poly[(i+1)%len(poly)]); dx,dy=B[0]-A[0],B[1]-A[1]; L=math.hypot(dx,dy)
     r=(-dy/L,dx/L); pr=((A[0]+B[0])/2+r[0]*150,(A[1]+B[1])/2+r[1]*150)
     return 1 if inpoly(P(pr),poly)==inside else -1
-# pipes
-for wi,two in [(0,True),(3,False)]:
-    poly=polys[wi]
-    for i in range(len(poly)):
-        side=room_side(poly,i,wi==0); a,b=poly[i],poly[(i+1)%len(poly)]
-        for h,off,d,look,on in [(520,WT/2+20,22,'Rust',True),(478,WT/2+16,14,'Copper',two)]:
-            if not on: continue
-            A,B=W(a),W(b); dx,dy=B[0]-A[0],B[1]-A[1]; L=math.hypot(dx,dy)
-            if L<200: continue
-            r=(-dy/L,dx/L); m=((A[0]+B[0])/2+r[0]*off*side,(A[1]+B[1])/2+r[1]*off*side)
-            cyl((m[0],m[1],h),(d,d,L-160),(90,math.degrees(math.atan2(dy,dx)),0),look)
 # cover
 steel=['SteelBlue','SteelMint','SteelYellow']
 for k,(l,t,r,b,h) in enumerate(blocks):

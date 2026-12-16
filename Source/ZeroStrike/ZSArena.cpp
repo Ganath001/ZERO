@@ -376,8 +376,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  // Walls (cinder block on the rock masses), and pipes along the outer wall and the big
  // rock faces.
  for(int32 I=0;I<Count(Walls);I++) B.WallLine(Walls[I],I>=1&&I<=5);
- B.PipesAlong(Walls[0],true,true);
- B.PipesAlong(Walls[3],false,false);  // RockEast
+ // (No wall pipes: ganath found them cluttered. PipesAlong is kept for later use.)
 
  // Cover, same footprints and heights as before, dressed by size: small blocks are wooden
  // supply crates with steel corners, medium ones riveted steel supply lockers, and the big
