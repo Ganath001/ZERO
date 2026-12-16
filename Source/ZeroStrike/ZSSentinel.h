@@ -19,8 +19,9 @@ public:
 
  // Full health, back to its start spot, visible and hittable.
  void ResetForRound();
- // Applies a player's shot. Returns true if this shot took the sentinel down.
- bool TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice);
+ // Applies a player's shot. Returns true if this shot took the sentinel down. ShotDir (when
+ // given) throws the body that way as it goes limp (ragdoll, zs.vfx.Ragdoll).
+ bool TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice,const FVector& ShotDir=FVector::ZeroVector);
  bool IsDown() const {return Life<=0;}
  // Called when this bot fires (basic AI below and ZSTactics), to play the fire animation.
  void OnFired();
@@ -50,6 +51,12 @@ private:
  UPROPERTY() TObjectPtr<UAnimSequence> Playing;
  float OneShot=0;    // seconds left of a fire or hit animation
  float DeadFor=-1;   // seconds since death (death animation), -1 while alive
+ // Ragdoll: on death the soldier goes limp under physics; next round it is put back.
+ bool StartRagdoll(const FVector& ImpactPoint,const FVector& ShotDir);
+ void EndRagdoll();
+ bool bRagdoll=false;
+ FTransform SoldierRest;
+ TEnumAsByte<ECollisionEnabled::Type> BoxCollision=ECollisionEnabled::QueryAndPhysics;
  bool bFiredFlag=false;
 
  // Armoured human body (Content/ZSModels/Sentinel.zsm) drawn in place of the box. The box stays,

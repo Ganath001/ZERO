@@ -3,6 +3,7 @@
 #    change version, so its materials exist without any manual step.
 # 2. Copies Unreal's free template characters, arms, weapons and animations into the project
 #    and imports the Poly Haven props (Tools/FreeAssets/import_free_assets.py).
+# 3. Builds the effect textures and materials (Tools/VFX/build_vfx.py).
 # Each step leaves a marker in Saved/ZeroStrike; delete it to run that step again.
 import os
 import runpy
@@ -40,6 +41,8 @@ def _first_tick(_dt):
     _step("adding free characters, weapons and props", _FREE, "free_assets_v%d.done" % FREE_VERSION)
     veil = os.path.join(_PROJECT, "Art", "Veil", "import_veil.py")
     _step("building Veil from the rigged FBX", veil, "veil_azure_v1.done")
+    vfx = os.path.join(_PROJECT, "Tools", "VFX", "build_vfx.py")
+    _step("building effect materials (impacts, smoke, muzzle flash, screen effects)", vfx, "vfx_v1.done")
 
 
 # Wait for the first editor tick so the asset registry and Slate are up.

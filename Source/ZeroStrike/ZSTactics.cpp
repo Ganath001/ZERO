@@ -1,4 +1,5 @@
 #include "ZSTactics.h"
+#include "ZSVfx.h"
 #include "ZSAudio.h"
 #include "ZSSentinel.h"
 #include "ZSMode.h"
@@ -479,6 +480,8 @@ bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,const FVector& Targe
  if(!InCone&&!Tracking&&D>CloseSense) return false;
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSight),false,Bot);
  Q.AddIgnoredActor(Ignore);
+ // Flashed bots see nothing; smoke clouds block sight (ZSVfx.h, ZSGrenade.h).
+ if(AZSVfx::IsBlind(Bot)||AZSVfx::BlocksSight(Bot,Eye,Target)) return false;
  return !GetWorld()->LineTraceTestByChannel(Eye,Target,ECC_Visibility,Q);
 }
 
@@ -491,17 +494,18 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,AZSEcho* AtEch
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot);
  if(AtEcho) Q.AddIgnoredActor(AtEcho); else Q.AddIgnoredActor(P);
  if(W->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q)) return;  // lost the line
+ if(AZSVfx::IsBlind(Bot)||AZSVfx::BlocksSight(Bot,Origin,Eye)) return;  // flashed, or smoke in the way
  ZSAudio::EnemyShot(Bot,Origin);
  Bot->OnFired();
  float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),AtEcho?0.f:(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
  if(B.Mind.RollHit(Chance)){
   if(AtEcho) AtEcho->TakeShot(AZSSentinel::ShotDamage,Eye-FVector(0,0,40));
   else P->ReceiveHit(AZSSentinel::ShotDamage);
-  DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
+  if(AZSVfx* Fx=AZSVfx::Get(Bot)) Fx->EnemyShot(Bot,-Bot->GetActorForwardVector(),Eye-FVector(0,0,25),true);
  }else{
-  // A near miss the player can see go past.
+  // A near miss the player can see go past and hit the wall behind.
   FVector Off=FVector(FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-.5f,.5f)).GetSafeNormal()*FMath::FRandRange(45.f,110.f);
-  DrawDebugLine(W,Origin,Eye+Off+(Eye-Origin).GetSafeNormal()*300,FColor(255,140,60),false,.1f,0,1.5f);
+  if(AZSVfx* Fx=AZSVfx::Get(Bot)) Fx->EnemyShot(Bot,-Bot->GetActorForwardVector(),Eye+Off,false);
  }
 }
 

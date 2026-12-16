@@ -1,4 +1,7 @@
 #include "ZSRunner.h"
+#include "ZSVfx.h"
+#include "ZSGrenade.h"
+#include "ZSScreenFx.h"
 #include "ZSForms.h"
 #include "ZSArena.h"
 #include "ZSMode.h"
@@ -64,6 +67,10 @@ void AZSRunner::OnEndCrouch(float HalfHeightAdjust,float ScaledHalfHeightAdjust)
 void AZSRunner::BeginPlay(){
  Super::BeginPlay();
  SetupLegs();
+ ScreenFx=NewObject<UZSScreenFx>(this,TEXT("ScreenFx"));
+ AddInstanceComponent(ScreenFx);
+ ScreenFx->RegisterComponent();
+ Smokes=ZSVfxRules::FUtility::Smokes; Flashes=ZSVfxRules::FUtility::Flashes;
  // AK-9 Vermillion view model (default rifle, slot 2). Until the mesh is imported, fall back
  // to the cosmetic sphere stand-in below; neither participates in collision.
  ViewWeapon=UZSViewWeapon::Attach(this,View);
@@ -194,6 +201,10 @@ void AZSRunner::ResetForRound(){
  for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
  Slot=Gear[1]>=0?1:0;
  if(Split) Split->ResetRound();  // body 2 is taken back; both bodies are fresh
+ // Fresh utility, clean screen; last round's smoke, debris and bullet holes are cleared.
+ Smokes=ZSVfxRules::FUtility::Smokes; Flashes=ZSVfxRules::FUtility::Flashes; UtilityWait=0;
+ if(ScreenFx) ScreenFx->Reset();
+ if(AZSVfx* Fx=AZSVfx::Get(this)) Fx->ClearAll();
 }
 
 void AZSRunner::SetLoadout(bool bWithRifle){
@@ -218,6 +229,7 @@ void AZSRunner::ReceiveHit(int32 Damage){
  Shield-=Soaked;
  HP=FMath::Max(0,HP-(Damage-Soaked));
  HurtFlash=.2f;
+ if(ScreenFx) ScreenFx->Hurt(FMath::Clamp(Damage/20.f,.35f,1.f));
  // A lethal hit with body 2 standing: you warp into it and this body is gone for the round.
  if(HP<=0&&Split) if(const int32 Arrive=Split->EscapeDeath()) HP=Arrive;
 }
@@ -318,6 +330,13 @@ void AZSRunner::Tick(float Dt){
   DashWait=DashCooldown;
  }
 
+ // Utility: 4 throws a smoke, 5 a flashbang (not while planting or in the buy phase).
+ UtilityWait=FMath::Max(0.f,UtilityWait-Dt);
+ if(!bPlanting&&!Mode->InBuyPhase()&&UtilityWait<=0){
+  if(Tap(EKeys::Four)) ThrowUtility(true);
+  else if(Tap(EKeys::Five)) ThrowUtility(false);
+ }
+
  // Enter leaves practice and starts the first real round.
  if(Mode->Warmup&&Tap(EKeys::Enter)){
   Mode->StartMatch();
@@ -360,11 +379,25 @@ void AZSRunner::Tick(float Dt){
   FVector Eye=EyeLocation();
   FHitResult H;
   const FVector Aimed=Spread>.01f?FMath::VRandCone(R.Vector(),FMath::DegreesToRadians(Spread)):R.Vector();
-  if(W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
-   ShowTracer(ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint);
+  // Effects (ZSVfx.h): muzzle flash, a spent case, a tracer streak, and the impact below.
+  const FVector Muzzle=ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17));
+  const bool bHit=W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this));
+  AZSVfx* Fx=AZSVfx::Get(this);
+  if(Fx){
+   const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y), Up=FRotationMatrix(R).GetScaledAxis(EAxis::Z);
+   const float Size=Held.Sound==0?.62f:Held.Sound==2?.95f:.8f;  // first person: smaller than a bot's
+   const FLinearColor Tint=Weapon()==ZSWeapons::Vermillion?FLinearColor(1,.5f,.32f):FLinearColor(1,.78f,.52f);
+   Fx->MuzzleFlash(Muzzle,Fwd,Size,Tint,false);
+   Fx->EjectCasing(Muzzle-Fwd*(Held.Primary?24.f:12.f)+Side*2+Up*2,
+    GetVelocity()+Side*FMath::FRandRange(170,250)+Up*FMath::FRandRange(110,190)-Fwd*FMath::FRandRange(10,50),R,!Held.Primary);
+   Fx->Tracer(Muzzle,bHit?H.ImpactPoint:Eye+Aimed*ZSWeapons::Range,FLinearColor(1,.62f,.3f));
+  }
+  if(bHit){
+   if(!Fx||!Fx->HasSprites()) ShowTracer(Muzzle,H.ImpactPoint);  // the old rod, until the effect materials exist
+   if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
-    bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup);
+    bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup,Aimed);
     ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
     if(bDown) Mode->OnSentinelDown();
    }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
@@ -466,4 +499,22 @@ void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
  Tracer->SetWorldScale3D(FVector(.012f,.012f,Len/100));
  Tracer->SetVisibility(true);
  TracerLife=.055f;
+}
+
+// Throws a smoke (true) or flashbang from just below and right of the eyes, a little above the
+// aim, carrying your own speed. In Competitive each costs a charge; elsewhere they recharge.
+void AZSRunner::ThrowUtility(bool bSmoke){
+ auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>();
+ const bool bFree=Mode&&Mode->Play!=EZSPlay::Competitive;
+ int32& Left=bSmoke?Smokes:Flashes;
+ if(!bFree&&Left<=0) return;
+ const FRotator R=GetControlRotation().GetNormalized();
+ const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y);
+ const FVector From=EyeLocation()+Fwd*35+Side*14-FVector(0,0,12);
+ const FVector Toss=FRotator(FMath::Min(R.Pitch+8.,80.),R.Yaw,0).Vector()*1450+GetVelocity()*.8f;
+ if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
+ if(!bFree) --Left;
+ UtilityWait=bFree?ZSVfxRules::FUtility::FreeRecharge:.6f;
+ KickSpeed+=6;  // a small nudge of the view sells the throw
+ ZSAudio::EchoThrow(this,From,true);
 }
