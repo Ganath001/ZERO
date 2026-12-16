@@ -4,6 +4,17 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Bomb plant and defuse
+
+Branch `claude/project-thread-bmggb8`, stacked on the economy branch above. **Not compiled or played yet.** The rules are checked with g++ (`Tests/Bomb`).
+
+- `ZSBomb.h` (new, engine-free): you attack. Hold E inside site A or B (the orange floor boundaries) for 4 s to plant; you can't move, jump, dash or shoot meanwhile, and letting go restarts. 40 s fuse, beeps speed up. A sentinel defuses in 7 s with a half-defuse checkpoint at 3.5 s. Blast kills within 15 m.
+- `ZSMode`: round results follow CS: wipe the sentinels (any time) or let the bomb detonate to win; get killed or run out the clock before planting, or have it defused, to lose. After the plant the round clock stops and you can die while the bomb keeps ticking. `EndRound(bWon,Why)`; plant pays +300 (`FZSEconomy::OnPlant`). Bomb model is engine cubes with a blinking red light.
+- `ZSTactics`: once planted, the nearest sentinel runs to the bomb and defuses (fights instead while it can see you); the rest converge on it. Only in the advanced AI (`zs.ai.Advanced 1`, the default).
+- Audio: beep, armed, defused, defuse-started and blast sounds (`ZSAudioSynth.h`, `Tools/AudioPreview`).
+- HUD: plant prompt and progress ring, fuse replaces the clock, defuse bar with checkpoint, bomb on the minimap, why the round ended on the result banner.
+- Not done: playing defender (switching sides), dropping or picking up the bomb, bots planting.
+
 ## 2026-12-16: Buy phase and round economy
 
 Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.** The money rules are checked with g++ (`Tests/Economy`).

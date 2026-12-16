@@ -49,6 +49,8 @@ struct FZSBotRun {
 // - Squad: bots call out what they see, so the others investigate, rotate or flank.
 // - Decisions: per-bot utility scoring (ZSBrain.h) with roles: anchors on the sites, a
 //   rotator and a lurker.
+// - Bomb: once the player plants, the nearest bot goes to defuse it (it fights instead while it
+//   can see the player) and the rest converge on the bomb to cover it.
 // - Combat: reaction time, aim that settles, accuracy that drops with range and movement,
 //   strafing that stops to shoot, and retreating to real cover when hurt.
 //
@@ -89,4 +91,5 @@ private:
  float LastClock=0;
  std::vector<float> FlankField;
  FZSNavPoint FlankFieldAt; double FlankFieldTime=-1e9;
+ int32 DefuserIndex=-1;  // the bot sent to defuse a planted bomb, -1 when none
 };

@@ -70,6 +70,17 @@ void UZSTactics::FrameUpdate(AZSMode* Mode){
  if(Mode->Clock>LastClock+.5f||Mode->Attempts<LastAttempts){Squad=FZSIntel{};LastAttempts=Mode->Attempts;}
  LastClock=Mode->Clock;
 
+ // Bomb planted: the nearest standing bot is the defuser.
+ DefuserIndex=-1;
+ if(Mode->Bomb.IsPlanted()){
+  float Best=1e30f;
+  for(TObjectPtr<AZSSentinel> Other:Mode->Sentinels){
+   if(!Other||Other->IsDown()) continue;
+   const float D=(float)FVector::Dist2D(Other->GetActorLocation(),Mode->BombLocation());
+   if(D<Best){Best=D; DefuserIndex=Other->Index;}
+  }
+ }
+
  AZSRunner* P=Mode->Player;
  FVector PL=P->GetActorLocation();
  double Now=GetWorld()->GetTimeSeconds();
@@ -190,11 +201,29 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
  B.bHurt=Bot->Life<B.LastLife;
  if(B.bHurt){B.Intel.bValid=true;B.Intel.Time=Now;B.Intel.Pos=Them;}
 
- bool Sees=CanSee(Bot,B,Mode);
+ bool Sees=Player->HP>0&&CanSee(Bot,B,Mode);  // a downed player (bomb still ticking) is ignored
  B.Mind.Tick(Dt,Sees);
  if(Sees){
   B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=Them;
   if(B.Mind.Visible>.5f){Squad=B.Intel;}  // callout after half a second of contact
+ }
+
+ // Bomb planted: everyone knows where it is and converges on it (a retake). The defuser goes
+ // straight to it and works on it, but fights back whenever it can see the player.
+ if(Mode->Bomb.IsPlanted()){
+  const FZSNavPoint BombAt=To2(Mode->BombLocation());
+  if(!Sees&&(!B.Intel.bValid||Now-B.Intel.Time>4)){B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=BombAt;}
+  if(Bot->Index==DefuserIndex&&!Sees&&Mode->Bomb.DefuseInTime()){
+   if(FZSNavPoint::Dist(Me,BombAt)>FZSBomb::DefuseReach*.6f&&MoveTo(Bot,B,BombAt,RunSpeed,Dt)){
+    if(B.PathStep<(int32)B.Path.size()) Face(Bot,To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D(),Dt,360);
+   }else{
+    Mode->NoteDefusing(Bot);  // counts only within FZSBomb::DefuseReach
+    const FVector ToBomb=To3(BombAt-Me,0).GetSafeNormal2D();
+    if(!ToBomb.IsNearlyZero()) Face(Bot,ToBomb,Dt,300);
+   }
+   if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B);
+   return;
+  }
  }
 
  // Decide.

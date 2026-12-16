@@ -25,4 +25,11 @@ namespace ZSAudio {
  void Footstep(const UObject* Ctx,float Volume);
  // A sentinel's shot at a world position: 3D, falls off with distance, muffled behind walls.
  void EnemyShot(const UObject* Ctx,const FVector& At);
+ // Bomb (ZSBomb.h): the planted bomb's beep and its blast are placed in the world; the armed,
+ // defused and defuse-started cues are 2D.
+ void BombBeep(const UObject* Ctx,const FVector& At);
+ void BombPlanted(const UObject* Ctx);
+ void BombDefused(const UObject* Ctx);
+ void DefuseStart(const UObject* Ctx);
+ void BombBlast(const UObject* Ctx,const FVector& At);
 }

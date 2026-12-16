@@ -7,6 +7,10 @@
 #include "ZSSentinel.h"
 #include "ZSStillpointLayout.h"
 #include "ZSWeapons.h"
+#include "ZSAudio.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -32,6 +36,7 @@ void AZSMode::BeginSession(AZSRunner* InPlayer){
  ZSArena::Build(GetWorld(),Sentinels);
  ZSRange::Build(GetWorld());
  BuildBarrierWalls();
+ BuildBomb();
  GConfig->GetInt(TEXT("ZeroStrike"),TEXT("Rating"),RP,GGameUserSettingsIni);
  ResetRound();
  ZSCapture::Begin(this);  // -ZSPlay / -ZSShots command-line options (ZSCapture.h)
@@ -76,6 +81,10 @@ void AZSMode::ResetRound(){
  for(AZSSentinel* Bot:Sentinels) Bot->ResetForRound();
  Left=Sentinels.Num(); Clock=RoundSeconds; Finish=0; Attempts=Contacts=0;
  PlaceForMode();
+ Bomb.Reset(); PlantSite=-1; LastEnd=EZSEnd::None; Defuser=nullptr; DefuseSeenAt=-1;
+ bWasDefusing=false; BeepIn=Blink=Blast=0;
+ if(BombActor) BombActor->SetActorHiddenInGame(true);
+ if(BombLight) BombLight->SetIntensity(0);
  // Competitive rounds open with the buy phase behind the barrier.
  if(Play==EZSPlay::Competitive&&!Warmup){Econ.BeginRound(); SetBarrier(true);}
  else{Econ.Buy=0; SetBarrier(false);}
@@ -174,6 +183,7 @@ void AZSMode::Tick(float Dt){
  if(!Player) return;
  ZSCapture::Tick(this,Dt);
  MenuAge+=Dt; ModeAge+=Dt; BuyAge+=Dt;
+ TickBomb(Dt);  // beep light and blast flash, also on the result screen
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam) return;
  if(Play==EZSPlay::Range){
@@ -204,17 +214,139 @@ void AZSMode::Tick(float Dt){
   if(Econ.Buy<=0){Econ.Buy=0; SetBarrier(false); CloseBuy();}
   return;
  }
- Clock-=Dt;
- if(!Left||Player->HP<=0||Clock<=0) EndRound();
+ // Before the plant the round clock runs; once planted only the bomb's fuse matters.
+ if(!Bomb.IsPlanted()) Clock=FMath::Max(0.f,Clock-Dt);
+ else{
+  const bool bDefusing=IsDefusing();
+  if(bDefusing&&!bWasDefusing) ZSAudio::DefuseStart(this);  // you hear the defuse start
+  bWasDefusing=bDefusing;
+  if(Bomb.TickDefuse(Dt,bDefusing)){ZSAudio::BombDefused(this); EndRound(false,EZSEnd::Defused); return;}
+  if((BeepIn-=Dt)<=0){BeepIn=Bomb.BeepInterval(); Blink=1; ZSAudio::BombBeep(this,BombLocation());}
+  if(Bomb.TickFuse(Dt)){Detonate(); EndRound(true,EZSEnd::Detonated); return;}
+ }
+ // CS rules: wiping the defenders wins at any time. Dying, or the clock running out, loses only
+ // before the plant; after it the bomb still has to be defused, even with you down.
+ if(!Left) EndRound(true,EZSEnd::Eliminated);
+ else if(!Bomb.IsPlanted()&&Player->HP<=0) EndRound(false,EZSEnd::Died);
+ else if(!Bomb.IsPlanted()&&Clock<=0) EndRound(false,EZSEnd::TimeUp);
 }
 
-void AZSMode::EndRound(){
+void AZSMode::EndRound(bool bWon,EZSEnd Why){
  Finish=ResultSeconds;
+ LastEnd=Why;
  if(Play==EZSPlay::Competitive){
-  Econ.EndRound(Left==0);
+  Econ.EndRound(bWon);
   if(Player&&Player->HP<=0) Player->LoseLoadout();  // dead: bought guns and shield are lost
  }
- RP=FMath::Max(0,RP+(Left?-LossRP:WinRP));
+ RP=FMath::Max(0,RP+(bWon?WinRP:-LossRP));
  GConfig->SetInt(TEXT("ZeroStrike"),TEXT("Rating"),RP,GGameUserSettingsIni);
  GConfig->Flush(false,GGameUserSettingsIni);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bomb: plant, defuse, beeps and detonation (rules in ZSBomb.h)
+
+void AZSMode::BuildBomb(){
+ // A small dark charge with a red lamp on top, hidden until planted. No collision: it never
+ // blocks a shot or a step.
+ UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+ UMaterialInterface* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+ if(!Cube) return;
+ auto* Body=GetWorld()->SpawnActor<AStaticMeshActor>(FVector::ZeroVector,FRotator::ZeroRotator);
+ if(!Body) return;
+ Body->SetMobility(EComponentMobility::Movable);
+ Body->Tags.Add(TEXT("ZS.NoInstance"));
+ auto Part=[&](UStaticMeshComponent* C,FVector Size,FVector At,FLinearColor Color){
+  C->SetStaticMesh(Cube);
+  C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+  C->SetRelativeScale3D(Size/100);
+  C->SetRelativeLocation(At);
+  if(Mat){auto* M=UMaterialInstanceDynamic::Create(Mat,C); M->SetVectorParameterValue(TEXT("Color"),Color); C->SetMaterial(0,M);}
+ };
+ Part(Body->GetStaticMeshComponent(),FVector(42,28,16),FVector(0,0,8),FLinearColor(.02f,.022f,.025f));
+ auto* Panel=NewObject<UStaticMeshComponent>(Body);
+ Panel->SetupAttachment(Body->GetRootComponent());
+ Part(Panel,FVector(20,16,2),FVector(-6,0,17),FLinearColor(.12f,.13f,.12f));
+ Panel->RegisterComponent();
+ auto* Lamp=NewObject<UStaticMeshComponent>(Body);
+ Lamp->SetupAttachment(Body->GetRootComponent());
+ Part(Lamp,FVector(5,5,4),FVector(12,0,18),FLinearColor(.9f,.02f,.02f));
+ Lamp->RegisterComponent();
+ BombLight=NewObject<UPointLightComponent>(Body);
+ BombLight->SetupAttachment(Body->GetRootComponent());
+ BombLight->SetRelativeLocation(FVector(12,0,30));
+ BombLight->SetLightColor(FLinearColor(1,.05f,.03f));
+ BombLight->SetAttenuationRadius(450);
+ BombLight->SetCastShadows(false);
+ BombLight->SetIntensityUnits(ELightUnits::Candelas);
+ BombLight->SetIntensity(0);
+ BombLight->RegisterComponent();
+ Body->SetActorHiddenInGame(true);
+ BombActor=Body;
+}
+
+void AZSMode::ShowBomb(const FVector& At){
+ Bomb.X=At.X; Bomb.Y=At.Y; Bomb.Z=At.Z;
+ if(!BombActor) return;
+ BombActor->SetActorLocationAndRotation(At,FRotator(0,Player?Player->GetActorRotation().Yaw:0,0));
+ TArray<UStaticMeshComponent*> Parts; BombActor->GetComponents<UStaticMeshComponent>(Parts);
+ for(UStaticMeshComponent* C:Parts) C->SetVisibility(true);  // Detonate hid them
+ BombActor->SetActorHiddenInGame(false);
+}
+
+bool AZSMode::UpdatePlant(float Dt,bool bHolding){
+ if(!Player||!IsRoundLive()||Bomb.State!=EZSBomb::Carried){PlantSite=-1; return false;}
+ const FVector L=Player->GetActorLocation();
+ PlantSite=FZSBomb::SiteAt(L.X,L.Y);
+ if(Bomb.TickPlant(Dt,bHolding,PlantSite)){
+  const float Half=Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+  ShowBomb(L-FVector(0,0,Half));  // at the feet: always a walkable spot a bot can reach
+  Econ.OnPlant();
+  ZSAudio::BombPlanted(this);
+  BeepIn=.6f;
+  return false;
+ }
+ return Bomb.Plant>0;
+}
+
+void AZSMode::NoteDefusing(AZSSentinel* Bot){
+ if(!Bot||Bot->IsDown()||!Bomb.IsPlanted()) return;
+ if(FVector::Dist2D(Bot->GetActorLocation(),BombLocation())>FZSBomb::DefuseReach) return;
+ Defuser=Bot;
+ DefuseSeenAt=GetWorld()->GetTimeSeconds();
+}
+
+bool AZSMode::IsDefusing() const {
+ return Bomb.IsPlanted()&&Defuser&&!Defuser->IsDown()&&GetWorld()->GetTimeSeconds()-DefuseSeenAt<.15;
+}
+
+void AZSMode::TickBomb(float Dt){
+ if(!BombLight) return;
+ Blink=FMath::Max(0.f,Blink-Dt*7);
+ Blast=FMath::Max(0.f,Blast-Dt*1.4f);
+ if(Blast>0){
+  BombLight->SetAttenuationRadius(4000);
+  BombLight->SetLightColor(FLinearColor(1,.55f,.25f));
+  BombLight->SetIntensity(3000*Blast*Blast);
+ }else{
+  BombLight->SetAttenuationRadius(450);
+  BombLight->SetLightColor(FLinearColor(1,.05f,.03f));
+  BombLight->SetIntensity(Bomb.IsPlanted()?15*Blink:0);
+ }
+}
+
+void AZSMode::Detonate(){
+ const FVector At=BombLocation();
+ ZSAudio::BombBlast(this,At);
+ Blast=1;
+ if(BombActor){
+  // Keep the actor (its light makes the flash) but hide the charge itself.
+  TArray<UStaticMeshComponent*> Parts; BombActor->GetComponents<UStaticMeshComponent>(Parts);
+  for(UStaticMeshComponent* C:Parts) C->SetVisibility(false);
+  BombActor->SetActorHiddenInGame(false);
+ }
+ if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius) Player->HP=0;
+ for(AZSSentinel* Bot:Sentinels)
+  if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
+   Bot->TakeShot(1000,Bot->GetActorLocation(),false);
 }

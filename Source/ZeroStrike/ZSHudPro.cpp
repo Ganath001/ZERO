@@ -74,6 +74,19 @@ void ReadOptional(AZSHudPro::FView& V,const TMode* M,const TRunner* R){
  }
 }
 
+// Bomb state, mapped onto the HUD's objective fields: Zone = site you can plant in (1 A, 2 B),
+// Hold = plant progress (s), Link = fuse left (s), Site = where it was planted.
+void ReadBomb(AZSHudPro::FView& V,const AZSMode* M){
+ const FZSBomb& B=M->Bomb;
+ V.Planted=B.IsPlanted();
+ V.Zone=B.State==EZSBomb::Carried&&M->PlantSite>=0?M->PlantSite+1:0;
+ V.Hold=B.Plant; V.Planting=B.Plant>0;
+ V.Link=V.Planted?B.Fuse:0;
+ V.Site=B.Site>=0?B.Site+1:0;
+ V.Defusing=M->IsDefusing(); V.Defuse=B.Defuse; V.HalfDefused=B.bHalf;
+ V.End=uint8(M->LastEnd);
+}
+
 const TCHAR* SiteName(int32 Zone){return Zone==1?TEXT("A"):Zone==2?TEXT("B"):TEXT("");}
 }
 
@@ -196,6 +209,7 @@ void AZSHudPro::DrawHUD(){
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
  ReadEconomy(V,M,A);
  ReadOptional(V,M,A);
+ ReadBomb(V,M);
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
  Track(V,M,A);
@@ -356,7 +370,12 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  else if(V.Play==3){Big=TEXT("RANGE"); Small=TEXT("ESC  MENU"); Accent=Gold;}
  else if(V.Warmup){Big=TEXT("PRACTICE"); Small=V.MatchDone?(V.Wins>V.Losses?TEXT("MATCH WON"):TEXT("MATCH LOST")):TEXT("WARM UP");}
  else if(V.Buy>0){Big=FString::Printf(TEXT("0:%02d"),FMath::CeilToInt(V.Buy)); Small=TEXT("BUY PHASE"); BigC=Gold; Accent=Gold;}
- else if(V.Link>0){Big=FString::Printf(TEXT("%.1f"),V.Link); Small=TEXT("UPLINK LIVE"); BigC=Red; Accent=Red;}
+ else if(V.Planted&&!V.Result){
+  // The fuse replaces the round clock; it pulses faster as it runs down.
+  Big=V.Link>=10?FString::Printf(TEXT("%d"),FMath::CeilToInt(V.Link)):FString::Printf(TEXT("%.1f"),V.Link);
+  Small=FString::Printf(TEXT("BOMB  SITE %s"),SiteName(V.Site));
+  const float P=.5f+.5f*FMath::Cos(V.T*(V.Link<10?14:6)); BigC=FMath::Lerp(Red,Bone,P*.3f); Accent=Red;
+ }
  else if(V.Result){Big=TEXT("--:--"); Small=TEXT("ROUND OVER");}
  else{
   const int32 C=FMath::CeilToInt(V.Clock);
@@ -368,15 +387,24 @@ void AZSHudPro::DrawTopStrip(const FView& V){
  Text(Small,X,Y+BoxH*.82f,11*S,Alpha(Accent,.75f),EAlign::Centre);
  DrawRect(Accent,X-BoxW/2,Y+BoxH-2*S,BoxW,2*S);
  // Spike-style link ring around the clock while the uplink counts down (12 s, FZSDrill).
- if(V.Link>0) Ring(X,Y+BoxH*.42f,33*S,36*S,0,V.Link/12.f,Alpha(Red,.8f));
+ if(V.Planted&&!V.Result) Ring(X,Y+BoxH*.42f,33*S,36*S,0,V.Link/FZSBomb::FuseSeconds,Alpha(Red,.8f));
 
  // Objective line under the strip during a live round.
- if(V.Live&&V.Link<=0){
-  const FString Goal=V.HasDrill?TEXT("ELIMINATE ALL SENTINELS   OR   LINK SITE A / B"):TEXT("ELIMINATE ALL SENTINELS");
+ if(V.Live&&!V.Planted){
+  const FString Goal=V.HasDrill?TEXT("PLANT THE BOMB ON A / B   OR   ELIMINATE ALL SENTINELS"):TEXT("ELIMINATE ALL SENTINELS");
   Text(Goal,X,Y+BoxH+16*S,12*S,Alpha(Bone,.7f),EAlign::Centre);
- }else if(V.Link>0){
+ }else if(V.Live&&V.Planted){
   const float P=.6f+.4f*FMath::Sin(V.T*10);
-  Text(FString::Printf(TEXT("SITE %s LINKED   -   SURVIVE"),SiteName(V.Site)),X,Y+BoxH+16*S,13*S,Alpha(Red,P),EAlign::Centre);
+  const FString Goal=V.Defusing?FString::Printf(TEXT("DEFUSING   -   STOP THEM   %.1f / %.0f"),V.Defuse,FZSBomb::DefuseSeconds)
+   :FString::Printf(TEXT("BOMB PLANTED ON %s   -   DEFEND IT"),SiteName(V.Site));
+  Text(Goal,X,Y+BoxH+16*S,13*S,Alpha(Red,V.Defusing?P:.9f),EAlign::Centre);
+  // Defuse bar with the half-way checkpoint tick.
+  if(V.Defuse>0){
+   const float BW=220*S, BY=Y+BoxH+30*S;
+   DrawRect(Alpha(Ink,.8f),X-BW/2,BY,BW,5*S);
+   DrawRect(Alpha(V.Defusing?Red:Dim,1),X-BW/2,BY,BW*V.Defuse/FZSBomb::DefuseSeconds,5*S);
+   DrawRect(Alpha(Bone,V.HalfDefused?1.f:.5f),X-1*S,BY-3*S,2*S,11*S);
+  }
  }
 }
 
@@ -439,6 +467,14 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   const float A=FMath::Min(1.f,Spotted[I]/.5f);
   Diamond(Q.X,Q.Y,5.5f*S,Alpha(Black,.7f*A));
   Diamond(Q.X,Q.Y,4*S,Alpha(Red,A));
+ }
+
+ // Planted bomb: a blinking red marker.
+ if(V.Planted){
+  const FVector2D Q=PV(WorldToPx(M->BombLocation()));
+  const float A=.55f+.45f*FMath::Sin(V.T*9);
+  Diamond(Q.X,Q.Y,7*S,Alpha(Black,.8f));
+  Diamond(Q.X,Q.Y,5.5f*S,Alpha(Red,A));
  }
 
  // You: a view cone and an arrow. World yaw 0 faces +X, which is pixel up.
@@ -616,7 +652,7 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  }
  if(V.Hold>0){
   Ring(X,Y,30*S,34*S,0,1,Alpha(Ink,.6f));
-  Ring(X,Y,30*S,34*S,0,V.Hold/3.f,Gold);
+  Ring(X,Y,30*S,34*S,0,V.Hold/FZSBomb::PlantSeconds,Gold);
  }
 }
 
@@ -636,10 +672,11 @@ void AZSHudPro::DrawPrompts(const FView& V){
   const FString Name(UTF8_TO_TCHAR(ZSStillpointLayout::Breakers[NearBreaker].Name));
   Prompt(TEXT("E"),FString::Printf(TEXT("CUT POWER   -   %s"),*Name),Amber,Y);
  }
- if(V.Live&&V.Zone>0&&V.Link<=0){
-  if(V.Hold>0) Text(FString::Printf(TEXT("LINKING SITE %s   %.1f / 3.0"),SiteName(V.Zone),V.Hold),X,V.CY+52*S,14*S,Gold,EAlign::Centre);
-  else Prompt(TEXT("E"),FString::Printf(TEXT("HOLD TO LINK SITE %s"),SiteName(V.Zone)),Gold,Y+(NearBreaker>=0?42*S:0));
+ if(V.Live&&V.Zone>0&&!V.Planted){
+  if(V.Hold>0) Text(FString::Printf(TEXT("PLANTING ON %s   %.1f / %.0f"),SiteName(V.Zone),V.Hold,FZSBomb::PlantSeconds),X,V.CY+52*S,14*S,Gold,EAlign::Centre);
+  else Prompt(TEXT("E"),FString::Printf(TEXT("HOLD TO PLANT THE BOMB   -   SITE %s"),SiteName(V.Zone)),Gold,Y+(NearBreaker>=0?42*S:0));
  }
+ if(V.Live&&V.Planted&&V.HP<=0) Text(TEXT("YOU ARE DOWN   -   THE BOMB IS STILL TICKING"),X,Y,15*S,Alpha(Bone,.8f),EAlign::Centre);
  if(bDark){
   const float P=.7f+.3f*FMath::Sin(V.T*7);
   const float TY=104*S, W=300*S;
@@ -738,7 +775,7 @@ void AZSHudPro::DrawBanners(const FView& V){
   HGrad(X-BW/2,Y+38*S,BW/2,2*S,Alpha(Teal,0),Alpha(Teal,A)); HGrad(X,Y+38*S,BW/2,2*S,Alpha(Teal,A),Alpha(Teal,0));
   const int32 N=V.HasDrill?V.Wins+V.Losses+1:RoundNumber;
   Text(FString::Printf(TEXT("ROUND %d"),N),X,Y-10*S,(38+(1-In)*12)*S,Alpha(Bone,A),EAlign::Centre);
-  Text(TEXT("ELIMINATE THE SENTINELS"),X,Y+22*S,13*S,Alpha(Teal,A),EAlign::Centre);
+  Text(V.HasDrill?TEXT("ATTACK   -   PLANT THE BOMB ON A OR B"):TEXT("ELIMINATE THE SENTINELS"),X,Y+22*S,13*S,Alpha(Teal,A),EAlign::Centre);
  }
 
  // Result.
@@ -757,6 +794,8 @@ void AZSHudPro::DrawBanners(const FView& V){
   const FString Stats=V.Warmup?FString(TEXT("PRACTICE")):FString::Printf(TEXT("ELIMS %d      HITS %d / %d      ACCURACY %d%%      RP %s%d"),
    ResultKills,V.Contacts,V.Attempts,Acc,LastWon?TEXT("+"):TEXT("-"),LastWon?AZSMode::WinRP:AZSMode::LossRP);
   Text(Stats,X,Y+40*S,14*S,Alpha(C,A),EAlign::Centre);
+  static const TCHAR* Why[]={TEXT(""),TEXT("ALL SENTINELS ELIMINATED"),TEXT("BOMB DETONATED"),TEXT("BOMB DEFUSED"),TEXT("YOU WERE ELIMINATED"),TEXT("TIME RAN OUT")};
+  if(V.End>0&&V.End<UE_ARRAY_COUNT(Why)) Text(Why[V.End],X,Y-62*S-16*S,14*S,Alpha(Bone,.85f*A),EAlign::Centre);
   if(V.HasDrill){
    Text(FString::Printf(TEXT("%d  -  %d"),V.Wins,V.Losses),X,Y+92*S,22*S,Alpha(Bone,A),EAlign::Centre);
    Text(FString::Printf(TEXT("+ $ %d   %s"),V.Income,LastWon?TEXT("ROUND WIN"):TEXT("LOSS BONUS")),X,Y+124*S,15*S,Alpha(Gold,A),EAlign::Centre);

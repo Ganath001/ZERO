@@ -119,3 +119,12 @@ void ZSAudio::Land(const UObject* Ctx,float FallSpeed){
 }
 
 void ZSAudio::Footstep(const UObject* Ctx,float Volume){ Play(Ctx,ESfx::Step,.42f*FMath::Clamp(Volume,0.f,1.f),true); }
+
+void ZSAudio::BombBeep(const UObject* Ctx,const FVector& At){ Play(Ctx,ESfx::BombBeep,.8f,false,&At); }
+void ZSAudio::BombPlanted(const UObject* Ctx){ Play(Ctx,ESfx::BombPlanted,.7f,false); }
+void ZSAudio::BombDefused(const UObject* Ctx){ Play(Ctx,ESfx::BombDefused,.7f,false); }
+void ZSAudio::DefuseStart(const UObject* Ctx){ Play(Ctx,ESfx::DefuseStart,.6f,false); }
+void ZSAudio::BombBlast(const UObject* Ctx,const FVector& At){
+ Play(Ctx,ESfx::BombBlast,1.f,false,&At);
+ Play(Ctx,ESfx::BombBlast,.45f,false);  // felt everywhere on the map, not only near it
+}
