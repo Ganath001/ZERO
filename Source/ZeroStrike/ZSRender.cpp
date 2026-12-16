@@ -32,7 +32,7 @@
 // running: tune by eye.
 // ---------------------------------------------------------------------------------------
 namespace {
-constexpr float FillLux=3.6f;  // shadowless top-down fill, keeps shade readable
+constexpr float FillLux=2.4f;  // shadowless top-down fill, keeps shade readable
 
 // Ceiling fixture tones: research-facility neutral white (about 5000 K), with about one in
 // four a warmer 3800 K panel so warm concrete reads warm. Picked from the light's position.
@@ -43,7 +43,7 @@ const FLinearColor Neutral(.86f,.94f,1.f), Warm(1.f,.84f,.66f);
 // runs above the kick plate. Emissive looks come from the kit if imported.
 constexpr float CoveDrop=50.f;          // cm below the ceiling: just under the kit wall cove lip
 constexpr float CoveMaxRun=800.f;       // longest strip one rect light covers, cm
-constexpr float CoveCandelaPerM=24.f;   // rect light brightness per metre of strip
+constexpr float CoveCandelaPerM=14.f;   // rect light brightness per metre of strip
 constexpr float CoveRadius=795.f;       // cm
 const FLinearColor CoveColor(1.f,.81f,.60f), TealGuide(.1f,.75f,.72f);
 
@@ -191,7 +191,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   L->SetSourceRadius(22.f);         // panel-sized: softer shadow edges
   L->SetSourceLength(145.f);
   It->SetActorRotation(FRotator(0,90,0)); // Align the source with the long axis of the tube.
-  L->ContactShadowLength=.04f;      // screen-space contact shadows ground props and bodies
+  L->ContactShadowLength=.075f;     // screen-space contact shadows ground props and bodies
   L->MarkRenderStateDirty();
   L->SetIndirectLightingIntensity(1.3f);
   L->SetVolumetricScatteringIntensity(1.5f);
@@ -208,7 +208,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   auto* ReturnLight=Bounce->GetLightComponent();
   ReturnLight->SetMobility(EComponentMobility::Movable);
   Bounce->SetActorRotation(FRotator(-18,211,0));
-  ReturnLight->SetIntensity(2.25f);
+  ReturnLight->SetIntensity(1.1f);
   ReturnLight->SetLightColor(FLinearColor(.80f,.92f,1.f));
   ReturnLight->SetCastShadows(false);
   ReturnLight->SetVolumetricScatteringIntensity(0);
@@ -243,16 +243,16 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_AutoExposureMethod=true; S.AutoExposureMethod=AEM_Histogram;
   S.bOverride_AutoExposureMinBrightness=true; S.AutoExposureMinBrightness=2.f;
   S.bOverride_AutoExposureMaxBrightness=true; S.AutoExposureMaxBrightness=5.f;
-  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=1.05f;
+  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=.82f;
   S.bOverride_AutoExposureSpeedUp=true; S.AutoExposureSpeedUp=3.f;
   S.bOverride_AutoExposureSpeedDown=true; S.AutoExposureSpeedDown=1.5f;
   // Local exposure: pulls bright tubes and dark corners toward the middle, so enemies in
   // shade stay readable.
-  S.bOverride_LocalExposureHighlightContrastScale=true; S.LocalExposureHighlightContrastScale=.75f;
-  S.bOverride_LocalExposureShadowContrastScale=true; S.LocalExposureShadowContrastScale=.58f;
+  S.bOverride_LocalExposureHighlightContrastScale=true; S.LocalExposureHighlightContrastScale=.65f;
+  S.bOverride_LocalExposureShadowContrastScale=true; S.LocalExposureShadowContrastScale=.77f;
   // Bloom: tubes glow a little, not enough to hide a head in front of them.
-  S.bOverride_BloomIntensity=true; S.BloomIntensity=.26f;
-  S.bOverride_BloomThreshold=true; S.BloomThreshold=1.f;
+  S.bOverride_BloomIntensity=true; S.BloomIntensity=.14f;
+  S.bOverride_BloomThreshold=true; S.BloomThreshold=1.7f;
   // Off for competitive clarity.
   S.bOverride_MotionBlurAmount=true; S.MotionBlurAmount=0;
   S.bOverride_SceneFringeIntensity=true; S.SceneFringeIntensity=0;
@@ -260,8 +260,8 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=0;
   S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.06f;
   // Screen-space AO, used where Lumen is off.
-  S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.65f;
-  S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=90;
+  S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.95f;
+  S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=64;
   // Grade: an original research-bunker look. Neutral graphite midtones, slightly warm
   // highlights on concrete, faintly teal shadows, gentle contrast.
   S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(1.f,1.f,1.f,.95f);
