@@ -142,18 +142,21 @@ bool AZSSentinel::BuildSkeletal(){
   auto* Quinn=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),nullptr,LOAD_NoWarn|LOAD_Quiet);
   if(Quinn && Quinn->GetSkeleton()==Model->GetSkeleton()) Model=Quinn;
  }
- bool bAzure=false;
+ bool bAzure=false; UMaterialInterface* VeilInk=nullptr;
  if(Index==0){
   auto* Veil=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/ZSModels/SK_Veil.SK_Veil"),nullptr,LOAD_Quiet|LOAD_NoWarn);
-  auto* Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_Azure.M_Azure"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  // Lit material first (Art/Veil/import_veil.py); the old unlit one rendered her nearly black.
+  auto* Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_VeilLit.M_VeilLit"),nullptr,LOAD_Quiet|LOAD_NoWarn);
+  if(!Ink) Ink=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/ZSModels/M_Azure.M_Azure"),nullptr,LOAD_Quiet|LOAD_NoWarn);
   if(Veil && Ink && Veil->GetSkeleton()==Model->GetSkeleton()){
    Model=Veil;
-   Soldier->SetMaterial(0,Ink);
+   VeilInk=Ink;
    bAzure=true;
    UE_LOG(LogTemp,Display,TEXT("Zero Strike: Veil Azure rig active"));
   }
  }
  Soldier->SetSkeletalMeshAsset(Model);
+ if(bAzure) for(int32 Slot=0;Slot<Soldier->GetNumMaterials();++Slot) Soldier->SetMaterial(Slot,VeilInk);
  Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  Soldier->SetAnimationMode(EAnimationMode::AnimationSingleNode);
  Soldier->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;

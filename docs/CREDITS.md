@@ -19,6 +19,27 @@ Downloaded by `Tools/FreeAssets/fetch_polyhaven.py`.
 
 (Hazard stripes are still Claude-generated.)
 
+Weathered sets added in the visual overhaul (2026-12-16): GrimeWall
+[dirty_concrete](https://polyhaven.com/a/dirty_concrete), PaintBand
+[painted_concrete](https://polyhaven.com/a/painted_concrete), Brick
+[painted_worn_brick](https://polyhaven.com/a/painted_worn_brick), GarageFloor
+[garage_floor](https://polyhaven.com/a/garage_floor), Ceiling
+[concrete_wall_008](https://polyhaven.com/a/concrete_wall_008), PlateSteel
+[metal_plate](https://polyhaven.com/a/metal_plate), BluePlate
+[blue_metal_plate](https://polyhaven.com/a/blue_metal_plate), GreenSteel
+[green_metal_rust](https://polyhaven.com/a/green_metal_rust), Grime (stain map)
+[concrete_floor_damaged_01](https://polyhaven.com/a/concrete_floor_damaged_01).
+
+Overhaul props (2K, flattened with `Tools/FreeAssets/flatten_blender.py`): ducts, brace and vent
+from [modular_airduct_rectangular_01](https://polyhaven.com/a/modular_airduct_rectangular_01),
+pipe from [modular_pipes](https://polyhaven.com/a/modular_pipes), cable from
+[modular_electric_cables](https://polyhaven.com/a/modular_electric_cables),
+[cardboard_box_01](https://polyhaven.com/a/cardboard_box_01), [cement_bag](https://polyhaven.com/a/cement_bag),
+[trashbag](https://polyhaven.com/a/trashbag), [plastic_crate_01](https://polyhaven.com/a/plastic_crate_01),
+[industrial_pastic_container](https://polyhaven.com/a/industrial_pastic_container),
+[propane_tank](https://polyhaven.com/a/propane_tank), [old_tyre](https://polyhaven.com/a/old_tyre),
+[metal_tool_chest](https://polyhaven.com/a/metal_tool_chest), [can_rusted](https://polyhaven.com/a/can_rusted).
+
 **Props** (`Content/Environment/Props/Source`, 1K textures):
 [wooden_military_crate](https://polyhaven.com/a/wooden_military_crate),
 [old_military_crate](https://polyhaven.com/a/old_military_crate),
