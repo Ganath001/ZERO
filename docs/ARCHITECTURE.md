@@ -10,6 +10,7 @@ The game is plain Unreal C++ in `Source/ZeroStrike/`. Each part of the game has 
 | Rifle view model | `ZSViewWeapon.h/.cpp` | AK-9 Vermillion in first person: fits the imported mesh, aim, sway, bob, recoil, reload dip, inspect (Y), muzzle flash. Reads `Slot`, `Cool`, `Loading` only. Import with `Tools/Vermillion`. |
 | Weapons | `ZSWeapons.h` | Weapon names, magazine size, damage, fire rate, reload time and range. Balance changes go here. |
 | Enemies | `ZSSentinel.h/.cpp` | Sentinel bot behaviour: holding a post, hunting along routes, strafing, shooting back, taking damage, headshots. |
+| Runtime models | `ZSModel.h/.cpp`, `Content/ZSModels/*.zsm` | Loads Zero Strike's own model files at runtime (no editor import) as procedural meshes with joint pivots. `Sentinel.zsm` is the armoured human enemy body. Format described in `ZSModel.h`. |
 | Match rules | `ZSMode.h/.cpp` | Practice mode, the round clock, win and loss, RP rating, saving RP, resetting rounds. |
 | Level | `ZSArena.h/.cpp` | Builds the Stillpoint map: walls, cover, lights, site markings, where everyone spawns, and route finding for bots. See [STILLPOINT.md](STILLPOINT.md). |
 | Map data | `ZSStillpointLayout.h` | Stillpoint's layout as pixel positions on the reference image. No Unreal code, so tests can use it. |

@@ -34,6 +34,20 @@ public:
  static constexpr float HoldSeconds=18;   // first bot leaves its post after this; others later
 
 private:
+ // Armoured human body (Content/ZSModels/Sentinel.zsm) drawn in place of the box. The box stays,
+ // hidden, as the hit and movement collision. Parts swing procedurally: walk cycle, breathing,
+ // lean and a flinch when hit.
+ void BuildBody();
+ void AnimateBody(float Dt);
+ UPROPERTY() TObjectPtr<USceneComponent> Body;
+ UPROPERTY() TArray<TObjectPtr<USceneComponent>> Joints;  // parts in file order
+ int32 JPelvis=-1, JTorso=-1, JHead=-1, JThigh[2]={-1,-1}, JShin[2]={-1,-1};
+ FVector PelvisRest=FVector::ZeroVector;
+ FVector LastPos=FVector::ZeroVector;
+ float Phase=0, Stride=0, Flinch=0, AnimTime=0;
+ int32 LastLife=100;
+ bool bBodyTried=false;
+
  bool CanSee(const FVector& Eye) const;
  void Walk(const FVector& Move,float Dt);
 
