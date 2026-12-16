@@ -4,6 +4,16 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-16: Tactical FPS movement (first pass)
+
+Branch `claude/project-thread-qpluue`. ganath gave Claude ownership of movement. **Not compiled or played yet.**
+
+- `ZSMovement.h/.cpp` (new): `UZSMovement` replaces Unreal's ground model with CS/Valorant-style friction and acceleration. Run 560 cm/s; 0 to 95% in ~0.19 s, release-to-stop ~0.22 s, counter-strafe stop ~0.08 s. Tunable live: `zs.move.Friction`, `zs.move.StopSpeed`, `zs.move.Accel`.
+- `ZSRunner`: Shift now walks (300, silent) instead of sprinting; Ctrl or C crouches (220, smooth eye drop, crouch-jump allowed); aiming slows to 76%. Landing dip spring and 20% speed loss on hard landings (no bunny-hop gain). Subtle step bob, strafe lean, all scaled by `zs.move.Bob` (0 turns off). Stand-in rifle sways under a `Hands` component.
+- Movement inaccuracy: shots are perfect below 190 cm/s, stray up to 2.2/3.6/7 degrees at a full run and 5/7/12 in the air. HUD crosshair bloom follows it.
+- Footsteps: `ZSSynth` `Step` sound (4 variants), played by stride when running; sentinels hear the player above `AZSRunner::LoudSpeed` (walk and crouch are silent).
+- Open items: tune numbers after a playtest; ViewWeapon's sprint pose is now unused.
+
 ## 2026-12-16: Higher jump and jump/landing sounds
 
 Branch `claude/project-thread-v0jv10`. **Not compiled or played yet.**

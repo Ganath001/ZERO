@@ -117,3 +117,5 @@ void ZSAudio::Land(const UObject* Ctx,float FallSpeed){
  const float Volume=FMath::GetMappedRangeValueClamped(FVector2f(250,900),FVector2f(.15f,.8f),FallSpeed);
  Play(Ctx,ESfx::Land,Volume,true);
 }
+
+void ZSAudio::Footstep(const UObject* Ctx,float Volume){ Play(Ctx,ESfx::Step,.42f*FMath::Clamp(Volume,0.f,1.f),true); }

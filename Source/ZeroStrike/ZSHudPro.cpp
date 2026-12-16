@@ -187,7 +187,7 @@ void AZSHudPro::DrawHUD(){
  V.HP=A->HP; V.Slot=FMath::Clamp(A->Slot,0,ZSWeapons::Count-1);
  V.Mag=A->Rounds[V.Slot]; V.Capacity=FMath::Max(1,ZSWeapons::List[V.Slot].Capacity);
  V.Loading=A->Loading; V.DashWait=A->DashWait; V.Cool=A->Cool; V.HitFlash=A->HitFlash; V.HurtFlash=A->HurtFlash;
- V.Speed=A->GetVelocity().Size2D(); V.Loc=A->GetActorLocation();
+ V.Speed=A->GetVelocity().Size2D(); V.Spread=A->Spread; V.Loc=A->GetActorLocation();
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
  ReadOptional(V,M,A);
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
@@ -586,8 +586,9 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  static const FLinearColor Palette[]={FLinearColor(1,1,1,1),FLinearColor(.2f,1,.95f,1),FLinearColor(1,.95f,.2f,1),FLinearColor(1,.25f,.3f,1)};
  const FLinearColor C=Palette[FMath::Clamp(CVarCrosshair.GetValueOnGameThread(),0,3)];
  const FZSWeapon& Gun=ZSWeapons::List[V.Slot];
- // Opens with movement speed and right after a shot, closes as the weapon recovers.
- const float Bloom=FMath::Clamp(V.Speed/600.f,0.f,1.f)*7*S+FMath::Clamp(V.Cool/FMath::Max(Gun.Interval,.01f),0.f,1.f)*5*S;
+ // Opens with movement inaccuracy (tight again the moment you stop) and right after a shot,
+ // closes as the weapon recovers.
+ const float Bloom=FMath::Min(V.Spread*3.f,22.f)*S+FMath::Clamp(V.Cool/FMath::Max(Gun.Interval,.01f),0.f,1.f)*5*S;
  const float Gap=FMath::RoundToFloat(4*S+Bloom), Len=FMath::RoundToFloat(7*S), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
  const FLinearColor Out(0,0,0,.7f);
  auto Bar=[&](float BX,float BY,float BW,float BH){DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
@@ -660,8 +661,8 @@ void AZSHudPro::DrawCards(const FView& V){
   Text(Sub,CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);
 
   struct FBind {const TCHAR* Key; const TCHAR* What;};
-  static const FBind Binds[]={{TEXT("W A S D"),TEXT("MOVE")},{TEXT("SHIFT"),TEXT("SPRINT")},{TEXT("SPACE"),TEXT("JUMP")},{TEXT("Q"),TEXT("DASH")},
-                              {TEXT("1 2 3"),TEXT("WEAPONS")},{TEXT("R"),TEXT("RELOAD")},{TEXT("E"),TEXT("BREAKER / LINK")},{TEXT("LMB"),TEXT("FIRE")}};
+  static const FBind Binds[]={{TEXT("W A S D"),TEXT("MOVE")},{TEXT("SHIFT"),TEXT("WALK")},{TEXT("SPACE"),TEXT("JUMP")},{TEXT("Q"),TEXT("DASH")},
+                              {TEXT("1 2 3"),TEXT("WEAPONS")},{TEXT("R"),TEXT("RELOAD")},{TEXT("E"),TEXT("BREAKER / LINK")},{TEXT("CTRL"),TEXT("CROUCH")}};
   for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Binds);++I){
    const float BX=CX+70*S+(I%4)*152*S, BY=CY+86*S+(I/4)*34*S;
    const float KW=KeyCap(Binds[I].Key,BX,BY,22*S);
