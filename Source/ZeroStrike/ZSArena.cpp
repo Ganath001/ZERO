@@ -1,6 +1,5 @@
 #include "ZSArena.h"
 #include "ZSInstancer.h"
-#include "ZSBaked.h"
 #include "ZSKit.h"
 #include "ZSLights.h"
 #include "ZSRender.h"
@@ -51,9 +50,6 @@ const FZSNav& Nav(){
 
 struct FBuilder {
  UWorld* W=nullptr;
- // When true (baked meshes imported), shapes are collision only: solid ones spawn hidden and
- // decorative ones are skipped (Shape returns nullptr), because ZSBaked draws the map.
- bool Baked=false;
  UStaticMesh* Cube=nullptr;
  UStaticMesh* Cylinder=nullptr;
  UMaterialInterface* Mat=nullptr;
@@ -72,7 +68,6 @@ struct FBuilder {
  // Spawns a coloured shape. Centre and sizes are in cm, world space.
  template<class T=AStaticMeshActor>
  T* Shape(UStaticMesh* Mesh,const TCHAR* Label,const FVector& Centre,const FVector& Size,const FRotator& Rot,uint32 Tint,bool Solid){
-  if(Baked&&!Solid) return nullptr;
   T* A=W->SpawnActor<T>(Centre,Rot);
   auto* C=A->GetStaticMeshComponent();
   C->SetMobility(EComponentMobility::Movable);
@@ -82,7 +77,6 @@ struct FBuilder {
   if(!Solid) C->SetCastShadow(false);
   if(auto* M=Paint(Tint)) C->SetMaterial(0,M);
   A->Tags.Add(FName(Label));
-  if(Baked){A->SetActorHiddenInGame(true); C->SetCastShadow(false);}
 #if WITH_EDITOR
   A->SetActorLabel(Label);
 #endif
@@ -106,34 +100,6 @@ struct FBuilder {
  }
  AStaticMeshActor* KShape(UStaticMesh* Mesh,const TCHAR* Label,const FVector& Centre,const FVector& Size,const FRotator& Rot,EZSKit Look,bool Solid){
   return Skin(Shape(Mesh,Label,Centre,Size,Rot,ZSKit::Fallback(Look),Solid),Look);
- }
- // A box whose vertical edges are rounded with radius R: two crossed boxes and four corner
- // cylinders. When Solid, collision stays an exact invisible box of the full size, so
- // movement, cover and bot navigation are the same as a plain box. Returns the collision box
- // (or the first visual piece when not solid).
- AStaticMeshActor* KRounded(const TCHAR* Label,const FVector& Centre,const FVector& Size,double Yaw,EZSKit Look,double R,bool Solid=true){
-  R=FMath::Clamp(R,1.0,FMath::Min(Size.X,Size.Y)*.5-1);
-  const FRotator Rot(0,Yaw,0);
-  AStaticMeshActor* First=nullptr;
-  if(Solid){
-   First=Box(Label,Centre,Size,Yaw,ZSKit::Fallback(Look),true);
-   First->SetActorHiddenInGame(true);
-   First->GetStaticMeshComponent()->SetCastShadow(false);
-  }
-  auto* V1=KBox(TEXT("RoundedFill"),Centre,FVector(Size.X-2*R,Size.Y,Size.Z),Yaw,Look,false);
-  KBox(TEXT("RoundedFill"),Centre,FVector(Size.X,Size.Y-2*R,Size.Z),Yaw,Look,false);
-  for(int32 K=0;K<4;K++){
-   const FVector Local((K&1?1:-1)*(Size.X*.5-R),(K&2?1:-1)*(Size.Y*.5-R),0);
-   KShape(Cylinder,TEXT("RoundedEdge"),Centre+Rot.RotateVector(Local),FVector(2*R,2*R,Size.Z),Rot,Look,false);
-  }
-  // Visual pieces still cast shadows (Shape turns shadows off for non-solid pieces).
-  return First?First:V1;
- }
- // A cylinder laid horizontally from A to B (world cm, same height), diameter D.
- AStaticMeshActor* KRod(const TCHAR* Label,FVector2D A,FVector2D B,double Z,double D,EZSKit Look,double Extra=0){
-  FVector2D Dl=B-A; const double Len=Dl.Size(); if(Len<1) return nullptr;
-  const FVector2D M=(A+B)/2;
-  return KShape(Cylinder,Label,FVector(M.X,M.Y,Z),FVector(D,D,Len+Extra),FRotator(90,FMath::RadiansToDegrees(FMath::Atan2(Dl.Y,Dl.X)),0),Look,false);
  }
 
  // A box stretched between two pixels. Bottom and Height in cm; Width across the run.
@@ -161,7 +127,7 @@ struct FBuilder {
   KShape(Cylinder,TEXT("Pipe"),FVector(Mid.X,Mid.Y,Height),FVector(Diameter,Diameter,Len-160),FRotator(90,Yaw,0),Look,false);
   for(double T=120;T<Len-120;T+=300){  // clamps
    FVector2D C=A+Dir*T+Right*Offset;
-   KBox(TEXT("PipeClamp"),FVector(C.X,C.Y,Height),FVector(8,Diameter+8,Diameter+8),Yaw,EZSKit::Titanium,false);
+   KBox(TEXT("PipeClamp"),FVector(C.X,C.Y,Height),FVector(8,Diameter+8,Diameter+8),Yaw,EZSKit::SteelGrey,false);
   }
  }
 
@@ -172,34 +138,23 @@ struct FBuilder {
   int32 Segs=P.Closed?P.N:P.N-1;
   for(int32 I=0;I<Segs;I++){
    FPx A=P.P[I], B=P.P[(I+1)%P.N];
-   KRun(TEXT("Wall"),A,B,0,WallHeight,WallThick,Rock?EZSKit::ConcreteRaw:EZSKit::ConcreteWarm,true,WallThick);
-   KRun(TEXT("WallLow"),A,B,0,120,WallThick+4,EZSKit::Graphite,false,WallThick-30);
+   KRun(TEXT("Wall"),A,B,0,WallHeight,WallThick,Rock?EZSKit::CinderBlock:EZSKit::WallPaint,true,WallThick);
+   KRun(TEXT("WallLow"),A,B,0,120,WallThick+4,EZSKit::WallBand,false,WallThick-30);
+   KRun(TEXT("Kick"),A,B,0,18,WallThick+10,EZSKit::SteelGrey,false,WallThick-30);
+   KRun(TEXT("BandTrim"),A,B,118,6,WallThick+8,EZSKit::SteelGrey,false,WallThick-30);
+   KRun(TEXT("Cornice"),A,B,WallHeight-35,14,WallThick+10,EZSKit::SteelGrey,false,WallThick-30);
    FVector2D WA=ToWorld(A), WB=ToWorld(B);
    double Len=(WB-WA).Size();
-   // Rounded junctions instead of hard corners: a round skirting at the floor, a rounded
-   // steel rail on the band, and a big concrete cove where the wall meets the ceiling. Each
-   // is a cylinder on the wall's centreline, so it shows as a quarter round on both faces.
-   KRod(TEXT("Skirting"),WA,WB,0,WallThick+28,EZSKit::Titanium,-WallThick*.3);
-   KRod(TEXT("BandRail"),WA,WB,121,WallThick+12,EZSKit::Titanium,-WallThick*.3);
-   KRod(TEXT("Cove"),WA,WB,WallHeight,WallThick+70,Rock?EZSKit::ConcreteRaw:EZSKit::ConcreteWarm,-WallThick*.3);
-   // Half-round riveted pilasters every 3 m.
-   FVector2D Dir=(WB-WA)/FMath::Max(Len,1.0);
    for(double T=300;T<Len-150;T+=300){
-    FVector2D C=WA+Dir*T;
-    KShape(Cylinder,TEXT("WallRib"),FVector(C.X,C.Y,WallHeight/2),FVector(WallThick+26,WallThick+26,WallHeight),FRotator::ZeroRotator,EZSKit::Titanium,false);
+    FPx S={float(A.X+(B.X-A.X)*T/Len),float(A.Y+(B.Y-A.Y)*T/Len)};
+    KRun(TEXT("WallRib"),S,{S.X+(B.X-A.X)/float(Len)*.5f,S.Y+(B.Y-A.Y)/float(Len)*.5f},0,WallHeight,WallThick+12,EZSKit::SteelGrey,false,22);
    }
   }
   for(int32 I=0;I<P.N;I++){
    FVector2D C=ToWorld(P.P[I]);
-   // Round columns at every corner (collision stays the old square, hidden, so nothing
-   // about movement changes), with a hazard-striped bumper ring, a flared base and capital.
-   // (Baked: the modelled column is round, so its collision is a matching cylinder.)
-   auto* Col=Shape(Baked?Cylinder:Cube,TEXT("Pillar"),FVector(C.X,C.Y,WallHeight/2),FVector(PillarSize,PillarSize,WallHeight),FRotator::ZeroRotator,Pillar,true);
-   Col->SetActorHiddenInGame(true); Col->GetStaticMeshComponent()->SetCastShadow(false);
-   KShape(Cylinder,TEXT("Column"),FVector(C.X,C.Y,WallHeight/2),FVector(PillarSize*1.15,PillarSize*1.15,WallHeight),FRotator::ZeroRotator,EZSKit::ConcreteWarm,false);
-   KShape(Cylinder,TEXT("ColumnBumper"),FVector(C.X,C.Y,45),FVector(PillarSize*1.15+10,PillarSize*1.15+10,90),FRotator::ZeroRotator,EZSKit::Hazard,false);
-   KShape(Cylinder,TEXT("ColumnBase"),FVector(C.X,C.Y,4),FVector(PillarSize*1.15+24,PillarSize*1.15+24,8),FRotator::ZeroRotator,EZSKit::Titanium,false);
-   KShape(Cylinder,TEXT("ColumnCap"),FVector(C.X,C.Y,WallHeight-40),FVector(PillarSize*1.15+22,PillarSize*1.15+22,24),FRotator::ZeroRotator,EZSKit::Titanium,false);
+   KBox(TEXT("Pillar"),FVector(C.X,C.Y,WallHeight/2),FVector(PillarSize,PillarSize,WallHeight),0,EZSKit::Concrete);
+   KBox(TEXT("PillarBumper"),FVector(C.X,C.Y,45),FVector(PillarSize+8,PillarSize+8,90),0,EZSKit::Hazard,false);
+   KBox(TEXT("PillarCap"),FVector(C.X,C.Y,WallHeight-40),FVector(PillarSize+16,PillarSize+16,20),0,EZSKit::SteelGrey,false);
   }
  }
 
@@ -256,17 +211,17 @@ struct FWallSpot {
 void Lockers(FBuilder& B,const FWallSpot& S,bool Solid,int32 N){
  for(int32 K=0;K<N;K++){
   double A=(K-(N-1)*.5)*52;
-  B.KBox(TEXT("Locker"),S.At(A,15,99),FVector(30,50,182),S.Yaw,EZSKit::GraphiteDark,Solid);
+  B.KBox(TEXT("Locker"),S.At(A,15,99),FVector(30,50,182),S.Yaw,EZSKit::SteelMint,Solid);
   for(int32 V=0;V<3;V++) B.Box(TEXT("LockerVent"),S.At(A,30.5,170-V*7),FVector(2,30,3),S.Yaw,0x1a1c1d,false);
-  B.KBox(TEXT("LockerHandle"),S.At(A+17,31,110),FVector(3,3,16),S.Yaw,EZSKit::Titanium,false);
+  B.KBox(TEXT("LockerHandle"),S.At(A+17,31,110),FVector(3,3,16),S.Yaw,EZSKit::SteelGrey,false);
  }
- B.KBox(TEXT("LockerPlinth"),S.At(0,16,4),FVector(32,N*52+4,8),S.Yaw,EZSKit::Titanium,false);
+ B.KBox(TEXT("LockerPlinth"),S.At(0,16,4),FVector(32,N*52+4,8),S.Yaw,EZSKit::SteelGrey,false);
 }
 
 void Console(FBuilder& B,const FWallSpot& S,bool Solid){
- B.KBox(TEXT("ConsoleCabinet"),S.At(0,14,58),FVector(28,140,116),S.Yaw,EZSKit::Titanium,Solid);
- B.KShape(B.Cube,TEXT("ConsoleDesk"),S.At(0,20,121),FVector(26,140,8),FRotator(-20,S.Yaw,0),EZSKit::GraphiteDark,false);
- B.KBox(TEXT("ConsoleMonitor"),S.At(0,16,168),FVector(30,64,50),S.Yaw,EZSKit::GraphiteDark,false);
+ B.KBox(TEXT("ConsoleCabinet"),S.At(0,14,58),FVector(28,140,116),S.Yaw,EZSKit::SteelGrey,Solid);
+ B.KShape(B.Cube,TEXT("ConsoleDesk"),S.At(0,20,121),FVector(26,140,8),FRotator(-20,S.Yaw,0),EZSKit::SteelMint,false);
+ B.KBox(TEXT("ConsoleMonitor"),S.At(0,16,168),FVector(30,64,50),S.Yaw,EZSKit::SteelMint,false);
  B.KBox(TEXT("ConsoleScreen"),S.At(0,31.5,170),FVector(2,50,36),S.Yaw,EZSKit::Screen,false);
  const uint32 Keys[]={0xd03a2a,0x3ad06a,0xe0b030,0x3a8ad0};
  for(int32 K=0;K<4;K++) B.Box(TEXT("ConsoleKey"),S.At(-45+K*30,27,126),FVector(6,10,4),S.Yaw,Keys[K],false);
@@ -276,16 +231,16 @@ void Barrels(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
  const int32 N=2+Seed%2;
  for(int32 K=0;K<N;K++){
   FVector C=S.At((K-(N-1)*.5)*56,27,0);
-  EZSKit Body=(Seed+K)%3==0?EZSKit::Graphite:((Seed+K)%3==1?EZSKit::Rust:EZSKit::TealAccent);
+  EZSKit Body=(Seed+K)%3==0?EZSKit::SteelBlue:((Seed+K)%3==1?EZSKit::Rust:EZSKit::SteelYellow);
   B.KShape(B.Cylinder,TEXT("Barrel"),C+FVector(0,0,45),FVector(50,50,90),FRotator::ZeroRotator,Body,Solid);
-  for(double Z:{28.0,62.0}) B.KShape(B.Cylinder,TEXT("BarrelRing"),C+FVector(0,0,Z),FVector(53,53,4),FRotator::ZeroRotator,EZSKit::Titanium,false);
-  B.KShape(B.Cylinder,TEXT("BarrelLid"),C+FVector(0,0,91),FVector(46,46,2),FRotator::ZeroRotator,EZSKit::Titanium,false);
+  for(double Z:{28.0,62.0}) B.KShape(B.Cylinder,TEXT("BarrelRing"),C+FVector(0,0,Z),FVector(53,53,4),FRotator::ZeroRotator,EZSKit::SteelGrey,false);
+  B.KShape(B.Cylinder,TEXT("BarrelLid"),C+FVector(0,0,91),FVector(46,46,2),FRotator::ZeroRotator,EZSKit::SteelGrey,false);
  }
 }
 
 void Shelf(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
  for(double A:{-92.0,92.0}) for(double O:{3.0,29.0})
-  B.KBox(TEXT("ShelfPost"),S.At(A,O,100),FVector(4,4,200),S.Yaw,EZSKit::Titanium,Solid);
+  B.KBox(TEXT("ShelfPost"),S.At(A,O,100),FVector(4,4,200),S.Yaw,EZSKit::SteelGrey,Solid);
  for(int32 L=0;L<3;L++){
   double Z=40+L*60;
   B.KBox(TEXT("ShelfBoard"),S.At(0,16,Z),FVector(30,188,4),S.Yaw,EZSKit::Wood,Solid);
@@ -294,7 +249,7 @@ void Shelf(FBuilder& B,const FWallSpot& S,bool Solid,int32 Seed){
    int32 H=(Seed*7+L*5+K*3)%5;
    if(H==0) continue;
    double W=24+H*3, Ht=18+H*4;
-   B.KBox(TEXT("ShelfBox"),S.At(-60+K*60+(H-2)*4,15,Z+2+Ht/2),FVector(24,W,Ht),S.Yaw+(H-2)*4,H%2?EZSKit::Wood:EZSKit::Graphite,false);
+   B.KBox(TEXT("ShelfBox"),S.At(-60+K*60+(H-2)*4,15,Z+2+Ht/2),FVector(24,W,Ht),S.Yaw+(H-2)*4,H%2?EZSKit::Wood:EZSKit::SteelBlue,false);
   }
  }
 }
@@ -304,16 +259,16 @@ void VaultDoor(FBuilder& B,const FWallSpot& S,EZSKit Door){
  const double Z=235;
  const FRotator Axis(90,S.Yaw,0);   // cylinder axis (local Z) laid along Out
  B.KShape(B.Cylinder,TEXT("VaultFrame"),S.At(0,6,Z),FVector(470,470,12),Axis,EZSKit::Rust,false);
- B.KShape(B.Cylinder,TEXT("VaultRim"),S.At(0,10,Z),FVector(420,420,8),Axis,EZSKit::Titanium,false);
+ B.KShape(B.Cylinder,TEXT("VaultRim"),S.At(0,10,Z),FVector(420,420,8),Axis,EZSKit::SteelGrey,false);
  B.KShape(B.Cylinder,TEXT("VaultDoor"),S.At(0,20,Z),FVector(390,390,20),Axis,Door,false);
- B.KShape(B.Cylinder,TEXT("VaultHub"),S.At(0,34,Z),FVector(110,110,14),Axis,EZSKit::Titanium,false);
+ B.KShape(B.Cylinder,TEXT("VaultHub"),S.At(0,34,Z),FVector(110,110,14),Axis,EZSKit::SteelGrey,false);
  for(int32 K=0;K<3;K++)
-  B.KShape(B.Cube,TEXT("VaultSpoke"),S.At(0,32,Z),FVector(8,300,16),FRotator(0,S.Yaw,K*60),EZSKit::Titanium,false);
+  B.KShape(B.Cube,TEXT("VaultSpoke"),S.At(0,32,Z),FVector(8,300,16),FRotator(0,S.Yaw,K*60),EZSKit::SteelGrey,false);
  for(int32 K=0;K<12;K++){
   double R=FMath::DegreesToRadians(K*30.0);
-  B.KShape(B.Cylinder,TEXT("VaultBolt"),S.At(FMath::Cos(R)*170,32,Z+FMath::Sin(R)*170),FVector(20,20,8),Axis,EZSKit::Titanium,false);
+  B.KShape(B.Cylinder,TEXT("VaultBolt"),S.At(FMath::Cos(R)*170,32,Z+FMath::Sin(R)*170),FVector(20,20,8),Axis,EZSKit::SteelGrey,false);
  }
- for(double H:{-110.0,110.0}) B.KBox(TEXT("VaultHinge"),S.At(232,22,Z+H),FVector(36,40,60),S.Yaw,EZSKit::Titanium,false);
+ for(double H:{-110.0,110.0}) B.KBox(TEXT("VaultHinge"),S.At(232,22,Z+H),FVector(36,40,60),S.Yaw,EZSKit::SteelGrey,false);
  B.KBox(TEXT("VaultSill"),S.At(0,14,4),FVector(28,480,8),S.Yaw,EZSKit::Hazard,false);
 }
 
@@ -336,8 +291,7 @@ void Dress(FBuilder& B){
  for(const FBreaker& K:Breakers) Keep.Add(ToWorld(K.At));
  for(const auto& Bar:Barriers) for(const FPx& E:Bar) Keep.Add(ToWorld(E));
  Keep.Add(ToWorld(SpawnAttack)); Keep.Add(ToWorld(SpawnDefend));
- Keep.Add(ToWorld({125,730})); Keep.Add(ToWorld({1022,265}));  // blast doors
- Keep.Add(ToWorld({800,850})); Keep.Add(ToWorld({315,45}));    // observation windows (baked)
+ Keep.Add(ToWorld({125,730})); Keep.Add(ToWorld({1022,265}));  // vault doors
  auto Clear=[&](FVector2D P){for(const FVector2D& K:Keep) if((K-P).SizeSquared()<450.0*450.0) return false; return true;};
 
  int32 Spots=0;
@@ -401,26 +355,20 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  // shelter kit imported the floor is poured concrete (its texture carries the slab joints),
  // the spawn rooms and sites get worn two-tone vinyl tile, and the ceiling is dark concrete.
  ZSKit::Rescan();
- // With the baked meshes imported, everything from here to the dressing is collision only.
- B.Baked=ZSBaked::Available();
  FVector2D Lo=ToWorld({30,870}), Hi=ToWorld({1100,30});
  FVector Mid((Lo.X+Hi.X)/2,(Lo.Y+Hi.Y)/2,0), Span(Hi.X-Lo.X,Hi.Y-Lo.Y,0);
- B.Skin(B.Box(TEXT("Floor"),FVector(Mid.X,Mid.Y,-25),FVector(Span.X,Span.Y,50),0,Floor),EZSKit::ConcreteWarm);
- B.Skin(B.Box(TEXT("Ceiling"),FVector(Mid.X,Mid.Y,WallHeight+25),FVector(Span.X,Span.Y,50),0,Ceiling),EZSKit::ConcreteCeiling);
+ B.Skin(B.Box(TEXT("Floor"),FVector(Mid.X,Mid.Y,-25),FVector(Span.X,Span.Y,50),0,Floor),EZSKit::Concrete);
+ B.Skin(B.Box(TEXT("Ceiling"),FVector(Mid.X,Mid.Y,WallHeight+25),FVector(Span.X,Span.Y,50),0,Ceiling),EZSKit::ConcreteDark);
  if(!ZSKit::Available()){  // flat-colour fallback still needs drawn seams
   for(double X=Lo.X;X<=Hi.X;X+=200) B.Box(TEXT("FloorSeam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,FloorSeam,false);
   for(double Y=Lo.Y;Y<=Hi.Y;Y+=200) B.Box(TEXT("FloorSeam"),FVector(Mid.X,Y,.6),FVector(Span.X,3,1),0,FloorSeam,false);
  }
- // Round ventilation ducts across the ceiling instead of square beams, with collar rings.
- for(double X=Lo.X+250;X<=Hi.X;X+=500){
-  B.KRod(TEXT("Duct"),FVector2D(X,Lo.Y),FVector2D(X,Hi.Y),WallHeight-34,46,EZSKit::Titanium);
-  for(double Y=Lo.Y+300;Y<Hi.Y;Y+=600) B.KRod(TEXT("DuctCollar"),FVector2D(X-5,Y),FVector2D(X+5,Y),WallHeight-34,54,EZSKit::Rust);
- }
+ for(double X=Lo.X+250;X<=Hi.X;X+=500) B.KBox(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,EZSKit::SteelGrey,false);
  // Vinyl tile over each site: two overlapping rectangles fill the octagon (same material and
  // height, so the overlap doesn't flicker).
  auto TileRect=[&](float L,float T,float R,float Bt){
   FVector2D C=ToWorld({(L+R)/2,(T+Bt)/2});
-  B.KBox(TEXT("SiteTile"),FVector(C.X,C.Y,.5),FVector((Bt-T)*PxToCm,(R-L)*PxToCm,1),0,EZSKit::FloorPlate,false);
+  B.KBox(TEXT("SiteTile"),FVector(C.X,C.Y,.5),FVector((Bt-T)*PxToCm,(R-L)*PxToCm,1),0,EZSKit::FloorTile,false);
  };
  TileRect(285,70,440,305); TileRect(240,105,490,260);   // B
  TileRect(745,625,900,850); TileRect(710,680,955,800);  // A
@@ -439,21 +387,21 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   FVector2D C=ToWorld({(D.L+D.R)/2,(D.T+D.B)/2});
   FVector Size((D.B-D.T)*PxToCm,(D.R-D.L)*PxToCm,D.H*100);
   const double Long=FMath::Max(Size.X,Size.Y);
-  const EZSKit Steel[]={EZSKit::Graphite,EZSKit::GraphiteDark,EZSKit::TealAccent};
+  const EZSKit Steel[]={EZSKit::SteelBlue,EZSKit::SteelMint,EZSKit::SteelYellow};
   if(Long<=320){
-   B.KRounded(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Wood,8);
+   B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Wood);
    for(int32 K=0;K<4;K++){
-    FVector Corner(C.X+(K&1?1:-1)*(Size.X/2-8),C.Y+(K&2?1:-1)*(Size.Y/2-8),Size.Z/2);
-    B.KShape(B.Cylinder,TEXT("CoverCorner"),Corner,FVector(18,18,Size.Z+2),FRotator::ZeroRotator,EZSKit::Titanium,false);
+    FVector Corner(C.X+(K&1?1:-1)*(Size.X/2-4),C.Y+(K&2?1:-1)*(Size.Y/2-4),Size.Z/2);
+    B.KBox(TEXT("CoverCorner"),Corner,FVector(12,12,Size.Z+2),0,EZSKit::SteelGrey,false);
    }
-   B.KRounded(TEXT("CoverStrap"),FVector(C.X,C.Y,Size.Z*.5),FVector(Size.X+3,Size.Y+3,10),0,EZSKit::Titanium,9,false);
+   B.KBox(TEXT("CoverStrap"),FVector(C.X,C.Y,Size.Z*.5),FVector(Size.X+3,Size.Y+3,10),0,EZSKit::SteelGrey,false);
   }else if(Long<=600){
-   B.KRounded(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,Steel[CoverIndex%3],22);
-   B.KRounded(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z+2),FVector(Size.X+6,Size.Y+6,6),0,EZSKit::Titanium,25,false);
-   B.KRounded(TEXT("CoverBand"),FVector(C.X,C.Y,10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,24,false);
+   B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,Steel[CoverIndex%3]);
+   B.KBox(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z+2),FVector(Size.X+6,Size.Y+6,6),0,EZSKit::SteelGrey,false);
+   B.KBox(TEXT("CoverBand"),FVector(C.X,C.Y,10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,false);
   }else{
-   B.KRounded(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::ConcreteWarm,60);
-   B.KRounded(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z-10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,62,false);
+   B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Concrete);
+   B.KBox(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z-10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,false);
   }
   CoverIndex++;
  }
@@ -463,14 +411,12 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  {
   FWallSpot Atk; Atk.Face=ToWorld({125,730}); Atk.Out=FVector2D(1,0); Atk.Along=FVector2D(0,1); Atk.Yaw=0;
   Atk.Face+=Atk.Out*(WallThick/2);
-  VaultDoor(B,Atk,EZSKit::TealAccent);
+  VaultDoor(B,Atk,EZSKit::SteelYellow);
   FWallSpot Def; Def.Face=ToWorld({1022,265}); Def.Out=FVector2D(-1,0); Def.Along=FVector2D(0,-1); Def.Yaw=180;
   Def.Face+=Def.Out*(WallThick/2);
-  VaultDoor(B,Def,EZSKit::Graphite);
+  VaultDoor(B,Def,EZSKit::SteelBlue);
  }
  Dress(B);
- B.Baked=false;
- ZSBaked::Spawn(W);
 
  // Sites: orange boundary, big letters, and hidden markers for the objective rules.
  for(const FZSPoly& Site:{FZSPoly{SiteB,Count(SiteB),true},FZSPoly{SiteA,Count(SiteA),true}})
@@ -489,7 +435,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  FPx Pads[]={SpawnAttack,SpawnDefend};
  for(int32 I=0;I<2;I++){
   FVector2D C=ToWorld(Pads[I]);
-  B.Skin(B.Box(TEXT("SpawnPad"),FVector(C.X,C.Y,.8),FVector(1000,1000,1.2),0,SpawnPad,false),EZSKit::FloorPlate);
+  B.Skin(B.Box(TEXT("SpawnPad"),FVector(C.X,C.Y,.8),FVector(1000,1000,1.2),0,SpawnPad,false),EZSKit::FloorTile);
   Glyph(B,{Pads[I].X-14,Pads[I].Y},'0',14,40,SpawnPaint);
   Glyph(B,{Pads[I].X+14,Pads[I].Y},I?'2':'1',14,40,SpawnPaint);
  }
@@ -524,7 +470,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  };
  for(int32 I=0;I<Count(Lights);I++){
   FVector2D C=ToWorld(Lights[I]);
-  B.KBox(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,EZSKit::Titanium,false);
+  B.KBox(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,EZSKit::SteelGrey,false);
   auto* Tube=B.Box(TEXT("LightTube"),FVector(C.X,C.Y,WallHeight-13),FVector(26,180,5),0,Fixture,false);
   // Only the two spawn lights cast shadows, to keep the cost down.
   auto* L=Light(FVector(C.X,C.Y,WallHeight-45),LightCandela,LightRadius,FLinearColor(1,.96,.9),I<2);
@@ -544,7 +490,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   FVector2D C=ToWorld(K.At);
   FVector2D Face=ToWorld({K.At.X+K.Facing.X,K.At.Y+K.Facing.Y})-C; Face.Normalize();
   double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Face.Y,Face.X));
-  auto* BreakerBox=B.KBox(TEXT("Breaker"),FVector(C.X,C.Y,150),FVector(20,90,120),Yaw,EZSKit::Titanium);
+  auto* BreakerBox=B.KBox(TEXT("Breaker"),FVector(C.X,C.Y,150),FVector(20,90,120),Yaw,EZSKit::SteelGrey);
   FVector2D LampAt=C+Face*12;
   auto* Lamp=B.Box(TEXT("BreakerLamp"),FVector(LampAt.X,LampAt.Y,195),FVector(6,20,12),Yaw,0x30ff60,false);
   BreakerBox->Tags.Add(TEXT("ZS.NoInstance")); Lamp->Tags.Add(TEXT("ZS.NoInstance"));
