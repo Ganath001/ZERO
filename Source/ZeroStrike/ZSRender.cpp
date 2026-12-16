@@ -171,6 +171,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   auto* F=CastChecked<UDirectionalLightComponent>(FillActor->GetLightComponent());
   F->SetMobility(EComponentMobility::Movable);
   FillActor->SetActorRotation(FRotator(-54,30,0));
+  F->SetForwardShadingPriority(1); // Keep translucent fields and fog on the main fill.
   F->SetIntensity(FillLux);
   F->SetLightColor(FLinearColor(.83f,.92f,1.f));
   F->SetCastShadows(false);
