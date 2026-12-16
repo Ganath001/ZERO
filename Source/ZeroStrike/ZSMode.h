@@ -1,16 +1,19 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "ZSEconomy.h"
 #include "ZSMode.generated.h"
 
 class AZSRunner;
 class AZSSentinel;
+class AActor;
 
 // What the player picked in the main menu. None until the first pick.
 enum class EZSPlay : uint8 {None, Competitive, FreeRoam, Range};
 
 // Match rules: the main menu and its modes, the round clock, win and loss, RP rating, and
-// round resets. Modes: Competitive (2 min rounds against the 5 sentinels, RP), Free Roam (no
+// round resets. Competitive is a match to 7 round wins with money (FZSEconomy): each round opens
+// with a 20 s buy phase behind the spawn barrier, then 2 min against the 5 sentinels. Free Roam (no
 // enemies, walk the map), Range (targets at 10-40 m that stand still and don't shoot back).
 // Config/DefaultEngine.ini points at this class as /Script/ZeroStrike.ZSMode; keep the name.
 UCLASS()
@@ -35,11 +38,32 @@ public:
  void ChooseMode(EZSPlay NewPlay);
 
  // True while a real competitive round is being played: sentinels only move and shoot then.
- bool IsRoundLive() const {return Play==EZSPlay::Competitive&&!bMenuOpen&&!Warmup&&Finish<=0;}
+ bool IsRoundLive() const {return Play==EZSPlay::Competitive&&!bMenuOpen&&!Warmup&&Finish<=0&&Econ.Buy<=0;}
+ // Competitive buy phase: the player waits behind the barrier and can shop.
+ bool InBuyPhase() const {return Play==EZSPlay::Competitive&&!Warmup&&Finish<=0&&Econ.Buy>0;}
+ // Free Roam and the Range let you try every gun for free, any time.
+ bool FreeShop() const {return Play==EZSPlay::FreeRoam||Play==EZSPlay::Range;}
+ bool CanBuy() const {return !bMenuOpen&&(InBuyPhase()||FreeShop());}
+
+ // Buy menu (ZSBuyMenu.h), B to open. Item ids: ZSWeapons::Price / ItemName.
+ void OpenBuy();
+ void CloseBuy();
+ void SkipBuy();
+ // Buys an item for the player if it's allowed and affordable. Returns true if bought.
+ bool Purchase(int32 Item);
+ // True when the player already carries this item (or a shield at least this strong).
+ bool Owns(int32 Item) const;
+ bool CanAfford(int32 Item) const;
  bool IsShowingResult() const {return Finish>0;}
 
  UPROPERTY() TObjectPtr<AZSRunner> Player;
  UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Sentinels;
+ // Invisible walls along the spawn barriers, solid only during the buy phase.
+ UPROPERTY() TArray<TObjectPtr<AActor>> BarrierWalls;
+
+ FZSEconomy Econ;
+ bool bBuyOpen=false;
+ float BuyAge=99;  // seconds since the buy menu closed
 
  EZSPlay Play=EZSPlay::None;
  bool bMenuOpen=true;
@@ -63,4 +87,6 @@ public:
 private:
  void EndRound();
  void PlaceForMode();
+ void BuildBarrierWalls();
+ void SetBarrier(bool bUp);
 };

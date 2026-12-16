@@ -20,9 +20,6 @@ static TAutoConsoleVariable<float> CVarBob(TEXT("zs.move.Bob"),1.f,
  TEXT("Camera step bob, strafe lean and landing dip strength. 0 turns them off, 1 is the default."));
 
 namespace {
-// Most a weapon's shots stray while running at full speed, and while in the air (degrees).
-constexpr float RunSpread[ZSWeapons::Count]={2.2f,3.6f,7.f};
-constexpr float AirSpread[ZSWeapons::Count]={5.f,7.f,12.f};
 constexpr float StepLength=190;  // cm of travel per footstep
 }
 
@@ -114,11 +111,31 @@ void AZSRunner::ResetForRound(){
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
  Dip=DipVel=Spread=0; bWasFalling=false; FallSpeed=0;
- for(int I=0;I<ZSWeapons::Count;I++) Rounds[I]=ZSWeapons::List[I].Capacity;
+ for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
+ Slot=Gear[1]>=0?1:0;
+}
+
+void AZSRunner::SetLoadout(bool bWithRifle){
+ Gear[0]=ZSWeapons::Sidewinder;
+ Gear[1]=bWithRifle?ZSWeapons::Vermillion:-1;
+ Shield=0;
+ for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
+ Slot=Gear[1]>=0?1:0;
+ Loading=0;
+}
+
+void AZSRunner::GiveWeapon(int32 Id){
+ if(Id<0||Id>=ZSWeapons::Count) return;
+ const int32 S=ZSWeapons::List[Id].Primary?1:0;
+ Gear[S]=Id; Rounds[S]=ZSWeapons::List[Id].Capacity;
+ Slot=S; Loading=0; Cool=0;
+ ZSAudio::StopReload(); ZSAudio::Equip(this);
 }
 
 void AZSRunner::ReceiveHit(int32 Damage){
- HP=FMath::Max(0,HP-Damage);
+ const int32 Soaked=FMath::Min(Shield,Damage);
+ Shield-=Soaked;
+ HP=FMath::Max(0,HP-(Damage-Soaked));
  HurtFlash=.2f;
 }
 
@@ -144,7 +161,11 @@ void AZSRunner::Tick(float Dt){
   }
   return;
  }
+ // Buy menu: a Slate widget with the mouse (ZSBuyMenu.h); it takes the keys while open.
+ if(Mode->bBuyOpen) return;
  if(Tap(EKeys::Escape)||Tap(EKeys::M)){Mode->OpenMenu(); return;}
+ if(Tap(EKeys::B)&&Mode->CanBuy()){Mode->OpenBuy(); return;}
+ if(Tap(EKeys::F)&&Mode->InBuyPhase()) Mode->SkipBuy();  // ready up: start the round now
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
@@ -153,7 +174,7 @@ void AZSRunner::Tick(float Dt){
  FRotator R=P->GetControlRotation().GetNormalized();
  R.Yaw+=DX*Sens; R.Pitch=FMath::Clamp(R.Pitch+DY*Sens,-83.,83.);
  P->SetControlRotation(R);
- View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?48.f:85.f,Dt,14.f));
+ View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?Gun().AimFov:85.f,Dt,14.f));
 
  // Move: run by default, Shift walks quietly, Ctrl or C crouches, aiming slows you a little.
  // The acceleration, friction and counter-strafe feel come from UZSMovement.
@@ -184,9 +205,8 @@ void AZSRunner::Tick(float Dt){
  // Movement inaccuracy: none below a third of a run, growing to the weapon's run spread at
  // full speed, and large in the air. Stopping (counter-strafing) brings it back to zero.
  {
-  const int32 S=FMath::Clamp(Slot,0,ZSWeapons::Count-1);
   const float Speed=GetVelocity().Size2D();
-  Spread=bFalling?AirSpread[S]:RunSpread[S]*FMath::Clamp((Speed-AccurateSpeed)/(RunSpeed-AccurateSpeed),0.f,1.f);
+  Spread=bFalling?Gun().AirSpread:Gun().RunSpread*FMath::Clamp((Speed-AccurateSpeed)/(RunSpeed-AccurateSpeed),0.f,1.f);
  }
  UpdateCamera(Dt,R);
 
@@ -207,32 +227,36 @@ void AZSRunner::Tick(float Dt){
  Cool-=Dt; HitFlash-=Dt; HurtFlash-=Dt;
 
  // Switch weapon, reload by key or automatically when empty.
- int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)?1:Tap(EKeys::Three)?2:Slot;
+ // Switch weapon (1 sidearm, 2 primary if you have one), reload by key or automatically when empty.
+ if(Gear[Slot]<0) Slot=0;
+ int Pick=Tap(EKeys::One)?0:Tap(EKeys::Two)&&Gear[1]>=0?1:Slot;
  if(Pick!=Slot){Slot=Pick; Loading=0; ZSAudio::StopReload(); ZSAudio::Equip(this);}
  TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
- for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Slot==1);
- const FZSWeapon& Gun=ZSWeapons::List[Slot];
+ for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Weapon()==ZSWeapons::Vermillion);
+ const FZSWeapon& Held=Gun();
  if(Loading>0){
   Loading-=Dt;
-  if(Loading<=0) Rounds[Slot]=Gun.Capacity;
- }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Gun.Capacity){Loading=ZSWeapons::ReloadSeconds; ZSAudio::Reload(this,Slot);}
+  if(Loading<=0) Rounds[Slot]=Held.Capacity;
+ }else if((Tap(EKeys::R)||!Rounds[Slot])&&Rounds[Slot]<Held.Capacity){Loading=ZSWeapons::ReloadSeconds; ZSAudio::Reload(this,Held.Sound);}
 
  // Fire a hitscan shot from the eyes.
  // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
  // Clicking while the magazine is being reloaded gives a dry trigger click.
- if(Tap(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Loading>0) ZSAudio::Dry(this);
- if(Down(EKeys::LeftMouseButton)&&Mode->ModeAge>.25f&&Cool<=0&&Loading<=0&&Rounds[Slot]){
-  Mode->Attempts++; Rounds[Slot]--; Cool=Gun.Interval;
-  ZSAudio::Shot(this,Slot);
+ // No shooting during the buy phase, nor for a moment after the buy menu closes.
+ const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase();
+ if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
+ if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
+  Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
+  ZSAudio::Shot(this,Held.Sound);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
   FHitResult H;
   const FVector Aimed=Spread>.01f?FMath::VRandCone(R.Vector(),FMath::DegreesToRadians(Spread)):R.Vector();
   if(W->LineTraceSingleByChannel(H,Eye,Eye+Aimed*ZSWeapons::Range,ECC_Visibility,FCollisionQueryParams(NAME_None,false,this))){
-   DrawDebugLine(W,ViewWeapon&&Slot==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
+   DrawDebugLine(W,ViewWeapon&&Weapon()==ViewWeapon->WeaponSlot?ViewWeapon->MuzzleWorld():Eye+R.RotateVector(FVector(40,18,-17)),H.ImpactPoint,FColor::Orange,false,.055f,0,1.4f);
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
     Mode->Contacts++; HitFlash=.14f;
-    bool bDown=Bot->TakeShot(Gun.Damage,H.ImpactPoint,Mode->Warmup);
+    bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup);
     ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
     if(bDown) Mode->OnSentinelDown();
    }

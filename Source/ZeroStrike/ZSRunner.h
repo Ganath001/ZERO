@@ -24,10 +24,21 @@ public:
  // Allows jumping while crouched (crouch-jumps reach higher ledges).
  virtual bool CanJumpInternal_Implementation() const override;
 
- // Back to the spawn point with full health and full magazines.
+ // Back to the spawn point with full health and full magazines. Weapons and shield stay
+ // (whatever you bought or kept from the last round).
  void ResetForRound();
- // Called by a sentinel's shot.
+ // Called by a sentinel's shot. Shield soaks the damage first.
  void ReceiveHit(int32 Damage);
+
+ // Loadout. Gear[0] is the sidearm (key 1), Gear[1] the primary (key 2, -1 when none).
+ // Starting kit: the free Sidewinder, plus the AK-9 Vermillion outside Competitive.
+ void SetLoadout(bool bWithRifle);
+ // Puts weapon Id in its slot (replacing what was there) with a full magazine, and draws it.
+ void GiveWeapon(int32 Id);
+ // Dying in a Competitive round loses everything bought: back to the Sidewinder, no shield.
+ void LoseLoadout(){SetLoadout(false);}
+ int32 Weapon() const {return Gear[Slot]>=0?Gear[Slot]:Gear[0];}  // id of the gun in hand
+ const FZSWeapon& Gun() const {return ZSWeapons::List[Weapon()];}
  FVector EyeLocation() const;
 
  UPROPERTY() TObjectPtr<UCameraComponent> View;
@@ -38,8 +49,10 @@ public:
 
  FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
  int32 HP=100;
- int32 Slot=1;                       // index into ZSWeapons::List
- int32 Rounds[ZSWeapons::Count]={};  // ammo left in each magazine
+ int32 Gear[2]={ZSWeapons::Sidewinder,ZSWeapons::Vermillion};  // weapon ids carried
+ int32 Slot=1;           // 0 sidearm, 1 primary
+ int32 Rounds[2]={};     // ammo left in each slot's magazine
+ int32 Shield=0;         // up to ZSWeapons::MaxShield
  float Cool=0;      // seconds until the current weapon can fire again
  float Loading=0;   // seconds of reload left, 0 when not reloading
  float DashWait=0;  // seconds until Q dash is ready

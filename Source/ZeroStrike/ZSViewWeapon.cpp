@@ -228,7 +228,7 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  }else if(FRotator(CVarPitch.GetValueOnGameThread(),CVarYaw.GetValueOnGameThread(),CVarRoll.GetValueOnGameThread())!=AppliedFix
   ||ParseOffset()!=AppliedOffset||CVarLength.GetValueOnGameThread()!=AppliedLength) Fit();
 
- const bool Shown=Runner->Slot==WeaponSlot;
+ const bool Shown=Runner->Weapon()==WeaponSlot;
  USceneComponent* Shape=Arms?static_cast<USceneComponent*>(Arms):static_cast<USceneComponent*>(Mesh);
  if(Shape->IsVisible()!=Shown){
   Shape->SetVisibility(Shown,true);

@@ -19,6 +19,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "InputCoreTypes.h"
 #include "ZSMenu.h"
+#include "ZSBuyMenu.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SWeakWidget.h"
 
@@ -52,17 +53,21 @@ FVector2D WorldToPx(const FVector& V){
  return FVector2D(V.Y/PxToCm+MapCentre.X,-V.X/PxToCm+MapCentre.Y);
 }
 
+// Competitive score and money (FZSEconomy), and the player's loadout and shield.
+// (HasDrill is the HUD's name for "a scored Competitive match with money".)
+void ReadEconomy(AZSHudPro::FView& V,const AZSMode* M,const AZSRunner* R){
+ const FZSEconomy& E=M->Econ;
+ V.HasDrill=M->Play==EZSPlay::Competitive;
+ V.Wins=E.Wins; V.Losses=E.Losses; V.Credits=E.Credits; V.Buy=E.Buy; V.Won=E.Won;
+ V.MatchDone=E.Complete(); V.Round=E.Round; V.Income=E.LastIncome; V.Pistol=E.PistolRound();
+ V.Shield=R->Shield; V.Gear[0]=R->Gear[0]; V.Gear[1]=R->Gear[1]; V.Hand=R->Slot;
+ V.BuyOpen=M->bBuyOpen;
+}
+
 // Fills the codex/gameplay-only parts of the view when those members exist. The
-// requires-expressions are checked per instantiation, so on main (no FZSDrill yet) the
-// branches compile away instead of failing.
+// requires-expressions are checked per instantiation, so the branches compile away on main.
 template<class TMode,class TRunner>
 void ReadOptional(AZSHudPro::FView& V,const TMode* M,const TRunner* R){
- if constexpr(requires{M->Drill.Wins; M->Drill.Buy; M->Drill.Shield; M->Drill.Complete();}){
-  const auto& D=M->Drill;
-  V.HasDrill=true;
-  V.Wins=D.Wins; V.Losses=D.Losses; V.Credits=D.Credits; V.Shield=D.Shield; V.Site=D.Site;
-  V.Buy=D.Buy; V.Hold=D.Hold; V.Link=D.Link; V.Won=D.Won; V.MatchDone=D.Complete();
- }
  if constexpr(requires{M->Zone;}) V.Zone=M->Zone;
  if constexpr(requires{R->Sensitivity; R->HipFOV; R->Motion;}){
   V.HasSettings=true; V.Sens=R->Sensitivity; V.Fov=R->HipFOV; V.Motion=R->Motion;
@@ -184,16 +189,18 @@ void AZSHudPro::DrawHUD(){
  V.Warmup=M->Warmup; V.Live=M->IsRoundLive(); V.Result=M->IsShowingResult();
  V.Clock=M->Clock; V.Left=M->Left; V.Total=M->Sentinels.Num(); V.RP=M->RP;
  V.Attempts=M->Attempts; V.Contacts=M->Contacts;
- V.HP=A->HP; V.Slot=FMath::Clamp(A->Slot,0,ZSWeapons::Count-1);
- V.Mag=A->Rounds[V.Slot]; V.Capacity=FMath::Max(1,ZSWeapons::List[V.Slot].Capacity);
+ V.HP=A->HP; V.Slot=FMath::Clamp(A->Weapon(),0,ZSWeapons::Count-1);  // weapon id in hand
+ V.Mag=A->Rounds[FMath::Clamp(A->Slot,0,1)]; V.Capacity=FMath::Max(1,ZSWeapons::List[V.Slot].Capacity);
  V.Loading=A->Loading; V.DashWait=A->DashWait; V.Cool=A->Cool; V.HitFlash=A->HitFlash; V.HurtFlash=A->HurtFlash;
  V.Speed=A->GetVelocity().Size2D(); V.Spread=A->Spread; V.Loc=A->GetActorLocation();
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
+ ReadEconomy(V,M,A);
  ReadOptional(V,M,A);
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
  Track(V,M,A);
  SyncMenu(M);
+ SyncBuy(M);
  if(V.MenuOpen) return;  // the Slate menu covers the screen
  DrawVignettes(V);
  DrawMinimap(V,M);
@@ -500,7 +507,7 @@ void AZSHudPro::DrawVitals(const FView& V){
  else HGrad(BX,HY,Fill,HH,FLinearColor(.78f,.76f,.72f,1),Bone);
  for(int32 I=1;I<4;++I) DrawRect(Alpha(Ink,1),BX+BW*I/4.f-1*S,HY,2*S,HH);
  Text(TEXT("HEALTH"),BX,Y+H-12*S,11*S,Dim,EAlign::Left,false);
- if(V.HasDrill&&(V.Warmup||V.Buy>0)) Text(FString::Printf(TEXT("$ %d"),V.Credits),BX+BW,Y+H-12*S,12*S,Gold,EAlign::Right);
+ if(V.HasDrill) Text(FString::Printf(TEXT("$ %d"),V.Credits),BX+BW,Y+H-12*S,12*S,Gold,EAlign::Right);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -566,13 +573,14 @@ void AZSHudPro::DrawWeapon(const FView& V){
   Text(TEXT("RELOADING"),X+26*S,Y+39*S,12*S,Alpha(Gold,.7f+.3f*FMath::Sin(V.T*12)));
  }else if(V.Mag==0) Text(TEXT("PRESS R TO RELOAD"),X+26*S,Y+39*S,12*S,Red);
 
- // Weapon slots, stacked above the panel.
- for(int32 I=0;I<ZSWeapons::Count;++I){
-  const bool On=I==V.Slot;
-  const float RY=Y-(ZSWeapons::Count-I)*28*S-8*S, RW=On?230*S:200*S, RX=V.W-22*S-RW;
+ // Carried weapons (1 sidearm, 2 primary), stacked above the panel; primary on top.
+ for(int32 I=0;I<2;++I){
+  const int32 Id=V.Gear[I];
+  const bool On=I==V.Hand&&Id>=0;
+  const float RY=Y-(2-(1-I))*28*S-8*S, RW=On?230*S:200*S, RX=V.W-22*S-RW;
   HGrad(RX,RY,RW,24*S,Alpha(Ink,0),Alpha(Ink,On?.85f:.55f));
   if(On) DrawRect(Gold,V.W-22*S-3*S,RY,3*S,24*S);
-  Text(ZSWeapons::List[I].Name,V.W-34*S,RY+12*S,On?14*S:12*S,On?Bone:Dim,EAlign::Right,On);
+  Text(Id>=0?FString(ZSWeapons::List[Id].Name):FString(TEXT("NO PRIMARY")),V.W-34*S,RY+12*S,On?14*S:12*S,On?Bone:Id>=0?Dim:Alpha(Dim,.5f),EAlign::Right,On);
   Text(FString::FromInt(I+1),RX+30*S,RY+12*S,11*S,On?Gold:Dim,EAlign::Centre);
  }
 }
@@ -657,12 +665,12 @@ void AZSHudPro::DrawCards(const FView& V){
   Text(Title,CX+26*S,CY+28*S,26*S,V.MatchDone?(V.Wins>V.Losses?Teal:Red):Bone);
   const FString Sub=V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   NO ENEMIES   -   CUT THE POWER AT ANY BREAKER"))
    :V.Play==3?FString(TEXT("5 LANES   -   TARGETS AT 10, 15, 20, 30, 40 M   -   THEY NEVER SHOOT BACK"))
-   :FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 3"):TEXT("2 MIN ROUNDS"));
+   :FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 7   -   BUY PHASE EVERY ROUND"):TEXT("2 MIN ROUNDS"));
   Text(Sub,CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);
 
   struct FBind {const TCHAR* Key; const TCHAR* What;};
-  static const FBind Binds[]={{TEXT("W A S D"),TEXT("MOVE")},{TEXT("SHIFT"),TEXT("WALK")},{TEXT("SPACE"),TEXT("JUMP")},{TEXT("Q"),TEXT("DASH")},
-                              {TEXT("1 2 3"),TEXT("WEAPONS")},{TEXT("R"),TEXT("RELOAD")},{TEXT("E"),TEXT("BREAKER / LINK")},{TEXT("CTRL"),TEXT("CROUCH")}};
+  static const FBind Binds[]={{TEXT("W A S D"),TEXT("MOVE")},{TEXT("SHIFT"),TEXT("WALK")},{TEXT("B"),TEXT("BUY MENU")},{TEXT("Q"),TEXT("DASH")},
+                              {TEXT("1 2"),TEXT("WEAPONS")},{TEXT("R"),TEXT("RELOAD")},{TEXT("E"),TEXT("BREAKER / LINK")},{TEXT("CTRL"),TEXT("CROUCH")}};
   for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Binds);++I){
    const float BX=CX+70*S+(I%4)*152*S, BY=CY+86*S+(I/4)*34*S;
    const float KW=KeyCap(Binds[I].Key,BX,BY,22*S);
@@ -683,30 +691,22 @@ void AZSHudPro::DrawCards(const FView& V){
   if(V.HasSettings)
    Text(FString::Printf(TEXT("+/-  SENS %.3f      [ ]  FOV %.0f      V  CAMERA MOTION %s"),V.Sens,V.Fov,V.Motion?TEXT("ON"):TEXT("OFF")),X,PY+32*S,11*S,Dim,EAlign::Centre,false);
  }
- if(V.Buy>0&&!V.Warmup){
-  const float W=560*S,H=150*S,CX=X-W/2,CY=118*S;
+ if(V.Buy>0&&!V.Warmup&&!V.BuyOpen){
+  // Buy phase: timer, credits, and the two keys that matter.
+  const float W=620*S,H=104*S,CX=X-W/2,CY=118*S;
   Panel(CX,CY,W,H,0,Alpha(Ink,.9f),Alpha(Ink,.72f));
   DrawRect(Gold,CX,CY,W,3*S);
-  Text(TEXT("BUY PHASE"),CX+22*S,CY+26*S,24*S,Bone);
-  Text(FString::Printf(TEXT("%ds"),FMath::CeilToInt(V.Buy)),CX+190*S,CY+28*S,18*S,Gold);
-  Text(FString::Printf(TEXT("$ %d"),V.Credits),CX+W-22*S,CY+26*S,24*S,Gold,EAlign::Right);
-  // Item tile: Light Shield, $400, key B (FZSDrill::Shop).
-  const bool Owned=V.Shield>0, Afford=V.Credits>=400;
-  const float TX=CX+22*S,TY=CY+50*S,TW=250*S,TH=74*S;
-  Panel(TX,TY,TW,TH,0,Alpha(FLinearColor(.06f,.1f,.14f,1),.9f),Alpha(FLinearColor(.03f,.05f,.07f,1),.9f));
-  Frame(TX,TY,TW,TH,1.5f*S,Owned?Alpha(Teal,.9f):Afford?Alpha(Bone,.35f):Alpha(Red,.4f));
-  Diamond(TX+34*S,TY+TH/2,18*S,FLinearColor(.3f,.6f,1,Owned?1:.6f));
-  Diamond(TX+34*S,TY+TH/2,10*S,Alpha(Ink,1));
-  Text(TEXT("LIGHT SHIELD"),TX+64*S,TY+22*S,15*S,Bone);
-  Text(TEXT("+50 ABSORB"),TX+64*S,TY+44*S,11*S,Dim,EAlign::Left,false);
-  Text(Owned?TEXT("OWNED"):TEXT("$ 400"),TX+TW-12*S,TY+22*S,13*S,Owned?Teal:Afford?Gold:Red,EAlign::Right);
-  if(!Owned) KeyCap(TEXT("B"),TX+TW-22*S,TY+50*S,20*S,Afford);
-  // Ready up.
-  const float RX=CX+W-22*S-240*S;
-  Panel(RX,TY,240*S,TH,0,Alpha(Teal,.18f),Alpha(Teal,.08f));
-  Frame(RX,TY,240*S,TH,1.5f*S,Alpha(Teal,.6f));
-  KeyCap(TEXT("F"),RX+34*S,TY+TH/2,26*S);
-  Text(TEXT("READY UP"),RX+60*S,TY+TH/2,18*S,Teal);
+  Text(V.Pistol?TEXT("PISTOL ROUND"):TEXT("BUY PHASE"),CX+22*S,CY+28*S,22*S,Bone);
+  Text(FString::Printf(TEXT("%ds"),FMath::CeilToInt(V.Buy)),CX+W/2,CY+28*S,22*S,V.Buy<=5?Red:Gold,EAlign::Centre);
+  Text(FString::Printf(TEXT("$ %d"),V.Credits),CX+W-22*S,CY+28*S,22*S,Gold,EAlign::Right);
+  // Time bar.
+  DrawRect(Alpha(Bone,.1f),CX+22*S,CY+50*S,W-44*S,3*S);
+  DrawRect(Gold,CX+22*S,CY+50*S,(W-44*S)*FMath::Clamp(V.Buy/FZSEconomy::BuySeconds,0.f,1.f),3*S);
+  const float KY=CY+78*S;
+  const float KW=KeyCap(TEXT("B"),CX+44*S,KY,26*S);
+  Text(TEXT("OPEN BUY MENU"),CX+44*S+KW/2+10*S,KY,14*S,Bone);
+  KeyCap(TEXT("F"),CX+W-176*S,KY,26*S);
+  Text(TEXT("READY UP"),CX+W-176*S+23*S,KY,14*S,Teal);
  }
 }
 
@@ -738,7 +738,7 @@ void AZSHudPro::DrawBanners(const FView& V){
   HGrad(X-BW/2,Y+38*S,BW/2,2*S,Alpha(Teal,0),Alpha(Teal,A)); HGrad(X,Y+38*S,BW/2,2*S,Alpha(Teal,A),Alpha(Teal,0));
   const int32 N=V.HasDrill?V.Wins+V.Losses+1:RoundNumber;
   Text(FString::Printf(TEXT("ROUND %d"),N),X,Y-10*S,(38+(1-In)*12)*S,Alpha(Bone,A),EAlign::Centre);
-  Text(V.HasDrill?TEXT("ELIMINATE THE SENTINELS OR LINK A SITE"):TEXT("ELIMINATE THE SENTINELS"),X,Y+22*S,13*S,Alpha(Teal,A),EAlign::Centre);
+  Text(TEXT("ELIMINATE THE SENTINELS"),X,Y+22*S,13*S,Alpha(Teal,A),EAlign::Centre);
  }
 
  // Result.
@@ -757,7 +757,10 @@ void AZSHudPro::DrawBanners(const FView& V){
   const FString Stats=V.Warmup?FString(TEXT("PRACTICE")):FString::Printf(TEXT("ELIMS %d      HITS %d / %d      ACCURACY %d%%      RP %s%d"),
    ResultKills,V.Contacts,V.Attempts,Acc,LastWon?TEXT("+"):TEXT("-"),LastWon?AZSMode::WinRP:AZSMode::LossRP);
   Text(Stats,X,Y+40*S,14*S,Alpha(C,A),EAlign::Centre);
-  if(V.HasDrill) Text(FString::Printf(TEXT("%d  -  %d"),V.Wins,V.Losses),X,Y+92*S,22*S,Alpha(Bone,A),EAlign::Centre);
+  if(V.HasDrill){
+   Text(FString::Printf(TEXT("%d  -  %d"),V.Wins,V.Losses),X,Y+92*S,22*S,Alpha(Bone,A),EAlign::Centre);
+   Text(FString::Printf(TEXT("+ $ %d   %s"),V.Income,LastWon?TEXT("ROUND WIN"):TEXT("LOSS BONUS")),X,Y+124*S,15*S,Alpha(Gold,A),EAlign::Centre);
+  }
  }
 }
 
@@ -797,6 +800,32 @@ void AZSHudPro::SyncMenu(AZSMode* M){
  }
 }
 
+// Buy menu: same idea, shown while AZSMode::bBuyOpen is true (B during the buy phase).
+void AZSHudPro::SyncBuy(AZSMode* M){
+ APlayerController* PC=GetOwningPlayerController();
+ UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+ if(!PC||!VP) return;
+ const bool Want=M&&M->bBuyOpen&&!M->bMenuOpen;
+ if(Want&&!Buy.IsValid()){
+  Buy=SNew(SZSBuyMenu,TWeakObjectPtr<AZSMode>(M));
+  BuyHost=SNew(SWeakWidget).PossiblyNullContent(Buy);
+  VP->AddViewportWidgetContent(BuyHost.ToSharedRef(),90);
+  FInputModeUIOnly In;
+  In.SetWidgetToFocus(Buy);
+  In.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+  PC->SetInputMode(In);
+  PC->bShowMouseCursor=true;
+ }else if(!Want&&Buy.IsValid()){
+  VP->RemoveViewportWidgetContent(BuyHost.ToSharedRef());
+  Buy.Reset(); BuyHost.Reset();
+  if(!Menu.IsValid()){
+   PC->bShowMouseCursor=false;
+   PC->SetInputMode(FInputModeGameOnly());
+   if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
+  }
+ }
+}
+
 void AZSHudPro::CloseMenuWidget(){
  if(UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr){
   if(MenuHost.IsValid()) VP->RemoveViewportWidgetContent(MenuHost.ToSharedRef());
@@ -812,5 +841,9 @@ void AZSHudPro::CloseMenuWidget(){
 
 void AZSHudPro::EndPlay(const EEndPlayReason::Type Reason){
  if(Menu.IsValid()) CloseMenuWidget();
+ if(Buy.IsValid()){
+  if(UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr) VP->RemoveViewportWidgetContent(BuyHost.ToSharedRef());
+  Buy.Reset(); BuyHost.Reset();
+ }
  Super::EndPlay(Reason);
 }

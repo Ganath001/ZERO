@@ -8,6 +8,7 @@
 class UFont;
 class SWidget;
 class SZSMenu;
+class SZSBuyMenu;
 class AZSMode;
 class AZSRunner;
 
@@ -24,10 +25,12 @@ class AZSRunner;
 //
 // Console: zs.ui.Crosshair 0 white, 1 cyan, 2 yellow, 3 red.
 //
-// The buy phase, objective drill and camera settings (FZSDrill, AZSMode::Zone, and
-// AZSRunner::Sensitivity / HipFOV / Motion) exist on codex/gameplay but not on main. The HUD
-// detects them at compile time (C++20 requires-expressions in ZSHudPro.cpp), so the same
-// file builds with or without them.
+// The buy menu (B in the buy phase) is another Slate widget (ZSBuyMenu.h), shown the same way.
+// Score, credits and the buy-phase card read AZSMode::Econ (ZSEconomy.h).
+//
+// The objective drill zone and camera settings (AZSMode::Zone, AZSRunner::Sensitivity /
+// HipFOV / Motion) exist on codex/gameplay but not on main. The HUD detects them at compile
+// time (C++20 requires-expressions in ZSHudPro.cpp), so the same file builds with or without.
 UCLASS()
 class AZSHudPro : public AHUD {
  GENERATED_BODY()
@@ -44,10 +47,12 @@ public:
   float Clock=0; int32 Left=0, Total=0, RP=0, Attempts=0, Contacts=0;
   int32 HP=0, Slot=0, Mag=0, Capacity=1; float Loading=0, DashWait=0, Cool=0, HitFlash=0, HurtFlash=0;
   float Speed=0, Yaw=0, Spread=0; FVector Loc=FVector::ZeroVector;
-  // From codex/gameplay when present.
+  // Competitive score and money (HasDrill: a Competitive match), plus codex/gameplay extras.
   bool HasDrill=false; int32 Wins=0, Losses=0, Credits=0, Shield=0, Zone=0, Site=0;
   float Buy=0, Hold=0, Link=0; bool Won=false, MatchDone=false;
   bool HasSettings=false; float Sens=0, Fov=0; bool Motion=false;
+  // Economy and loadout (FZSEconomy, AZSRunner::Gear). Slot above is the weapon id in hand.
+  int32 Round=0, Income=0, Gear[2]={0,4}, Hand=1; bool Pistol=false, BuyOpen=false;
  };
 
 private:
@@ -81,6 +86,9 @@ private:
  void DrawBanners(const FView& V);
  void SyncMenu(AZSMode* M);
  void CloseMenuWidget();
+ void SyncBuy(AZSMode* M);
+ TSharedPtr<SZSBuyMenu> Buy;
+ TSharedPtr<SWidget> BuyHost;
  TSharedPtr<SZSMenu> Menu;
  TSharedPtr<SWidget> MenuHost;
 
