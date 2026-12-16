@@ -1,4 +1,5 @@
 #include "ZSTactics.h"
+#include "ZSAudio.h"
 #include "ZSSentinel.h"
 #include "ZSMode.h"
 #include "ZSRunner.h"
@@ -327,6 +328,7 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode){
  FVector Origin=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Eye=P->EyeLocation();
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot); Q.AddIgnoredActor(P);
  if(W->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q)) return;  // lost the line
+ ZSAudio::EnemyShot(Bot,Origin);
  float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
  if(B.Mind.RollHit(Chance)){
   P->ReceiveHit(AZSSentinel::ShotDamage);

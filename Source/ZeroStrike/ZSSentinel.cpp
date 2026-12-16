@@ -4,6 +4,7 @@
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "ZSTactics.h"
+#include "ZSAudio.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
@@ -99,6 +100,7 @@ void AZSSentinel::Tick(float Dt){
  if(Sees&&Attack<=0){
   Attack=FMath::FRandRange(.95f,1.8f);
   FVector Origin=GetActorLocation()+FVector(0,0,60);
+  ZSAudio::EnemyShot(this,Origin);
   Player->ReceiveHit(ShotDamage);
   DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
  }

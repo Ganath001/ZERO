@@ -1,0 +1,22 @@
+#pragma once
+#include "CoreMinimal.h"
+
+// Weapon and hit sounds. Every sound is synthesised in code (ZSAudioSynth.h), rendered once
+// into memory the first time it's used, and replayed through a procedural sound wave, so the
+// game needs no audio assets. Call these from the game thread.
+namespace ZSAudio {
+ // The player's own shot for weapon slot 0..2 (ZSWeapons::List), heard in the head (2D).
+ void Shot(const UObject* Ctx,int32 Slot);
+ // Trigger click when firing an empty magazine.
+ void Dry(const UObject* Ctx);
+ // Reload sequence for the slot, timed to ZSWeapons::ReloadSeconds. Stops any reload playing.
+ void Reload(const UObject* Ctx,int32 Slot);
+ // Cuts a reload short (weapon switched mid-reload).
+ void StopReload();
+ // Weapon raised after switching.
+ void Equip(const UObject* Ctx);
+ // Hit confirmation for the shooter: tick, headshot dink, or kill confirm.
+ void Hit(const UObject* Ctx,bool bHeadshot,bool bKill);
+ // A sentinel's shot at a world position: 3D, falls off with distance, muffled behind walls.
+ void EnemyShot(const UObject* Ctx,const FVector& At);
+}
