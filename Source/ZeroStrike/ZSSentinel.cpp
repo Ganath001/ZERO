@@ -296,7 +296,14 @@ void AZSSentinel::AnimateBody(float Dt){
 
 void AZSSentinel::Tick(float Dt){
  Super::Tick(Dt);
- if(!bBodyTried){bBodyTried=true; BuildBody(); UZSSplit::Attach(this);}
+ if(!bBodyTried){
+  bBodyTried=true;
+  BuildBody();
+  UZSSplit::Attach(this);
+  // Free Roam can hide a slot before its visual components exist.
+  // Reapply visibility to the newly attached meshes on this first tick.
+  if(IsDown()) GetRootComponent()->SetVisibility(false,true);
+ }
  AnimateBody(Dt);
  if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
  UWorld* W=GetWorld();
