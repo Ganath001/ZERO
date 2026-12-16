@@ -1,4 +1,5 @@
 #include "ZSViewWeapon.h"
+#include "ZSForms.h"
 #include "ZSRunner.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -26,7 +27,7 @@ namespace {
  TAutoConsoleVariable<FString> CVarOffset(TEXT("zs.vm.Offset"),TEXT("0 0 0"),TEXT("Extra hip offset of the rifle view model: forward right up, in cm."));
 
  // Where the middle of the rifle sits at the hip, in camera space (forward, right, up).
- const FVector HipCenter(46,13.5,-15.5);
+ const FVector HipCenter(48,13.5,-12.5);
 
  FVector ParseOffset(){
   TArray<FString> P; CVarOffset.GetValueOnGameThread().ParseIntoArrayWS(P);
@@ -82,6 +83,7 @@ UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera)
  VW->Mesh->SetCastShadow(false);
  VW->Mesh->bOnlyOwnerSee=true;
  VW->Mesh->RegisterComponent();
+ ZSAttachGloves(Runner,VW->Pivot,false);
  // Per-slot dynamic instances so firing can brighten the veins ("ShotBoost", if the material has it).
  for(int32 i=0;i<VW->Mesh->GetNumMaterials();i++)
   if(UMaterialInterface* M=VW->Mesh->GetMaterial(i)) VW->Mesh->SetMaterial(i,UMaterialInstanceDynamic::Create(M,VW));
@@ -231,7 +233,7 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  const bool Shown=Runner->Weapon()==WeaponSlot;
  USceneComponent* Shape=Arms?static_cast<USceneComponent*>(Arms):static_cast<USceneComponent*>(Mesh);
  if(Shape->IsVisible()!=Shown){
-  Shape->SetVisibility(Shown,true);
+  Pivot->SetVisibility(Shown,true);
   Inspect=-1; Reload=Kick=0;
   if(Arms&&Shown) ArmsFitIn=2;  // measure the hand again in the current pose
  }
