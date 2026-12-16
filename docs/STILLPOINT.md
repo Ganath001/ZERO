@@ -15,9 +15,9 @@ The first Zero Strike map, built from `docs/stillpoint-reference.png`. The layou
 - Detail: wall panels with seams, a darker lower band and trim, corner pillars with caps, pipes with clamps along the outer wall and the big east rock, ceiling beams, light housings, crate lids, spawn numbers on the floor.
 - Camera look: bloom, vignette, ambient occlusion, light film grain, muted colour, and volumetric haze that catches the light.
 
-## Shelter look
+## Look
 
-Stillpoint is dressed as an original retro fallout-shelter: painted concrete with a teal lower band, cinder-block rock walls, riveted steel ribs, hazard-striped pillar bumpers, rusty and copper pipes, vinyl tile in the spawn rooms and sites, wooden crates / steel supply lockers / concrete barriers as cover (same footprints), a round vault door in each spawn room, and lockers, consoles, barrels and shelves along the walls. The materials come from the shelter kit and import by themselves on the first editor start; see `Tools/EnvKit/README.md`.
+Stillpoint is an underground research facility built from modelled, bevelled meshes (warm concrete, graphite, brushed titanium, teal accents, blast doors, observation windows, a reactor ring over B). See `Tools/EnvKit/README.md`. If you change the layout, re-run `Tools/EnvKit/bake_stillpoint.py` and the import script.
 
 ## Lighting events
 

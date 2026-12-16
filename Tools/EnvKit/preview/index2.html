@@ -1,0 +1,40 @@
+<!DOCTYPE html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script>window.NSH=+(new URLSearchParams(location.search).get("sh")||0)</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const looks=await (await fetch('looks2.json')).json();
+const files=await (await fetch('glb/list.json')).json();
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(1600,900); r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=1.0; r.outputColorSpace=THREE.SRGBColorSpace;
+r.shadowMap.enabled=true; r.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const S=new THREE.Scene(); S.background=new THREE.Color(0x0b0b0c); S.fog=new THREE.FogExp2(0x15181a,0.012);
+const pm=new THREE.PMREMGenerator(r); S.environment=pm.fromScene(new RoomEnvironment(),0.04).texture; S.environmentIntensity=0.35;
+const TL=new THREE.TextureLoader();
+const tex=(f,srgb,rep)=>{const t=TL.load(f);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;t.repeat.set(rep,rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+function mat(look){
+ if(look==='Glass') return new THREE.MeshPhysicalMaterial({color:0x8cc0c8,roughness:.03,metalness:0,transparent:true,opacity:.22,envMapIntensity:1.5});
+ const [set,tile,em]=looks[look]; const rep=100/tile; const orm=tex(`tex/T_${set}_ORM.png`,false,rep);
+ const m=new THREE.MeshStandardMaterial({map:tex(`look_${look}.jpg`,true,rep),normalMap:tex(`tex/T_${set}_N.png`,false,rep),normalScale:new THREE.Vector2(1,-1),roughnessMap:orm,metalnessMap:orm,aoMap:orm,aoMapIntensity:.7,roughness:1,metalness:1});
+ if(em){m.emissive=new THREE.Color(...em);m.emissiveIntensity=look==='Screen'?2.2:5;}
+ return m;
+}
+const ue2t=(x,y,z)=>[y/100,z/100,-x/100];
+const loader=new GLTFLoader();
+await Promise.all(files.map(f=>new Promise(res=>loader.load('glb/'+f,g=>{const look=f.slice(6,-4);g.scene.traverse(o=>{if(o.isMesh){o.material=mat(look);o.castShadow=look!=='Glass';o.receiveShadow=true;}});S.add(g.scene);res();}))));
+S.add(new THREE.HemisphereLight(0xc8ccd0,0x4a4540,0.35));
+const views={spawn:{p:[-1710,-3890,165],t:[2000,-3600,150]},door:{p:[-1300,-3890,170],t:[-2340,-3890,230]},
+ mid:{p:[-450,-500,165],t:[2600,-900,120]},siteA:{p:[-2400,1050,165],t:[-2250,3600,100]},
+ siteB:{p:[1000,-1500,165],t:[2475,-1728,430]},windowA:{p:[-2600,2100,165],t:[-3600,2100,230]},corridor:{p:[400,4300,165],t:[400,-2000,160]}};
+const v=views[location.hash.slice(1)||'spawn'];
+const cam=new THREE.PerspectiveCamera(72,16/9,.05,300);
+cam.position.set(...ue2t(...v.p)); cam.lookAt(new THREE.Vector3(...ue2t(...v.t)));
+const lights=[[128,650],[1022,350],[130,520],[75,420],[130,320],[200,130],[320,70],[440,250],[360,200],[560,170],[700,210],[810,280],[920,315],[1040,520],[1045,650],[950,760],[780,700],[800,820],[620,520],[520,450],[420,350],[440,600],[230,620],[340,735],[600,745],[685,600],[260,480],[470,390]].map(p=>[-(p[1]-470)*9,(p[0]-560)*9,555]);
+const ls=lights.map(l=>({l,d:Math.hypot(l[0]-v.p[0],l[1]-v.p[1])})).sort((a,b)=>a.d-b.d);
+ls.forEach((o,i)=>{const L=new THREE.PointLight(0xfff4e6,160*1.3,18,2); L.position.set(...ue2t(...o.l));
+ if(i<window.NSH){L.castShadow=true;L.shadow.mapSize.set(1024,1024);L.shadow.bias=-0.0008;L.shadow.radius=4;L.shadow.camera.near=.1;L.shadow.camera.far=18;} S.add(L);});
+r.render(S,cam); setTimeout(()=>{r.render(S,cam);window.DONE=1;},1500);
+</script></body></html>
