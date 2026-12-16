@@ -78,7 +78,6 @@ public:
 private:
  void UpdateCamera(float Dt,const FRotator& Look);
  void BuildPlaceholderGuns(UMaterialInterface* Mat);
- float Kick=0;  // stand-in gun recoil, cm
  float CamZ=0;              // camera height relative to the capsule centre, smoothed
  float StepPhase=0;         // advances by pi per footstep
  float BobAmount=0, Lean=0; // smoothed 0..1 bob strength and strafe lean (degrees)

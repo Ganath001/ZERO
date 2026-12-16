@@ -310,7 +310,6 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
-  Kick=FMath::Min(Kick+(Held.Sound==2?5.f:Held.Sound==1?1.6f:2.4f),6.f);
   ZSAudio::Shot(this,Held.Sound);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
@@ -375,9 +374,8 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const FVector2D Target(FMath::Clamp(float(D.Yaw)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f),FMath::Clamp(float(D.Pitch)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f));
   HandSway=FMath::Vector2DInterpTo(HandSway,Target,Dt,9.f);
   Hands->SetRelativeLocationAndRotation(
-   FVector(-Kick,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
-   FRotator(HandSway.Y*.7f+Kick*.6f,HandSway.X*1.2f,BobSide*1.5f));
-  Kick=FMath::FInterpTo(Kick,0.f,Dt,14.f);
+   FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
+   FRotator(HandSway.Y*.7f,HandSway.X*1.2f,BobSide*1.5f));
  }
  LastLook=Look;
 }
