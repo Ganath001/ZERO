@@ -46,4 +46,6 @@ def _first_tick(_dt):
 
 
 # Wait for the first editor tick so the asset registry and Slate are up.
-_handle = unreal.register_slate_post_tick_callback(_first_tick)
+# Asset factories need an editor world. Never run imports during standalone play.
+if '-game' not in unreal.SystemLibrary.get_command_line().lower().split():
+    _handle = unreal.register_slate_post_tick_callback(_first_tick)

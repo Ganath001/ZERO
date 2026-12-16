@@ -54,7 +54,7 @@ public:
  // Bullet tracer: a thin glowing rod shown for a moment after each shot. A real mesh, so it
  // shows in packaged builds too (debug lines are stripped from Shipping).
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Tracer;
- // Cube-built stand-in view model per weapon id (null for the AK-9), shown for the gun in hand.
+ // Presentation pivot per inventory item, with a legacy fallback.
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
  // Second body and body swapping (ZSSplit.h): X throws body 2, tap X again to warp into it.
  UPROPERTY() TObjectPtr<UZSSplit> Split;
@@ -99,6 +99,8 @@ private:
  int32 GaitIndex=INDEX_NONE;
  float KickHeight=0, KickSpeed=0;
  void UpdateCamera(float Dt,const FRotator& Look);
+ bool BuildFieldModels();
+ float HandTurn=0;
  void BuildPlaceholderGuns(UMaterialInterface* Mat);
  void ShowTracer(const FVector& From,const FVector& To);
  float TracerLife=0;   // seconds the tracer stays up
