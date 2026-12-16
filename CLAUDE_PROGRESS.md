@@ -140,3 +140,12 @@ Branch `claude/project-thread-xtah62`. **Not compiled or played yet** (no Unreal
 ### Needs from a real build
 - Compile, run the import script, play: check the rifle faces the right way (console fixes `zs.vm.*`, see `Tools/Vermillion/README.md`), ADS lines up, recoil/reload/inspect feel right, frame rate is fine.
 - The 114k-triangle mesh may want a lighter LOD later.
+
+## 2026-12-16: Human enemy bodies
+
+Branch `claude/project-thread-xtah62`. **Not compiled or played yet.**
+
+- Sentinels now draw an armoured human soldier (helmet with amber visor, respirator, chest armour, arms holding a carbine, legs with knee pads) from `Content/ZSModels/Sentinel.zsm`, built by Claude (generator script in project files `vermillion/wip-overhaul/enemy.js`). About 24k triangles, 8 parts.
+- `ZSModel.h/.cpp` loads `.zsm` files at runtime into `UProceduralMeshComponent`s, so nothing needs importing. Adds the `ProceduralMeshComponent` module and plugin.
+- `AZSSentinel` builds the body on its first tick, hides the old box and visor (the box keeps its collision, so hits and headshots work as before) and animates a walk cycle, breathing, lean and a hit flinch.
+- Materials: tinted engine basic material (no glow yet). If the soldier renders inside out, run `zs.model.FlipWinding 1` and restart Play, then tell Claude to flip the file.
