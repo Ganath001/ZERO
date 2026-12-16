@@ -5,6 +5,8 @@
 #include "ZSRunner.h"
 #include "ZSArena.h"
 #include "ZSLights.h"
+#include "ZSSplit.h"
+#include "ZSEcho.h"
 #include "Engine/World.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
@@ -51,6 +53,14 @@ bool UZSTactics::Drive(AZSSentinel* Bot,float Dt){
 
  // A jump in position means AZSMode reset the round and put the bot back on its spot.
  FVector Loc=Bot->GetActorLocation();
+ // A body swap moved it: not a new round. It holds from where it arrived.
+ if(UZSSplit* S=UZSSplit::Of(Bot)) if(S->bJustWarped){
+  S->bJustWarped=false;
+  if(B.bReady){
+   B.LastLocation=Loc; B.Path.clear(); B.RepathIn=0; B.bAtGoal=false; B.bHasPatrol=false;
+   B.Post=To2(Loc); B.StuckFor=0; B.LastLife=Bot->Life;
+  }
+ }
  if(!B.bReady||FVector::Dist2D(Loc,B.LastLocation)>300) Self->ResetBot(Bot,B,Mode);
  B.Speed=0;
 
@@ -242,8 +252,15 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
  B.bHurt=Bot->Life<B.LastLife;
  if(B.bHurt){B.Intel.bValid=true;B.Intel.Time=Now;B.Intel.Pos=Them;}
 
- bool Sees=Player->HP>0&&CanSee(Bot,B,Mode);  // a downed player (bomb still ticking) is ignored
+ bool Sees=Player->HP>0&&CanSee(Bot,B,Player->EyeLocation(),Player);  // a downed player (bomb still ticking) is ignored
+ // Can't see the player: the player's second body standing somewhere is a target too.
+ AZSEcho* Target=nullptr;
+ if(!Sees&&Player->HP>0) if(AZSEcho* E=UZSSplit::EchoOf(Player)) if(CanSee(Bot,B,E->EyeLocation(),E)){
+  Target=E; Sees=true;
+  PL=E->GetActorLocation(); Them=To2(PL); Dist=(float)FVector::Dist2D(Pos,PL);
+ }
  B.Mind.Tick(Dt,Sees);
+ RunSplit(Bot,B,Mode,Sees,Target);
  if(Sees){
   B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=Them;
   if(B.Mind.Visible>.5f){Squad=B.Intel;}  // callout after half a second of contact
@@ -311,13 +328,13 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
    bool Settling=B.Mind.FireWait<.2f&&B.Mind.ReactLeft<.2f;
    if(!Settling) Step(Bot,B,Side*B.StrafeDir*StrafeSpeed,Dt);
   }
-  Fire(Bot,B,Mode);
+  Fire(Bot,B,Mode,Target);
   break;}
  case EZSBotState::Retreat:
   if(B.bHasCover&&MoveTo(Bot,B,B.Cover,RunSpeed,Dt)) LookDir=To3(B.Cover-Me,0).GetSafeNormal2D();
   else LookDir=(PL-Pos).GetSafeNormal2D();
   if(B.bHasCover&&FZSNavPoint::Dist(Me,B.Cover)<120) B.Post=B.Cover;  // hold from cover
-  if(Sees) Fire(Bot,B,Mode);
+  if(Sees) Fire(Bot,B,Mode,Target);
   break;
  case EZSBotState::Investigate:
  case EZSBotState::Flank:{
@@ -364,7 +381,7 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
    if(Base.IsNearlyZero()) Base=B.WatchDir;
    LookDir=Base.RotateAngleAxis(FMath::Sin((float)Now*.6f+Bot->Index*1.3f)*25,FVector::UpVector);
   }
-  if(Sees) Fire(Bot,B,Mode);
+  if(Sees) Fire(Bot,B,Mode,Target);
   break;
  }
  Face(Bot,LookDir,Dt,B.Mind.State==EZSBotState::Engage?540:300);
@@ -372,12 +389,84 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
 }
 
 // ---------------------------------------------------------------------------------------
+// Body swap (ZSSplit.h)
+// ---------------------------------------------------------------------------------------
+
+// Where a bot puts its second body this round. Defending: on the other site from its post, so
+// the squad can collapse onto either site. Attacking: part way along the route to the target
+// site, a forward point to rotate through.
+bool UZSTactics::EchoSpot(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode,FVector& Feet,float& Yaw) const {
+ UZSSplit* S=UZSSplit::Of(Bot);
+ if(!S) return false;
+ FZSNavPoint Goal;
+ if(Mode->PlayerAttacks()){
+  const FZSNavPoint Far=FZSNavPoint::Dist(B.Post,Sites[0])>FZSNavPoint::Dist(B.Post,Sites[1])?Sites[0]:Sites[1];
+  // Spread the bodies round the site so they don't stack.
+  const float Angle=Bot->Index*72.f+FMath::FRandRange(-20.f,20.f), R=FMath::FRandRange(250.f,650.f);
+  const FVector Off=FRotator(0,Angle,0).RotateVector(FVector(R,0,0));
+  Goal=Far+FZSNavPoint((float)Off.X,(float)Off.Y);
+ }else{
+  const FZSNavPoint Site=Sites[FMath::Clamp(Mode->BotSite,0,1)];
+  std::vector<FZSNavPoint> Route;
+  Goal=B.Post+(Site-B.Post)*.45f;
+  if(Nav.FindPath(B.Post,Site,Route)&&Route.size()>2) Goal=Route[Route.size()*45/100];
+ }
+ const int32 Cell=Nav.NearestWalkable(Goal,600);
+ if(Cell<0) return false;
+ const FZSNavPoint At=Nav.Centre(Cell);
+ // Stand it on the floor there.
+ const float Z=(float)S->OwnerFeet().Z;
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSEchoSpot),false,Bot);
+ if(Mode->Player) Q.AddIgnoredActor(Mode->Player);
+ for(TObjectPtr<AZSSentinel> O:Mode->Sentinels) if(O) Q.AddIgnoredActor(O);
+ FHitResult H;
+ if(!GetWorld()->LineTraceSingleByChannel(H,To3(At,Z+150),To3(At,Z-400),ECC_Visibility,Q)) return false;
+ Feet=H.ImpactPoint+FVector(0,0,1);
+ // Face the way attackers come in (toward the player's spawn when defending, the site when attacking).
+ const FVector Toward=Mode->PlayerAttacks()?ZSArena::PlayerStart:To3(Sites[FMath::Clamp(Mode->BotSite,0,1)],Feet.Z);
+ Yaw=(float)(Toward-Feet).GetSafeNormal2D().Rotation().Yaw;
+ return true;
+}
+
+void UZSTactics::RunSplit(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,AZSEcho* Target){
+ UZSSplit* S=UZSSplit::Of(Bot);
+ if(!S||!S->Enabled()) return;
+ FZSSplitRules& R=S->Rules;
+ // First live moment of the round: place body 2 (once; a lost body stays lost).
+ if(R.Echo==EZSEcho::Ready){
+  FVector Feet; float Yaw=0;
+  if(EchoSpot(Bot,B,Mode,Feet,Yaw)) S->Place(Feet,Yaw);
+  return;
+ }
+ if(!R.CanSwap()||!S->Echo||!S->Echo->IsUp()||S->SinceBotSwap<8) return;
+ // Never while carrying the bomb or defusing it.
+ if(Mode->Bomb.State==EZSBomb::Carried&&Mode->Bomb.Carrier==Bot->Index) return;
+ if(Bot->Index==DefuserIndex) return;
+ const FZSNavPoint Me=To2(Bot->GetActorLocation()), There=To2(S->Echo->Feet());
+ auto Closer=[&](const FZSNavPoint& G,float By){return FZSNavPoint::Dist(There,G)+By<FZSNavPoint::Dist(Me,G);};
+ bool bGo=false;
+ // Escape: badly hurt, and body 2 is healthier and away from the fight.
+ const int32 EchoHP=R.EchoHP;
+ if(Bot->Life<B.Mind.Tune.RetreatHealth&&EchoHP>Bot->Life+30&&B.Mind.SinceHurt<2.f) bGo=true;
+ else if(!Sees){
+  if(Mode->Bomb.IsPlanted()) bGo=Closer(To2(Mode->BombLocation()),1200);        // retake / guard the plant
+  else if(!Mode->PlayerAttacks()) bGo=Closer(Sites[FMath::Clamp(Mode->BotSite,0,1)],1500);  // push the site
+  if(!bGo){
+   // Rotate to a fresh callout.
+   const FZSIntel K=Known(B);
+   const double Now=GetWorld()->GetTimeSeconds();
+   if(K.bValid&&Now-K.Time<6) bGo=Closer(K.Pos,1500);
+  }
+ }
+ if(bGo&&S->StartSwap()) S->SinceBotSwap=0;
+}
+
+// ---------------------------------------------------------------------------------------
 // Perception and shooting
 // ---------------------------------------------------------------------------------------
 
-bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode) const {
- AZSRunner* P=Mode->Player;
- FVector Eye=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Target=P->EyeLocation();
+bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,const FVector& Target,const AActor* Ignore) const {
+ FVector Eye=Bot->GetActorLocation()+FVector(0,0,EyeOffset);
  float D=(float)FVector::Dist2D(Eye,Target);
  if(D>ViewRange) return false;
  // A player standing in a blacked-out circuit is only visible up close (ZSLights).
@@ -389,22 +478,25 @@ bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode) const
  bool Tracking=B.Mind.Visible>0;  // already locked on: keep tracking as it turns
  if(!InCone&&!Tracking&&D>CloseSense) return false;
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSight),false,Bot);
- Q.AddIgnoredActor(P);
+ Q.AddIgnoredActor(Ignore);
  return !GetWorld()->LineTraceTestByChannel(Eye,Target,ECC_Visibility,Q);
 }
 
-void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode){
+void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,AZSEcho* AtEcho){
  if(!B.Mind.TryFire()) return;
  AZSRunner* P=Mode->Player;
  UWorld* W=GetWorld();
- FVector Origin=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Eye=P->EyeLocation();
- FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot); Q.AddIgnoredActor(P);
+ if(AtEcho&&!AtEcho->IsUp()) return;
+ FVector Origin=Bot->GetActorLocation()+FVector(0,0,EyeOffset), Eye=AtEcho?AtEcho->EyeLocation():P->EyeLocation();
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSShot),false,Bot);
+ if(AtEcho) Q.AddIgnoredActor(AtEcho); else Q.AddIgnoredActor(P);
  if(W->LineTraceTestByChannel(Origin,Eye,ECC_Visibility,Q)) return;  // lost the line
  ZSAudio::EnemyShot(Bot,Origin);
  Bot->OnFired();
- float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
+ float Chance=FZSBotMind::HitChance((float)FVector::Dist(Origin,Eye),AtEcho?0.f:(float)P->GetVelocity().Size2D(),B.Speed,B.Mind.Visible,B.Mind.Tune.Skill,B.Mind.SinceHurt<.35f);
  if(B.Mind.RollHit(Chance)){
-  P->ReceiveHit(AZSSentinel::ShotDamage);
+  if(AtEcho) AtEcho->TakeShot(AZSSentinel::ShotDamage,Eye-FVector(0,0,40));
+  else P->ReceiveHit(AZSSentinel::ShotDamage);
   DrawDebugLine(W,Origin,Eye-FVector(0,0,25),FColor::Red,false,.12f,0,2);
  }else{
   // A near miss the player can see go past.

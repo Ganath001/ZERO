@@ -128,3 +128,16 @@ void ZSAudio::BombBlast(const UObject* Ctx,const FVector& At){
  Play(Ctx,ESfx::BombBlast,1.f,false,&At);
  Play(Ctx,ESfx::BombBlast,.45f,false);  // felt everywhere on the map, not only near it
 }
+
+void ZSAudio::WarpOut(const UObject* Ctx,const FVector& At,bool bOwn){
+ if(bOwn) Play(Ctx,ESfx::WarpOut,.8f,false); else Play(Ctx,ESfx::WarpOut,1.f,false,&At);
+}
+void ZSAudio::WarpIn(const UObject* Ctx,const FVector& At,bool bOwn){
+ if(bOwn) Play(Ctx,ESfx::WarpIn,.85f,false); else Play(Ctx,ESfx::WarpIn,1.f,false,&At);
+}
+void ZSAudio::EchoThrow(const UObject* Ctx,const FVector& At,bool bOwn){
+ if(bOwn) Play(Ctx,ESfx::EchoThrow,.6f,true); else Play(Ctx,ESfx::EchoThrow,.9f,true,&At);
+}
+void ZSAudio::EchoReady(const UObject* Ctx,bool bOwn){ if(bOwn) Play(Ctx,ESfx::EchoReady,.45f,false); }
+void ZSAudio::EchoForm(const UObject* Ctx,const FVector& At){ Play(Ctx,ESfx::EchoForm,.9f,false,&At); }
+void ZSAudio::EchoShatter(const UObject* Ctx,const FVector& At){ Play(Ctx,ESfx::EchoShatter,1.f,false,&At); }

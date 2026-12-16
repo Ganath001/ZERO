@@ -32,4 +32,12 @@ namespace ZSAudio {
  void BombDefused(const UObject* Ctx);
  void DefuseStart(const UObject* Ctx);
  void BombBlast(const UObject* Ctx,const FVector& At);
+ // Body swap (ZSSplit.h). bOwn: the player's own (heard in the head); otherwise placed at At.
+ void WarpOut(const UObject* Ctx,const FVector& At,bool bOwn);
+ void WarpIn(const UObject* Ctx,const FVector& At,bool bOwn);
+ void EchoThrow(const UObject* Ctx,const FVector& At,bool bOwn);
+ void EchoReady(const UObject* Ctx,bool bOwn);
+ // Always placed in the world.
+ void EchoForm(const UObject* Ctx,const FVector& At);
+ void EchoShatter(const UObject* Ctx,const FVector& At);
 }

@@ -5,6 +5,7 @@
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "ZSTactics.h"
+#include "ZSSplit.h"
 #include "ZSAudio.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -38,6 +39,7 @@ void AZSSentinel::ResetForRound(){
  GetRootComponent()->SetVisibility(true,true);
  SetActorEnableCollision(true);
  bHunting=bHasLastSeen=false; Held=0; Repath=0; Route.Reset();
+ if(UZSSplit* S=UZSSplit::Of(this)) S->ResetRound();
 }
 
 bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice){
@@ -45,6 +47,8 @@ bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractic
  Life-=Damage*(ImpactPoint.Z>HeadHeight?2:1);
  if(bPractice) Life=100;  // practice targets never go down
  else{bHunting=true;}     // getting shot gives the bot a reason to move
+ // Killed with its second body standing: it warps into that body (ZSSplit.h) and fights on.
+ if(Life<=0&&!bPractice) if(UZSSplit* S=UZSSplit::Of(this)) if(const int32 Arrive=S->EscapeDeath()){Life=Arrive; return false;}
  if(Life>0) return false;
  SetActorEnableCollision(false);
  if(Soldier&&ZSAssets::Enemy().Get(ZSAssets::EAnim::Death)){
@@ -246,7 +250,7 @@ void AZSSentinel::AnimateBody(float Dt){
 
 void AZSSentinel::Tick(float Dt){
  Super::Tick(Dt);
- if(!bBodyTried){bBodyTried=true; BuildBody();}
+ if(!bBodyTried){bBodyTried=true; BuildBody(); UZSSplit::Attach(this);}
  AnimateBody(Dt);
  if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
  UWorld* W=GetWorld();

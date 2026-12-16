@@ -15,6 +15,8 @@
 #include "ZSAudio.h"
 #include "ZSMovement.h"
 #include "ZSSettings.h"
+#include "ZSSplit.h"
+#include "ZSEcho.h"
 #include "Components/CapsuleComponent.h"
 #include "HAL/IConsoleManager.h"
 
@@ -108,6 +110,7 @@ void AZSRunner::BeginPlay(){
   }
  }
 
+ Split=UZSSplit::Attach(this);
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->BeginSession(this);
 }
 
@@ -190,6 +193,7 @@ void AZSRunner::ResetForRound(){
  Dip=DipVel=Spread=0; bWasFalling=false; FallSpeed=0;
  for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
  Slot=Gear[1]>=0?1:0;
+ if(Split) Split->ResetRound();  // body 2 is taken back; both bodies are fresh
 }
 
 void AZSRunner::SetLoadout(bool bWithRifle){
@@ -214,6 +218,8 @@ void AZSRunner::ReceiveHit(int32 Damage){
  Shield-=Soaked;
  HP=FMath::Max(0,HP-(Damage-Soaked));
  HurtFlash=.2f;
+ // A lethal hit with body 2 standing: you warp into it and this body is gone for the round.
+ if(HP<=0&&Split) if(const int32 Arrive=Split->EscapeDeath()) HP=Arrive;
 }
 
 FVector AZSRunner::EyeLocation() const {
@@ -343,7 +349,8 @@ void AZSRunner::Tick(float Dt){
  // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
  // Clicking while the magazine is being reloaded gives a dry trigger click.
  // No shooting during the buy phase, nor for a moment after the buy menu closes.
- const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase()&&!bPlanting;
+ const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase()&&!bPlanting
+  &&!(Split&&Split->Rules.Phase==1);  // no shots during a body swap's wind-up
  if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
@@ -360,6 +367,13 @@ void AZSRunner::Tick(float Dt){
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup);
     ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
     if(bDown) Mode->OnSentinelDown();
+   }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
+    // A sentinel's second body: it can be shot down (yours only blocks the shot).
+    if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
+     Mode->Contacts++; HitFlash=.14f;
+     const bool bGone=Echo->TakeShot(Held.Damage,H.ImpactPoint);
+     ZSAudio::Hit(this,false,bGone);
+    }
    }
   }
  }

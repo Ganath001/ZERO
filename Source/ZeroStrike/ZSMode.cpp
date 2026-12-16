@@ -369,6 +369,16 @@ void AZSMode::DropBomb(){
  ZSAudio::Equip(this);
 }
 
+void AZSMode::DropCarriedBomb(const AActor* Carrier,const FVector& Feet){
+ if(!Carrier||Bomb.State!=EZSBomb::Carried) return;
+ const bool bPlayer=Carrier==Player&&Bomb.Carrier<0&&PlayerAttacks();
+ const auto* Bot=Cast<AZSSentinel>(Carrier);
+ if(!bPlayer&&!(Bot&&Bot->Index==Bomb.Carrier)) return;
+ ShowBomb(FloorUnder(Feet+FVector(0,0,40)));
+ Bomb.Drop();
+ DropAge=0;
+}
+
 void AZSMode::UpdateCarry(float Dt){
  DropAge+=Dt;
  // A sentinel carrying the bomb: it drops where it falls, or plants once it has held still on
