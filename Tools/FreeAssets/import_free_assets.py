@@ -19,7 +19,7 @@ import os
 import shutil
 import unreal
 
-VERSION = 1
+VERSION = 2
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 CONTENT = os.path.join(PROJECT, "Content")
 ENGINE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.engine_dir())

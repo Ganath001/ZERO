@@ -45,3 +45,35 @@ if not assets.does_asset_exist(folder + "/M_Azure"):
     if not assets.save_loaded_asset(mat, False):
         raise RuntimeError("Could not save M_Azure.")
 u.log("Zero Strike: Azure ready on " + mesh.skeleton.get_path_name())
+
+# Lit version: her painted vertex colours as albedo under the level's lights, so she is shaded
+# like everything else instead of a flat, dark silhouette. A faint magenta Fresnel rim keeps her
+# readable against dark walls.
+if not assets.does_asset_exist(folder + "/M_VeilLit"):
+    lib = u.MaterialEditingLibrary
+    lit = tools.create_asset("M_VeilLit", folder, u.Material, u.MaterialFactoryNew())
+    lit.set_editor_property("two_sided", True)
+    lit.set_editor_property("used_with_skeletal_mesh", True)
+    vertex = lib.create_material_expression(lit, u.MaterialExpressionVertexColor, -700, 0)
+    gain = lib.create_material_expression(lit, u.MaterialExpressionConstant, -700, 160)
+    gain.set_editor_property("r", 1.6)
+    albedo = lib.create_material_expression(lit, u.MaterialExpressionMultiply, -450, 0)
+    lib.connect_material_expressions(vertex, "", albedo, "A")
+    lib.connect_material_expressions(gain, "", albedo, "B")
+    clamp = lib.create_material_expression(lit, u.MaterialExpressionSaturate, -250, 0)
+    lib.connect_material_expressions(albedo, "", clamp, "")
+    lib.connect_material_property(clamp, "", u.MaterialProperty.MP_BASE_COLOR)
+    rough = lib.create_material_expression(lit, u.MaterialExpressionConstant, -450, 220)
+    rough.set_editor_property("r", 0.48)
+    lib.connect_material_property(rough, "", u.MaterialProperty.MP_ROUGHNESS)
+    fres = lib.create_material_expression(lit, u.MaterialExpressionFresnel, -700, 380)
+    fres.set_editor_property("exponent", 4.0)
+    rim = lib.create_material_expression(lit, u.MaterialExpressionConstant3Vector, -700, 520)
+    rim.set_editor_property("constant", u.LinearColor(0.9, 0.08, 0.45, 1.0))
+    glow = lib.create_material_expression(lit, u.MaterialExpressionMultiply, -450, 420)
+    lib.connect_material_expressions(fres, "", glow, "A")
+    lib.connect_material_expressions(rim, "", glow, "B")
+    lib.connect_material_property(glow, "", u.MaterialProperty.MP_EMISSIVE_COLOR)
+    if not assets.save_loaded_asset(lit, False):
+        raise RuntimeError("Could not save M_VeilLit.")
+u.log("Zero Strike: Veil lit material ready")

@@ -9,8 +9,8 @@ import os
 import runpy
 import unreal
 
-KIT_VERSION = 3        # photo materials with instancing and no invalid mask sampler
-FREE_VERSION = 1       # must match VERSION in import_free_assets.py
+KIT_VERSION = 4        # weathered photo sets, grime / floor dirt / soot / edge wear, anti-tiling
+FREE_VERSION = 2       # must match VERSION in import_free_assets.py (2: plant-room clutter and ducts)
 
 _PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 _SAVED = os.path.join(_PROJECT, "Saved", "ZeroStrike")
@@ -40,7 +40,9 @@ def _first_tick(_dt):
     _step("installing Stillpoint architecture", architecture, "stillpoint_arch_v2.done")
     _step("adding free characters, weapons and props", _FREE, "free_assets_v%d.done" % FREE_VERSION)
     veil = os.path.join(_PROJECT, "Art", "Veil", "import_veil.py")
-    _step("building Veil from the rigged FBX", veil, "veil_azure_v1.done")
+    _step("building Veil from the rigged FBX", veil, "veil_azure_v2.done")
+    bevel = os.path.join(_PROJECT, "Tools", "Bevel", "import_bevel.py")
+    _step("importing the bevelled shape kit", bevel, "bevel_kit_v1.done")
     vfx = os.path.join(_PROJECT, "Tools", "VFX", "build_vfx.py")
     _step("building effect materials (impacts, smoke, muzzle flash, screen effects)", vfx, "vfx_v1.done")
 

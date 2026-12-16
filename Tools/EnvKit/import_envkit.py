@@ -28,16 +28,17 @@ tools = unreal.AssetToolsHelpers.get_asset_tools()
 
 # name: (texture set, paint tint sRGB hex, tile size in cm, emissive linear rgb)
 LOOKS = {
-    "WallPaint":    ("ShelterWall", 0xd9cfb2, 300, None),   # cream upper wall
-    "WallBand":     ("ShelterWall", 0x64918a, 285, None),   # teal lower band, classic shelter two-tone
-    "CinderBlock":  ("CinderBlock", 0xcfc6ae, 200, None),
-    "Concrete":     ("Concrete", 0xfff2dc, 315, None),
-    "ConcreteDark": ("Concrete", 0xaaa39a, 360, None),       # ceiling
-    "FloorTile":    ("FloorTile", 0xffffff, 200, None),
-    "SteelGrey":    ("RivetSteel", 0x6c7177, 100, None),
-    "SteelBlue":    ("RivetSteel", 0x34587a, 100, None),     # shelter-door blue
-    "SteelYellow":  ("RivetSteel", 0xc8971c, 100, None),     # vault yellow
-    "SteelMint":    ("RivetSteel", 0x7fa596, 100, None),     # lockers, terminals
+    # Weathered photo scans (Poly Haven CC0). Tints stay light so each scan keeps its own grime.
+    "WallPaint":    ("GrimeWall", 0xf2ead8, 340, None),     # stained, water-marked painted concrete
+    "WallBand":     ("PaintBand", 0xc8ddd6, 260, None),     # chipped teal paint lower band
+    "CinderBlock":  ("Brick", 0xf0e8d8, 260, None),         # painted, worn brick on the rock masses
+    "Concrete":     ("GarageFloor", 0xe8e2d8, 420, None),   # oil-stained concrete floor
+    "ConcreteDark": ("Ceiling", 0xb8b4ac, 420, None),       # ceiling slab
+    "FloorTile":    ("FloorTile", 0xd8d4cc, 200, None),
+    "SteelGrey":    ("PlateSteel", 0xc4c8cc, 160, None),
+    "SteelBlue":    ("BluePlate", 0xffffff, 200, None),     # shelter-door blue
+    "SteelYellow":  ("RivetSteel", 0xc8971c, 100, None),    # vault yellow
+    "SteelMint":    ("GreenSteel", 0xd8e8dc, 180, None),    # lockers, terminals
     "Rust":         ("Rust", 0xffffff, 100, None),
     "Copper":       ("Rust", 0xd99a6a, 100, None),
     "Wood":         ("Wood", 0xffffff, 100, None),
@@ -45,6 +46,28 @@ LOOKS = {
     "Screen":       ("Concrete", 0x101410, 100, (0.15, 1.0, 0.35)),   # green CRT glow
     "LampAmber":    ("Concrete", 0x302010, 100, (1.0, 0.55, 0.15)),
 }
+
+# Weathering on top of every look: large-scale stains from a damaged-concrete scan (G), dirt
+# creeping up walls from the floor, soot under the ceiling, worn paint on the chamfers of the
+# bevel kit (vertex colour R, with G=0 marking kit meshes), and a second, larger sample of the
+# base colour (BC2) blended by the stain map's brightness to break up tiling.
+WEATHER_HLSL = """
+float3 a = abs(VN);
+float vert = 1 - saturate((a.z - 0.5) * 4);
+float lum = dot(G, float3(0.3, 0.59, 0.11));
+float stain = saturate((0.5 - lum) * 2.4) * GrimeAmt;
+float macro = saturate((lum - 0.3) * 2.5);
+float3 c = lerp(BC, BC2, macro * 0.55);
+float floorD = vert * saturate(1 - (WP.z - FloorZ) / 80) * FloorDirt;
+float soot = vert * saturate((WP.z - 400) / 200) * Soot;
+float edge = VC.r * (1 - VC.g);
+float wear = edge * saturate(lum * 2.2 - 0.35) * EdgeWear;
+float lc = dot(c, float3(0.3, 0.59, 0.11));
+c = lerp(c, float3(lc, lc, lc) * 1.25 + 0.1, wear);
+c *= (1 - 0.6 * stain) * (1 - 0.5 * floorD) * (1 - 0.5 * soot);
+float r = saturate(R * RoughMul + 0.22 * stain + 0.18 * floorD - 0.2 * wear);
+return float4(c, r);
+"""
 
 UV_HLSL = """
 float3 a = abs(VN);
@@ -155,7 +178,52 @@ def build_master(defaults):
     mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, -200)
     mel.connect_material_expressions(bc, "RGB", mul, "A")
     mel.connect_material_expressions(tint, "", mul, "B")
-    mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # Anti-tiling: the same base colour again at about 3.4x the size, offset.
+    uv2 = custom(mat, "return UV * 0.29 + float2(0.37, 0.61);", ["UV"],
+                 unreal.CustomMaterialOutputType.CMOT_FLOAT2, -1000, -600)
+    mel.connect_material_expressions(uv, "", uv2, "UV")
+    bc2 = tex_param(mat, "BaseColorTex", defaults["BC"], unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, -600)
+    mel.connect_material_expressions(uv2, "", bc2, "UVs")
+    mul2 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, -500)
+    mel.connect_material_expressions(bc2, "RGB", mul2, "A")
+    mel.connect_material_expressions(tint, "", mul2, "B")
+
+    # Grime map, world-projected at a large scale so stains don't repeat with the base texture.
+    gscale = scalar(mat, "GrimeScale", 900.0, -1400, -800)
+    guv = custom(mat, UV_HLSL, ["WP", "VN", "T"], unreal.CustomMaterialOutputType.CMOT_FLOAT2, -1100, -800)
+    mel.connect_material_expressions(wp, "", guv, "WP")
+    mel.connect_material_expressions(vn, "", guv, "VN")
+    mel.connect_material_expressions(gscale, "", guv, "T")
+    grime = tex_param(mat, "GrimeTex", defaults["Grime"], unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, -900)
+    mel.connect_material_expressions(guv, "", grime, "UVs")
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -800, -1100)
+
+    weather = custom(mat, WEATHER_HLSL, ["BC", "BC2", "G", "R", "VC", "WP", "VN", "GrimeAmt", "FloorDirt",
+                                         "Soot", "EdgeWear", "RoughMul", "FloorZ"],
+                     unreal.CustomMaterialOutputType.CMOT_FLOAT4, 0, -400)
+    mel.connect_material_expressions(mul, "", weather, "BC")
+    mel.connect_material_expressions(mul2, "", weather, "BC2")
+    mel.connect_material_expressions(grime, "RGB", weather, "G")
+    mel.connect_material_expressions(orm, "G", weather, "R")
+    mel.connect_material_expressions(vc, "", weather, "VC")
+    mel.connect_material_expressions(wp, "", weather, "WP")
+    mel.connect_material_expressions(vn, "", weather, "VN")
+    for i, (pname, v) in enumerate([("GrimeAmount", 0.7), ("FloorDirt", 0.8), ("Soot", 0.6),
+                                    ("EdgeWear", 1.0), ("RoughnessScale", 1.0), ("FloorZ", 0.0)]):
+        p = scalar(mat, pname, v, -400, -1400 + 120 * i)
+        mel.connect_material_expressions(p, "", weather, ["GrimeAmt", "FloorDirt", "Soot", "EdgeWear",
+                                                         "RoughMul", "FloorZ"][i])
+    rgb = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, 300, -400)
+    rgb.set_editor_property("r", True); rgb.set_editor_property("g", True); rgb.set_editor_property("b", True)
+    rgb.set_editor_property("a", False)
+    mel.connect_material_expressions(weather, "", rgb, "")
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, 300, -250)
+    for ch in "rgb":
+        rough.set_editor_property(ch, False)
+    rough.set_editor_property("a", True)
+    mel.connect_material_expressions(weather, "", rough, "")
+    mel.connect_material_property(rgb, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     strength = scalar(mat, "NormalStrength", 1.0, -800, 1100)
     nws = custom(mat, NORMAL_HLSL, ["Nt", "VN", "S"], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -400, 0)
@@ -165,7 +233,7 @@ def build_master(defaults):
     mel.connect_material_property(nws, "", unreal.MaterialProperty.MP_NORMAL)
 
     mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    mel.connect_material_property(orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
 
     emis = vector(mat, "EmissiveColor", (0, 0, 0, 1), -400, 1100)
@@ -192,7 +260,7 @@ def run():
             assets.make_directory(d)
 
     sets = {}
-    with unreal.ScopedSlowTask(40, "Importing Stillpoint shelter kit") as task:
+    with unreal.ScopedSlowTask(120, "Importing Stillpoint shelter kit") as task:
         task.make_dialog(False)
         for f in sorted(os.listdir(SRC)):
             if not f.lower().endswith((".png", ".jpg")):
@@ -204,7 +272,8 @@ def run():
             sets.setdefault(sname, {})[kind] = import_texture(os.path.join(SRC, f), kind)
 
         first = sets["Concrete"]
-        master = build_master({"BC": first["BC"], "N": first["N"], "ORM": first["ORM"]})
+        master = build_master({"BC": first["BC"], "N": first["N"], "ORM": first["ORM"],
+                               "Grime": sets["Grime"]["BC"]})
 
         for look, (sname, tint, tile, emissive) in LOOKS.items():
             task.enter_progress_frame(1, look)

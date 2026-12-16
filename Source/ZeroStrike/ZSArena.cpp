@@ -58,6 +58,32 @@ struct FBuilder {
  TMap<uint32,UMaterialInstanceDynamic*> Palette;
  UStaticMesh *FanBank=nullptr,*Brace=nullptr,*Frame=nullptr;
  UMaterialInterface* Enamel=nullptr;
+ // Bevel kit (Tools/Bevel): chamfered stand-ins for the engine cube and cylinder, baked per
+ // size bucket so the 2.5 cm chamfer keeps its width however far a shape is stretched.
+ UStaticMesh* BevelBox[4][4][4]={};
+ UStaticMesh* BevelCyl[4][4]={};
+ UStaticMesh *IBeam=nullptr,*WallPanel=nullptr,*PipeClamp=nullptr;
+
+ static int32 Bucket(double Cm){ Cm=FMath::Abs(Cm); return Cm<25?0:Cm<135?1:Cm<670?2:3; }
+ void LoadBevel(){
+  auto Find=[](const FString& Id)->UStaticMesh*{
+   return LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Environment/Kit/Bevel/%s.%s"),*Id,*Id),nullptr,LOAD_NoWarn|LOAD_Quiet);
+  };
+  int32 N=0;
+  for(int32 A=0;A<4;++A) for(int32 B=0;B<4;++B){
+   N+=!!(BevelCyl[A][B]=Find(FString::Printf(TEXT("SM_BCyl_%d%d"),A,B)));
+   for(int32 C=0;C<4;++C) N+=!!(BevelBox[A][B][C]=Find(FString::Printf(TEXT("SM_BBox_%d%d%d"),A,B,C)));
+  }
+  IBeam=Find(TEXT("SM_IBeam")); WallPanel=Find(TEXT("SM_WallPanel")); PipeClamp=Find(TEXT("SM_PipeClamp"));
+  UE_LOG(LogTemp,Display,TEXT("Stillpoint bevel kit: %d of 80 shapes"),N);
+ }
+ // The bevelled variant of an engine cube or cylinder at this size, else the mesh itself.
+ UStaticMesh* Rounded(UStaticMesh* Mesh,const FVector& Size) const {
+  UStaticMesh* R=nullptr;
+  if(Mesh && Mesh==Cube) R=BevelBox[Bucket(Size.X)][Bucket(Size.Y)][Bucket(Size.Z)];
+  else if(Mesh && Mesh==Cylinder) R=BevelCyl[Bucket(FMath::Max(Size.X,Size.Y))][Bucket(Size.Z)];
+  return R?R:Mesh;
+ }
 
  void LoadArchitecture(){
   auto Find=[](const TCHAR* Id)->UStaticMesh*{
@@ -94,7 +120,7 @@ struct FBuilder {
   T* A=W->SpawnActor<T>(Centre,Rot);
   auto* C=A->GetStaticMeshComponent();
   C->SetMobility(EComponentMobility::Movable);
-  C->SetStaticMesh(Mesh);
+  C->SetStaticMesh(Rounded(Mesh,Size));
   A->SetActorScale3D(Size/100);
   C->SetCollisionProfileName(Solid?TEXT("BlockAll"):TEXT("NoCollision"));
   if(!Solid) C->SetCastShadow(false);
@@ -432,6 +458,53 @@ FWallSpot SpotOn(const FZSPoly& P,int32 I,bool Inside,double T){
 
 // Props along the outer wall and the rock masses, kept clear of alarms, breakers, spawn
 // barriers and the vault doors.
+// Lived-in clutter at the foot of a wall: boxes, bags, crates, bins and litter (Poly Haven CC0
+// props, Tools/FreeAssets). No collision: everything stays low or tight to the wall.
+void Clutter(FBuilder& B,const FWallSpot& S,int32 Seed){
+ struct FBit{const TCHAR* Id; FVector Size; int32 Mode;};
+ static const FBit Kit[]={
+  {TEXT("cardboard_box_01"),FVector(39,52,34),1},{TEXT("cement_bag"),FVector(46,70,18),1},
+  {TEXT("trashbag"),FVector(53,46,57),1},{TEXT("plastic_crate_01"),FVector(30,41,26),1},
+  {TEXT("industrial_pastic_container"),FVector(46,63,42),1},{TEXT("propane_tank"),FVector(34,34,55),1},
+  {TEXT("old_tyre"),FVector(16,60,60),1},{TEXT("metal_tool_chest"),FVector(41,69,65),1},
+ };
+ const int32 N=2+Seed%3;
+ double A=-60-(Seed%5)*20;
+ for(int32 K=0;K<N;K++){
+  const FBit& Bit=Kit[(Seed*7+K*5)%UE_ARRAY_COUNT(Kit)];
+  const double Depth=FMath::Min(Bit.Size.X,Bit.Size.Y);
+  B.Prop(Bit.Id,TEXT("Clutter"),S.At(A,6+Depth/2,Bit.Size.Z/2),Bit.Size,S.Yaw+((Seed+K)%4)*7-10,Bit.Mode);
+  // Stack a second box or bag on some.
+  if(K==0&&Seed%2==0) B.Prop(TEXT("cardboard_box_01"),TEXT("Clutter"),S.At(A+4,6+Depth/2,Bit.Size.Z+17),FVector(39,52,34),S.Yaw+13,1);
+  A+=FMath::Max(Bit.Size.X,Bit.Size.Y)+8+(Seed%3)*9;
+ }
+ // Litter a little further out.
+ for(int32 K=0;K<1+Seed%3;K++)
+  B.Prop(TEXT("can_rusted"),TEXT("Litter"),S.At(-140+K*95+(Seed%7)*11,60+(Seed*K%5)*14,7.5),FVector(12,12,15),Seed*37+K*61,1);
+}
+
+// Overhead services along a wall: a braced rectangular air duct under the ceiling, two steel
+// pipes on clamps and a cable run, like the ducts and conduit in a real plant room.
+void Services(FBuilder& B,const FZSPoly& P,int32 I,bool bOuterWall,double Len,bool Duct){
+ using namespace ZSStillpointLayout;
+ if(Len<400) return;
+ const int32 N=FMath::Max(1,int32(Len/120));
+ const double Step=(Len-60)/N;
+ for(int32 K=0;K<N;K++){
+  const FWallSpot S=SpotOn(P,I,bOuterWall,30+Step*(K+.5));
+  if(Duct){
+   B.Prop(TEXT("duct_straight"),TEXT("Duct"),S.At(0,170,WallHeight-48),FVector(66,Step+.5,51),S.Yaw,0);
+   if(K%2==0) B.Prop(TEXT("duct_brace"),TEXT("DuctBrace"),S.At(0,170,WallHeight-76),FVector(69,4,5),S.Yaw,0);
+   if(K%5==2) B.Prop(TEXT("duct_vent"),TEXT("DuctVent"),S.At(0,170,WallHeight-74),FVector(55,42,6),S.Yaw,0);
+  }
+  for(int32 Row=0;Row<2;Row++)
+   if(Duct) B.Prop(TEXT("pipe_metal"),TEXT("Pipe"),S.At(0,18+Row*14,438+Row*16),FVector(10,Step+.5,10),S.Yaw,0);
+  if(Duct&&K%3==1&&B.PipeClamp)
+   B.Shape(B.PipeClamp,TEXT("PipeClamp"),S.At(0,10,438),FVector(100,100,100),FRotator(0,S.Yaw,0),0x50555a,false);
+  B.Prop(TEXT("cable_run"),TEXT("Cable"),S.At(0,3,262),FVector(4,Step+.5,3),S.Yaw,0);
+ }
+}
+
 void Dress(FBuilder& B){
  const bool Solid=CVarKitPropCollision.GetValueOnGameThread()!=0;
  TArray<FVector2D> Keep;
@@ -457,11 +530,20 @@ void Dress(FBuilder& B){
      case 1: Console(B,S,Solid); break;
      case 2: case 5: Barrels(B,S,Solid,H+I); break;
      case 3: Shelf(B,S,Solid,I+WI); break;
-     default: break;  // leave some wall bare
+     default: Clutter(B,S,WI*17+I*5+int32(T)/13); break;
     }
+    // Between the big pieces, a small pile now and then.
+    const FWallSpot Gap=SpotOn(P,I,WI==0,T+360);
+    if(T+360<Len-200 && Clear(Gap.Face) && (H+I)%2==0) Clutter(B,Gap,WI*29+I*11+H);
     Spots++;
    }
   }
+ }
+ // Overhead ducts on the outer wall, pipes and cable on every wall.
+ for(int32 WI=0;WI<=5;WI++){
+  const FZSPoly& P=Walls[WI];
+  for(int32 I=0;I<P.N;I++)
+   Services(B,P,I,WI==0,(ToWorld(P.P[(I+1)%P.N])-ToWorld(P.P[I])).Size(),WI==0);
  }
  UE_LOG(LogTemp,Log,TEXT("Stillpoint: %d shelter prop spots, kit materials %s"),Spots,ZSKit::Available()?TEXT("on"):TEXT("not imported yet (flat colours)"));
 }
@@ -498,6 +580,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  B.Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
  B.Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
  B.Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+ B.LoadBevel();
  Nav();  // build the navigation grid now rather than on the first bot's first step
 
  // Floor and ceiling slabs over the whole map, and riveted steel ceiling beams. With the
@@ -537,7 +620,14 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   for(double X=Lo.X;X<=Hi.X;X+=200) B.Box(TEXT("FloorSeam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,FloorSeam,false);
   for(double Y=Lo.Y;Y<=Hi.Y;Y+=200) B.Box(TEXT("FloorSeam"),FVector(Mid.X,Y,.6),FVector(Span.X,3,1),0,FloorSeam,false);
  }
- for(double X=Lo.X+250;X<=Hi.X;X+=900) B.KBox(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,EZSKit::SteelGrey,false);
+ for(double X=Lo.X+250;X<=Hi.X;X+=900) {
+  // Steel I-beams (Tools/Bevel) carry the slab; plain boxes if the kit isn't imported.
+  if(B.IBeam) B.KShape(B.IBeam,TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(Span.Y,140,150),FRotator(0,90,0),EZSKit::SteelGrey,false);
+  else B.KBox(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,EZSKit::SteelGrey,false);
+ }
+ // Lighter secondary joists between the main beams.
+ if(B.IBeam) for(double Y=Lo.Y+300;Y<=Hi.Y;Y+=450)
+  B.KShape(B.IBeam,TEXT("Joist"),FVector(Mid.X,Y,WallHeight-10),FVector(Span.X,80,65),FRotator::ZeroRotator,EZSKit::SteelGrey,false);
  // Keep the poured slab continuous below the painted objective markings.
 
  // Walls (cinder block on the rock masses), and pipes along the outer wall and the big

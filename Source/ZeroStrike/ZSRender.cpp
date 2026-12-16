@@ -43,7 +43,7 @@ const FLinearColor Neutral(.86f,.94f,1.f), Warm(1.f,.84f,.66f);
 // runs above the kick plate. Emissive looks come from the kit if imported.
 constexpr float CoveDrop=50.f;          // cm below the ceiling: just under the kit wall cove lip
 constexpr float CoveMaxRun=800.f;       // longest strip one rect light covers, cm
-constexpr float CoveCandelaPerM=14.f;   // rect light brightness per metre of strip
+constexpr float CoveCandelaPerM=22.f;   // rect light brightness per metre of strip
 constexpr float CoveRadius=795.f;       // cm
 const FLinearColor CoveColor(1.f,.81f,.60f), TealGuide(.1f,.75f,.72f);
 
@@ -222,14 +222,14 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
  if(AExponentialHeightFog* FogActor=FindOrSpawn<AExponentialHeightFog>(W)){
   UExponentialHeightFogComponent* F=FogActor->GetComponent();
   F->SetMobility(EComponentMobility::Movable);
-  F->SetFogDensity(.012f);
+  F->SetFogDensity(.02f);
   F->SetFogHeightFalloff(.08f);
-  F->SetStartDistance(800.f);
+  F->SetStartDistance(250.f);
   F->SetFogMaxOpacity(.7f);
   F->SetFogInscatteringColor(FLinearColor(.035f,.03f,.025f));
   F->SetVolumetricFog(true);
-  F->SetVolumetricFogScatteringDistribution(.5f);
-  F->SetVolumetricFogExtinctionScale(.5f);
+  F->SetVolumetricFogScatteringDistribution(.72f);  // forward scatter: visible shafts under each fixture
+  F->SetVolumetricFogExtinctionScale(.9f);
   F->SetVolumetricFogAlbedo(FColor(230,220,200));
  }
 
@@ -243,7 +243,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_AutoExposureMethod=true; S.AutoExposureMethod=AEM_Histogram;
   S.bOverride_AutoExposureMinBrightness=true; S.AutoExposureMinBrightness=2.f;
   S.bOverride_AutoExposureMaxBrightness=true; S.AutoExposureMaxBrightness=5.f;
-  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=.82f;
+  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=1.25f;
   S.bOverride_AutoExposureSpeedUp=true; S.AutoExposureSpeedUp=3.f;
   S.bOverride_AutoExposureSpeedDown=true; S.AutoExposureSpeedDown=1.5f;
   // Local exposure: pulls bright tubes and dark corners toward the middle, so enemies in
@@ -251,22 +251,22 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_LocalExposureHighlightContrastScale=true; S.LocalExposureHighlightContrastScale=.65f;
   S.bOverride_LocalExposureShadowContrastScale=true; S.LocalExposureShadowContrastScale=.77f;
   // Bloom: tubes glow a little, not enough to hide a head in front of them.
-  S.bOverride_BloomIntensity=true; S.BloomIntensity=.14f;
-  S.bOverride_BloomThreshold=true; S.BloomThreshold=1.7f;
+  S.bOverride_BloomIntensity=true; S.BloomIntensity=.32f;
+  S.bOverride_BloomThreshold=true; S.BloomThreshold=1.25f;
   // Off for competitive clarity.
   S.bOverride_MotionBlurAmount=true; S.MotionBlurAmount=0;
   S.bOverride_SceneFringeIntensity=true; S.SceneFringeIntensity=0;
   S.bOverride_LensFlareIntensity=true; S.LensFlareIntensity=0;
-  S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=0;
-  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.06f;
+  S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=.12f;
+  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.22f;
   // Screen-space AO, used where Lumen is off.
   S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.95f;
   S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=64;
   // Grade: an original research-bunker look. Neutral graphite midtones, slightly warm
   // highlights on concrete, faintly teal shadows, gentle contrast.
-  S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(1.f,1.f,1.f,.95f);
+  S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(1.f,1.f,1.f,.88f);
   S.bOverride_ColorSaturationShadows=true; S.ColorSaturationShadows=FVector4(1.f,1.f,1.f,.85f);
-  S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.f,1.f,1.f,1.01f);
+  S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.f,1.f,1.f,1.08f);
   S.bOverride_ColorGainHighlights=true; S.ColorGainHighlights=FVector4(1.03f,1.f,.95f,1.f);
   S.bOverride_ColorGainShadows=true; S.ColorGainShadows=FVector4(.95f,1.f,1.03f,1.f);
  }
