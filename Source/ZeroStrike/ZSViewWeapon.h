@@ -46,10 +46,12 @@ public:
  // World position of the muzzle, for tracers.
  FVector MuzzleWorld() const;
 
- // Weapon this model belongs to (id in ZSWeapons::List): the AK-9 Vermillion.
+ // Weapon this model belongs to (id in ZSWeapons::List): the Gold Striker (formerly the AK-9 Vermillion).
  int32 WeaponSlot=4;
 
- static constexpr const TCHAR* MeshPath=TEXT("/Game/Weapons/Vermillion/SM_AK9_Vermillion.SM_AK9_Vermillion");
+ // Gold Striker (Tools/GoldStriker/README.md); the old Vermillion is the fallback if it is not imported yet.
+ static constexpr const TCHAR* MeshPath=TEXT("/Game/Weapons/GoldStriker/SM_GoldStriker.SM_GoldStriker");
+ static constexpr const TCHAR* FallbackMeshPath=TEXT("/Game/Weapons/Vermillion/SM_AK9_Vermillion.SM_AK9_Vermillion");
 
 private:
  void Fit();

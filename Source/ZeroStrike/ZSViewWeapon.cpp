@@ -52,7 +52,9 @@ UZSViewWeapon::UZSViewWeapon(){
 
 UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera){
  if(!Runner||!Camera) return nullptr;
- if(CVarArms.GetValueOnGameThread()&&ZSAssets::Arms().Mesh&&ZSAssets::Rifle()){
+ // The Gold Striker has its own fitted view model; the generic arms rifle is only used without it.
+ UStaticMesh* Asset=LoadObject<UStaticMesh>(nullptr,MeshPath,nullptr,LOAD_NoWarn|LOAD_Quiet);
+ if(!Asset&&CVarArms.GetValueOnGameThread()&&ZSAssets::Arms().Mesh&&ZSAssets::Rifle()){
   auto* VW=NewObject<UZSViewWeapon>(Runner,TEXT("ArmsViewModel"));
   Runner->AddInstanceComponent(VW);
   VW->SetupAttachment(Camera);
@@ -60,9 +62,9 @@ UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera)
   if(VW->BuildArms(Runner)) return VW;
   VW->DestroyComponent();
  }
- UStaticMesh* Asset=LoadObject<UStaticMesh>(nullptr,MeshPath,nullptr,LOAD_NoWarn|LOAD_Quiet);
+ if(!Asset) Asset=LoadObject<UStaticMesh>(nullptr,FallbackMeshPath,nullptr,LOAD_NoWarn|LOAD_Quiet);
  if(!Asset){
-  UE_LOG(LogTemp,Warning,TEXT("Vermillion mesh not imported yet (%s). Using the stand-in. See Tools/Vermillion/README.md."),MeshPath);
+  UE_LOG(LogTemp,Warning,TEXT("Gold Striker mesh not imported yet (%s). Using the stand-in. See Tools/GoldStriker/README.md."),MeshPath);
   return nullptr;
  }
  auto* VW=NewObject<UZSViewWeapon>(Runner,TEXT("VermillionViewModel"));
@@ -91,7 +93,7 @@ UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera)
  VW->Flash=NewObject<UPointLightComponent>(Runner,TEXT("VermillionFlash"));
  Runner->AddInstanceComponent(VW->Flash);
  VW->Flash->SetupAttachment(VW->Pivot);
- VW->Flash->SetLightColor(FLinearColor(1.f,.28f,.16f));
+ VW->Flash->SetLightColor(FLinearColor(1.f,.66f,.25f));
  VW->Flash->SetAttenuationRadius(420);
  VW->Flash->SetIntensity(0);
  VW->Flash->SetCastShadows(false);

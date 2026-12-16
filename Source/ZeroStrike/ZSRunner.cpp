@@ -106,7 +106,7 @@ void AZSRunner::BeginPlay(){
    C->ComponentTags.Add(TEXT("Vermillion"));
    C->RegisterComponent();
   };
-  const FLinearColor Pearl(.85f,.81f,.78f), Black(.018f,.021f,.028f), Red(.65f,.012f,.035f);
+  const FLinearColor Pearl(.85f,.81f,.78f), Black(.018f,.021f,.028f), Red(.75f,.52f,.18f);  // gold trim on the Gold Striker stand-in
   Part({0,0,0},{38,7,8},0,Black);
   Part({8,0,2},{34,8,5},5,Pearl);
   Part({15,0,-1},{30,8,2},-5,Red);
@@ -391,7 +391,7 @@ void AZSRunner::Tick(float Dt){
   if(Fx){
    const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y), Up=FRotationMatrix(R).GetScaledAxis(EAxis::Z);
    const float Size=Held.Sound==0?.62f:Held.Sound==2?.95f:.8f;  // first person: smaller than a bot's
-   const FLinearColor Tint=Weapon()==ZSWeapons::Vermillion?FLinearColor(1,.5f,.32f):FLinearColor(1,.78f,.52f);
+   const FLinearColor Tint=Weapon()==ZSWeapons::Vermillion?FLinearColor(1,.68f,.28f):FLinearColor(1,.78f,.52f);
    Fx->MuzzleFlash(Muzzle,Fwd,Size,Tint,false);
    Fx->EjectCasing(Muzzle-Fwd*(Held.Primary?24.f:12.f)+Side*2+Up*2,
     GetVelocity()+Side*FMath::FRandRange(170.f,250.f)+Up*FMath::FRandRange(110.f,190.f)-Fwd*FMath::FRandRange(10.f,50.f),R,!Held.Primary);

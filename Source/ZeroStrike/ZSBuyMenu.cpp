@@ -249,7 +249,7 @@ FText SZSBuyMenu::Detail(int32 Item) const{
 
 TSharedRef<SWidget> SZSBuyMenu::Card(int32 Item){
  const bool bShield=Item>=ZSWeapons::Count;
- const FLinearColor Accent=bShield?ShieldBlue:Item==ZSWeapons::Vermillion?Red:Gold;
+ const FLinearColor Accent=bShield?ShieldBlue:Gold;  // Gold Striker shares the gold accent
  const int32 Order=NextOrder++;
  auto Owned=[this,Item]{const AZSMode* M=Mode.Get(); return M&&M->Owns(Item);};
  // The button is made after its contents, so the outline reads its hover through this holder.
