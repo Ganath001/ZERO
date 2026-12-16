@@ -69,6 +69,9 @@ public:
  bool UpdateUse(float Dt,bool bHolding);
  // G: the player drops the bomb in front of them (attacking, before the plant).
  void DropBomb();
+ // A body swap (ZSSplit.h): if Carrier (the player or a sentinel) carries the bomb, it falls at
+ // Feet, where the body it leaves (or the body that dies) stands.
+ void DropCarriedBomb(const AActor* Carrier,const FVector& Feet);
  // Called every frame by a sentinel working on the bomb: defusing (it defends) or planting (it
  // carries the bomb on a site).
  void NoteDefusing(AZSSentinel* Bot);

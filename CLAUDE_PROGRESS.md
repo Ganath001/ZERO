@@ -224,3 +224,20 @@ Branch `claude/project-thread-nqq2kl`. **Not compiled or played yet.** See `Tool
 ### Needs from a real build
 - Compile; first editor start runs both imports (watch Output Log). Check `ZSAssets:` log lines for what was picked.
 - Tune by eye: `zs.enemy.Yaw`, `zs.arms.Yaw`, `zs.arms.Offset`. Then make them defaults.
+
+## 2026-12-16: Body swap (two bodies per player and per bot)
+
+Branch `claude/project-thread-ko0l5l`. **Not compiled or played yet.** Rules tested with g++ (`Tests/Split`).
+
+- **Rules** `ZSSplitRules.h` (engine-free): body 2 states Ready / Flying / Forming / Standing / Lost; one key; swap wind-up 0.24 s, arrival 0.38 s, 1.75 s swap cooldown, 6 s re-throw cooldown in a live round; each body has its own health; a lethal hit with body 2 up warps you into it and body 1 is gone for the round.
+- **Controls (X only)**: tap = throw body 2 where you look (look down to drop it at your feet); hold = aim arc + landing ring, release to throw (also re-throws); tap with body 2 standing = swap. Denied = red flash + dry click.
+- **Body 2** `AZSEcho` (`ZSEcho.h/.cpp`): copies the owner's skeletal meshes and materials (looks identical), idle anim, capsule that blocks shots and walking, takes damage (head x2). Thrown as a violet orb on a grenade arc (bounces, lands on floors, finds room to stand). Materialises from a violet slit with a light flash; shatters when killed. `AZSWarpBurst`: void bubble + light at both ends of a warp.
+- **Component** `UZSSplit` (`ZSSplit.h/.cpp`) on the player and every sentinel: throw/place/swap/escape-death, bomb dropped where the left/dying body stands (`AZSMode::DropCarriedBomb`), player warp screen FX (chromatic fringe, violet tint, vignette, FOV pull then 112 FOV burst).
+- **Bots** (`ZSTactics`): place body 2 at round start (defending: other site; attacking: 45% along the route to the site), swap to retake/guard the bomb, push the site, rotate to fresh intel, or escape when badly hurt; fall back into body 2 when killed. They see and shoot the player's body 2; the player can shoot theirs.
+- **HUD**: X card between DASH and BREAKER (THROW / IN FLIGHT / FORMING / SWAP / WARPING / LOST, cooldown, body 2 health), throw arc, body 2 marker with distance and health, void overlay with streaks, death-warp banner. Mockups in project files `body-swap/`.
+- **Audio**: synthesised warp out/in, throw, form, ready, shatter (`ZSAudioSynth.h`).
+- Cvars: `zs.split.Enabled`, `zs.split.Bots`.
+- Touched shared files lightly: `ZSRunner` (component attach, round reset, death hook, no shots in wind-up, hitting enemy bodies 2), `ZSSentinel` (attach, reset, death hook), `ZSMode` (DropCarriedBomb), `ZSTactics` (targets + RunSplit). No map/environment files.
+
+### Needs from a real build
+- Compile; check body 2 copies the look correctly (player body comes from the legs mesh, bots from their soldier mesh), throw arc feel (`ThrowSpeed`/`ThrowLift` in ZSSplit.cpp), warp FX strength, and that bots' swaps look sensible.

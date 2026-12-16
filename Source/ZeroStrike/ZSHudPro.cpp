@@ -5,6 +5,9 @@
 
 #include "ZSMode.h"
 #include "ZSRunner.h"
+#include "ZSSplit.h"
+#include "ZSEcho.h"
+#include "Camera/PlayerCameraManager.h"
 #include "ZSSentinel.h"
 #include "ZSWeapons.h"
 #include "ZSLights.h"
@@ -236,10 +239,13 @@ void AZSHudPro::DrawHUD(){
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
  Track(V,M,A);
+ SplitOf=A->Split.Get();
  SyncMenu(M);
  SyncBuy(M);
  if(V.MenuOpen) return;  // the Slate menu covers the screen
  DrawVignettes(V);
+ DrawSplitScreen(V,A);
+ DrawSplitWorld(V,A);
  DrawMinimap(V,M);
  DrawTopStrip(V);
  DrawKillFeed(V);
@@ -598,7 +604,7 @@ void AZSHudPro::DrawVitals(const FView& V){
 
 void AZSHudPro::DrawAbilities(const FView& V){
  const float S=V.S,Size=58*S,Y=V.H-92*S,Gap=12*S;
- auto Card=[&](float X,const TCHAR* Key,const TCHAR* Name,float Cooldown,float Total,bool Usable,FLinearColor C,int32 Icon){
+ auto Card=[&](float X,const TCHAR* Key,const TCHAR* Name,float Cooldown,float Total,bool Usable,FLinearColor C,int32 Icon,float Flash=0){
   const bool Ready=Cooldown<=0&&Usable;
   Panel(X,Y,Size,Size,0,Alpha(Ink,.92f),Alpha(Ink,.7f));
   Frame(X,Y,Size,Size,1.5f*S,Ready?Alpha(C,.9f):Alpha(Bone,.2f));
@@ -613,17 +619,50 @@ void AZSHudPro::DrawAbilities(const FView& V){
     const float O=(K*12-6)*S;
     Line(MX+O-6*S,MY-10*S,MX+O+4*S,MY,3*S,IC,false); Line(MX+O+4*S,MY,MX+O-6*S,MY+10*S,3*S,IC,false);
    }
+  }else if(Icon==2){  // body 2: two figures, the second one ghosted
+   for(int32 K=0;K<2;++K){
+    const float O=(K?7:-7)*S;
+    const FLinearColor FC=K?IC:Alpha(IC,.45f);
+    Diamond(MX+O,MY-11*S,4.5f*S,FC);
+    DrawRect(FC,MX+O-4*S,MY-5*S,8*S,13*S);
+    DrawRect(FC,MX+O-4*S,MY+9*S,3*S,8*S); DrawRect(FC,MX+O+1*S,MY+9*S,3*S,8*S);
+   }
   }else{        // breaker: lightning bolt
    Line(MX+4*S,MY-14*S,MX-5*S,MY+1*S,3*S,IC,false); Line(MX-5*S,MY+1*S,MX+5*S,MY-1*S,3*S,IC,false);
    Line(MX+5*S,MY-1*S,MX-4*S,MY+14*S,3*S,IC,false);
   }
   if(Cooldown>0) Text(FString::Printf(TEXT("%.1f"),Cooldown),MX,MY,18*S,Bone,EAlign::Centre);
   if(Ready&&Icon==0) DrawRect(C,X+Size/2-10*S,Y+Size+5*S,20*S,3*S);
+  if(Flash>0) Frame(X,Y,Size,Size,3*S,Alpha(Red,Flash));
   KeyCap(Key,MX,Y-15*S,20*S,Ready);
   Text(Name,MX,Y+Size+16*S,10*S,Ready?Alpha(Bone,.8f):Dim,EAlign::Centre);
  };
- Card(V.CX-Size-Gap/2,TEXT("Q"),TEXT("DASH"),V.DashWait,AZSRunner::DashCooldown,true,Teal,0);
- Card(V.CX+Gap/2,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Amber,1);
+ const UZSSplit* Sp=SplitOf.Get();
+ const bool bSplit=Sp&&Sp->Enabled()&&V.Play!=0;
+ const float Left=bSplit?V.CX-Size*1.5f-Gap:V.CX-Size-Gap/2;
+ Card(Left,TEXT("Q"),TEXT("DASH"),V.DashWait,AZSRunner::DashCooldown,true,Teal,0);
+ if(bSplit){
+  // Body 2 (X): what a tap does right now, with its cooldown and body 2's health.
+  const FZSSplitRules& R=Sp->Rules;
+  const FLinearColor Violet(.68f,.42f,1,1);
+  const TCHAR* Name=TEXT("THROW"); float Cd=0,Total=1; bool Usable=true;
+  switch(R.Echo){
+   case EZSEcho::Ready: Cd=R.ThrowWait; Total=FZSSplitRules::RethrowCooldown; break;
+   case EZSEcho::Flying: Name=TEXT("IN FLIGHT"); Usable=false; break;
+   case EZSEcho::Forming: Name=TEXT("FORMING"); Cd=FZSSplitRules::FormSeconds-R.Form; Total=FZSSplitRules::FormSeconds; break;
+   case EZSEcho::Standing: Name=TEXT("SWAP"); Cd=R.SwapWait; Total=FZSSplitRules::SwapCooldown; break;
+   case EZSEcho::Lost: Name=TEXT("LOST"); Usable=false; break;
+  }
+  if(R.IsWarping()) Name=TEXT("WARPING");
+  const float X=V.CX-Size/2;
+  Card(X,TEXT("X"),Name,Cd,Total,Usable,Violet,2,FMath::Max(0.f,1-Sp->SinceDenied/.35f));
+  if(R.Echo==EZSEcho::Standing||R.Echo==EZSEcho::Forming){
+   const float F=FMath::Clamp(R.EchoHP/float(FZSSplitRules::BodyHealth),0.f,1.f);
+   DrawRect(Alpha(Bone,.15f),X,Y+Size+26*S,Size,3*S);
+   DrawRect(F>.35f?Violet:Red,X,Y+Size+26*S,Size*F,3*S);
+  }
+ }
+ Card(bSplit?V.CX+Size/2+Gap:V.CX+Gap/2,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Amber,1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -940,4 +979,138 @@ void AZSHudPro::EndPlay(const EEndPlayReason::Type Reason){
   Buy.Reset(); BuyHost.Reset();
  }
  Super::EndPlay(Reason);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Body swap (ZSSplit.h)
+
+bool AZSHudPro::ToScreen(const FVector& World,FVector2D& Out) const {
+ if(!Canvas||!PlayerOwner||!PlayerOwner->PlayerCameraManager) return false;
+ const FVector Cam=PlayerOwner->PlayerCameraManager->GetCameraLocation();
+ const FVector Fwd=PlayerOwner->PlayerCameraManager->GetCameraRotation().Vector();
+ if(((World-Cam)|Fwd)<=1) return false;
+ const FVector P=Canvas->Project(World,false);
+ Out=FVector2D(P.X,P.Y);
+ return true;
+}
+
+namespace {
+// Stable pseudo-random 0..1 per streak.
+float Hash01(int32 I){uint32 X=uint32(I)*2654435761u; X^=X>>15; X*=2246822519u; X^=X>>13; return (X&0xffff)/65535.f;}
+}
+
+// The warp as you see it. Wind-up: the screen edges sink into a violet void and streaks are
+// drawn in toward the centre. The jump: a violet flash. Arrival: streaks burst outward and fade.
+// A death warp is tinted crimson and says so.
+void AZSHudPro::DrawSplitScreen(const FView& V,const AZSRunner* A){
+ const UZSSplit* Sp=A?A->Split.Get():nullptr;
+ if(!Sp||!Sp->Enabled()) return;
+ const FZSSplitRules& R=Sp->Rules;
+ const float W=V.W,H=V.H,S=V.S;
+ const float Amt=R.WarpAmount();
+ const bool bDeath=R.bForced||Sp->SinceDeathWarp<.5f;
+ const FLinearColor Void=bDeath?FLinearColor(.5f,.02f,.12f,1):FLinearColor(.16f,.03f,.34f,1);
+ const FLinearColor StreakC=bDeath?FLinearColor(1,.35f,.5f,1):FLinearColor(.78f,.55f,1,1);
+ auto Edges=[&](FLinearColor C,float Depth){
+  const FLinearColor Z=Alpha(C,0);
+  HGrad(0,0,W*Depth,H,C,Z);
+  HGrad(W*(1-Depth),0,W*Depth,H,Z,C);
+  Quad(FVector2D(0,0),FVector2D(W,0),FVector2D(W,H*Depth),FVector2D(0,H*Depth),C,C,Z,Z);
+  Quad(FVector2D(0,H*(1-Depth)),FVector2D(W,H*(1-Depth)),FVector2D(W,H),FVector2D(0,H),Z,Z,C,C);
+ };
+ if(Amt>.001f){
+  Edges(Alpha(Void,.85f*Amt),.12f+.3f*Amt);
+  const float Diag=FMath::Sqrt(W*W+H*H)*.5f;
+  const int32 Count=44;
+  for(int32 I=0;I<Count;++I){
+   const float Ang=(I+Hash01(I)*.8f)/Count*2*PI, Speed=.6f+.8f*Hash01(I+99);
+   const FVector2D Dir(FMath::Cos(Ang),FMath::Sin(Ang));
+   float R0,R1;
+   if(R.Phase==1){  // pulled in
+    const float U=FMath::Clamp(R.PhaseTime/FZSSplitRules::WarpOutSeconds*Speed,0.f,1.f);
+    R1=Diag*(1.05f-.55f*U); R0=R1-Diag*(.08f+.25f*U);
+   }else{           // thrown out
+    const float U=FMath::Clamp(R.PhaseTime/FZSSplitRules::WarpInSeconds*Speed*1.4f,0.f,1.f);
+    R0=Diag*(.15f+.9f*U); R1=R0+Diag*.35f*(1-U);
+   }
+   if(R1<=R0) continue;
+   Line(V.CX+Dir.X*R0,V.CY+Dir.Y*R0,V.CX+Dir.X*R1,V.CY+Dir.Y*R1,(1.5f+2.5f*Hash01(I+7))*S,Alpha(StreakC,.65f*Amt),false);
+  }
+ }
+ // The jump itself: a quick flash.
+ if(Sp->SinceWarp<.18f){
+  const float F=1-Sp->SinceWarp/.18f;
+  DrawRect(Alpha(FLinearColor(StreakC.R,StreakC.G,StreakC.B,1),.35f*F*F),0,0,W,H);
+ }
+ // Death warp banner.
+ if(Sp->SinceDeathWarp<2.6f){
+  const float T=Sp->SinceDeathWarp, Fade=FMath::Clamp((2.6f-T)/.5f,0.f,1.f)*Ease(T/.2f);
+  const float BY=V.CY-150*S, BW=460*S;
+  Panel(V.CX-BW/2,BY-22*S,BW,44*S,0,Alpha(FLinearColor(.3f,.02f,.08f,1),.8f*Fade),Alpha(FLinearColor(.12f,.01f,.05f,1),.8f*Fade));
+  DrawRect(Alpha(Red,Fade),V.CX-BW/2,BY-22*S,BW,2*S);
+  Text(TEXT("BODY 1 DOWN   -   NOW IN BODY 2"),V.CX,BY-4*S,17*S,Alpha(Bone,Fade),EAlign::Centre);
+  Text(TEXT("NO SECOND BODY LEFT THIS ROUND"),V.CX,BY+14*S,10*S,Alpha(Red,Fade),EAlign::Centre);
+ }
+}
+
+// The throw arc while X is held, and body 2's marker (through walls, clamped to the screen edge).
+void AZSHudPro::DrawSplitWorld(const FView& V,const AZSRunner* A){
+ const UZSSplit* Sp=A?A->Split.Get():nullptr;
+ if(!Sp||!Sp->Enabled()) return;
+ const float S=V.S;
+ const FLinearColor Violet(.68f,.42f,1,1);
+ // Arc: dashes that brighten toward the landing, and a ring where body 2 will stand.
+ if(Sp->Arc.Num()>1){
+  FVector2D Prev; bool bPrev=false;
+  for(int32 I=0;I<Sp->Arc.Num();++I){
+   FVector2D P; const bool bOk=ToScreen(Sp->Arc[I],P);
+   if(bOk&&bPrev&&(I%2==1)) Line(Prev.X,Prev.Y,P.X,P.Y,2.5f*S,Alpha(Violet,.35f+.6f*I/float(Sp->Arc.Num())),true);
+   Prev=P; bPrev=bOk;
+  }
+  if(Sp->bArcLands){
+   const float Pulse=.75f+.25f*FMath::Sin(V.T*9);
+   FVector2D First,PrevR; bool bHave=false;
+   for(int32 K=0;K<=24;++K){
+    const FVector Pt=Sp->ArcLanding+FRotator(0,K*15.f,0).RotateVector(FVector(45,0,2));
+    FVector2D P; if(!ToScreen(Pt,P)){bHave=false; continue;}
+    if(bHave) Line(PrevR.X,PrevR.Y,P.X,P.Y,2*S,Alpha(Violet,Pulse),false);
+    PrevR=P; bHave=true;
+   }
+   FVector2D Top;
+   if(ToScreen(Sp->ArcLanding+FVector(0,0,Sp->StandHalfHeight()*2),Top)){
+    FVector2D Base; ToScreen(Sp->ArcLanding,Base);
+    Line(Base.X,Base.Y,Top.X,Top.Y,1.5f*S,Alpha(Violet,.5f*Pulse),false);
+    Text(TEXT("BODY 2"),Top.X,Top.Y-10*S,11*S,Alpha(Violet,Pulse),EAlign::Centre);
+   }
+  }else Text(TEXT("NO ROOM TO LAND"),V.CX,V.CY+40*S,12*S,Alpha(Red,.9f),EAlign::Centre);
+  Text(TEXT("RELEASE  X  TO THROW"),V.CX,V.CY+62*S,11*S,Alpha(Bone,.75f),EAlign::Centre);
+ }
+ // Marker over body 2 while it's out.
+ const AZSEcho* E=Sp->Echo.Get();
+ if(E&&E->IsUp()&&!Sp->IsWarping()){
+  const FVector At=E->Feet()+FVector(0,0,Sp->StandHalfHeight()*2+30);
+  FVector2D P; const bool bFront=ToScreen(At,P);
+  const float M=40*S;
+  bool bEdge=!bFront||P.X<M||P.X>V.W-M||P.Y<M||P.Y>V.H-M;
+  if(!bFront){
+   // Behind you: put it on the bottom edge, on the side it's on.
+   const FVector Rel=At-A->GetActorLocation();
+   const FRotator Yaw(0,V.Yaw,0);
+   const FVector Local=Yaw.UnrotateVector(Rel);
+   P=FVector2D(V.CX+FMath::Sign(Local.Y)*V.W*.4f,V.H-M);
+  }
+  P.X=FMath::Clamp(P.X,M,V.W-M); P.Y=FMath::Clamp(P.Y,M,V.H-M);
+  const bool bForming=Sp->Rules.Echo==EZSEcho::Forming;
+  const FLinearColor C=bForming?Alpha(Violet,.6f):Violet;
+  Diamond(P.X,P.Y,10*S,Alpha(Ink,.85f));
+  Diamond(P.X,P.Y,7*S,C);
+  Text(TEXT("2"),P.X,P.Y,9*S,Ink,EAlign::Centre,true,0);
+  const float Metres=FVector::Dist(E->Feet(),A->GetActorLocation())/100;
+  Text(FString::Printf(TEXT("%.0fm"),Metres),P.X,P.Y+18*S,10*S,Alpha(Bone,.8f),EAlign::Centre);
+  if(!bEdge){
+   const float F=FMath::Clamp(Sp->Rules.EchoHP/float(FZSSplitRules::BodyHealth),0.f,1.f);
+   DrawRect(Alpha(Ink,.8f),P.X-20*S,P.Y-20*S,40*S,4*S);
+   DrawRect(F>.35f?Violet:Red,P.X-20*S,P.Y-20*S,40*S*F,4*S);
+  }
+ }
 }

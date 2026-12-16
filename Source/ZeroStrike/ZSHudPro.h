@@ -90,6 +90,10 @@ private:
  void DrawCards(const FView& V);
  void DrawBanners(const FView& V);
  void DrawFps(const FView& V);  // settings page: FPS counter
+ // Body swap (ZSSplit.h): the warp's void overlay, the throw arc, body 2's marker, banners.
+ void DrawSplitScreen(const FView& V,const AZSRunner* A);
+ void DrawSplitWorld(const FView& V,const AZSRunner* A);
+ bool ToScreen(const FVector& World,FVector2D& Out) const;  // false when behind the camera
  void SyncMenu(AZSMode* M);
  void CloseMenuWidget();
  void SyncBuy(AZSMode* M);
@@ -99,6 +103,7 @@ private:
  TSharedPtr<SWidget> MenuHost;
 
  UPROPERTY() TObjectPtr<UFont> Roboto;
+ TWeakObjectPtr<class UZSSplit> SplitOf;  // the player's, for the ability card
 
  // Animation state, updated in Track.
  float TrailHP=100, ShownHP=100;

@@ -7,6 +7,7 @@
 
 class AZSSentinel;
 class AZSMode;
+class AZSEcho;
 
 // Per-bot and squad memory for UZSTactics (plain C++, not reflected).
 struct FZSIntel {
@@ -54,6 +55,10 @@ struct FZSBotRun {
 //   they guard it.
 // - Bomb, first half: once the player plants, the nearest bot goes to defuse it (it fights instead while it
 //   can see the player) and the rest converge on the bomb to cover it.
+// - Body swap: every bot places a second body at the start of a round (defending: on the other
+//   site; attacking: part way to the target site), warps to rotate to a fight, a retake or the
+//   site, or to escape when badly hurt, and falls back into it when killed. Bots also see and
+//   shoot the player's body 2.
 // - Combat: reaction time, aim that settles, accuracy that drops with range and movement,
 //   strafing that stops to shoot, and retreating to real cover when hurt.
 //
@@ -74,8 +79,14 @@ private:
  void ResetBot(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode);
  void Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt);
  void FrameUpdate(AZSMode* Mode);
- bool CanSee(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode) const;
- void Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode);
+ // Sight of a target's eyes (the player, or the player's body 2: Ignore is that body's actor).
+ bool CanSee(AZSSentinel* Bot,const FZSBotRun& B,const FVector& Target,const AActor* Ignore) const;
+ // Fires at the player, or at the player's body 2 when AtEcho is set.
+ void Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,AZSEcho* AtEcho);
+ // Body swap (ZSSplit.h): places the bot's body 2 at the start of the round, and warps when the
+ // fight or the bomb is much closer to its other body, or to escape when badly hurt.
+ void RunSplit(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,AZSEcho* Target);
+ bool EchoSpot(AZSSentinel* Bot,const FZSBotRun& B,AZSMode* Mode,FVector& Feet,float& Yaw) const;
  FZSIntel Known(const FZSBotRun& B) const;
  bool MoveTo(AZSSentinel* Bot,FZSBotRun& B,const FZSNavPoint& Goal,float Speed,float Dt,const std::vector<float>* Extra=nullptr);
  void Step(AZSSentinel* Bot,FZSBotRun& B,const FVector& Move,float Dt);

@@ -171,6 +171,12 @@ enum class ESfx : uint8_t {
  BombPlanted, BombDefused,            // 2D cues: armed (rising), disarmed (falling, powering down)
  DefuseStart,                         // 2D cue for the attacker: someone started defusing
  BombBlast,                           // detonation: huge low blast and a long rumble
+ WarpOut,                             // body swap wind-up: a rising, tightening void hum
+ WarpIn,                              // body swap arrival: reversed whoosh, sub drop, glassy shimmer
+ EchoThrow,                           // body 2 thrown: a soft woody flick and a humming orb
+ EchoForm,                            // body 2 materialising: crystalline upward chime
+ EchoReady,                           // 2D: body 2 has formed and can be swapped into
+ EchoShatter,                         // a body shattering: glass break with a falling tone
  Count
 };
 
@@ -194,6 +200,12 @@ inline float SfxSeconds(ESfx S){
   case ESfx::BombDefused: return 1.1f;
   case ESfx::DefuseStart: return .4f;
   case ESfx::BombBlast: return 3.5f;
+  case ESfx::WarpOut: return .45f;
+  case ESfx::WarpIn: return 1.1f;
+  case ESfx::EchoThrow: return .6f;
+  case ESfx::EchoForm: return .8f;
+  case ESfx::EchoReady: return .35f;
+  case ESfx::EchoShatter: return .9f;
   default: return .1f;
  }
 }
@@ -269,6 +281,31 @@ struct FSfxBuilder {
    float A1=1-std::exp(-6.2831853f*Hz*1.5f/Rate), A2=1-std::exp(-6.2831853f*Hz*.5f/Rate), Nz=White();
    Lo+=A1*(Nz-Lo); Hi+=A2*(Nz-Hi);
    Buf[I]+=Gain*(Lo-Hi)*2*std::sin(3.1415926f*U)*(.6f+.4f*Rand01());
+  }
+ }
+ // Pitch glide from Hz0 to Hz1 (exponential) with an attack and a release, optionally
+ // with tremolo (Wobble Hz) and a detuned twin for width.
+ void Sweep(float Start,float Len,float Gain,float Hz0,float Hz1,float Attack,float Wobble=0){
+  int S0=At(Start); double Ph=0,Ph2=0;
+  for(int I=S0;I<N&&I<S0+At(Len);I++){
+   float T=(I-S0)/Rate, U=T/Len;
+   float Hz=Hz0*std::pow(Hz1/Hz0,U);
+   Ph+=Hz/Rate; Ph2+=Hz*1.007f/Rate;
+   float Env=(T<Attack?T/Attack:1)*(1-U);
+   if(Attack>=Len*.9f) Env=U*U;          // swell up to the end (a wind-up)
+   float Trem=Wobble>0?(.65f+.35f*std::sin(6.2831853f*Wobble*T)):1;
+   Buf[I]+=Gain*Env*Trem*float(std::sin(6.283185307*Ph)*.6+std::sin(6.283185307*Ph2)*.4);
+  }
+ }
+ // Filtered noise with a moving band (a whoosh). Rising=true swells toward the end.
+ void Whoosh(float Start,float Len,float Gain,float Hz0,float Hz1,bool Rising){
+  float Lo=0,Hi=0; int S0=At(Start);
+  for(int I=S0;I<N&&I<S0+At(Len);I++){
+   float T=(I-S0)/Rate, U=T/Len, Hz=Hz0*std::pow(Hz1/Hz0,U);
+   float A1=1-std::exp(-6.2831853f*Hz*1.4f/Rate), A2=1-std::exp(-6.2831853f*Hz*.6f/Rate), Nz=White();
+   Lo+=A1*(Nz-Lo); Hi+=A2*(Nz-Hi);
+   float Env=Rising?U*U*U:(1-U)*(1-U)*(T<.01f?T/.01f:1);
+   Buf[I]+=Gain*(Lo-Hi)*3*Env;
   }
  }
  void Tone(float Start,float Len,float Gain,float Hz,float Decay){
@@ -371,6 +408,34 @@ inline void RenderSfx(ESfx S,int16_t* Out,int Count,float Rate,uint32_t Seed){
    B.Shot(0,FShot{1.1f,22,900, 2.4f,80,26,2.2f, 1.6f,600,2.0f, 0,0,0, .9f,1.1f,450, 3200});
    B.Tone(0,2.5f,.9f,38,1.6f);
    Drive=2.6f;
+   break;
+  case ESfx::WarpOut:       // the void pulls: rising hum with a fast tremolo, air rushing in
+   B.Sweep(0,.45f,.45f,90,340,.44f,22); B.Sweep(0,.45f,.18f,360,1360,.44f,31);
+   B.Whoosh(0,.45f,.5f,300,3200,true);
+   break;
+  case ESfx::WarpIn:        // snap out: sub drop, a falling whoosh, then a glassy shimmer tail
+   B.Tone(0,.5f,.9f,58,6); B.Sweep(0,.35f,.5f,420,70,.005f);
+   B.Whoosh(0,.6f,.6f,4200,300,false);
+   B.Ring(.02f,.12f,2350,7); B.Ring(.05f,.08f,3170,8); B.Ring(.09f,.06f,4020,9);
+   Drive=1.8f;
+   break;
+  case ESfx::EchoThrow:     // a flick and a humming orb leaving the hand
+   B.Slide(0,.08f,.3f,800,1800); B.Sweep(.03f,.55f,.22f,520,300,.03f,14);
+   B.Whoosh(.02f,.3f,.25f,2400,700,false);
+   break;
+  case ESfx::EchoForm:      // crystalline chime climbing as the body opens out
+   B.Whoosh(0,.25f,.3f,600,3000,true);
+   B.Ring(.22f,.12f,1180,6); B.Ring(.3f,.1f,1770,7); B.Ring(.38f,.09f,2360,8);
+   B.Tone(.22f,.5f,.35f,88,8);
+   break;
+  case ESfx::EchoReady:     // soft two-note confirm in the head
+   B.Tone(0,.15f,.25f,990,16); B.Tone(.09f,.25f,.25f,1480,12);
+   break;
+  case ESfx::EchoShatter:   // glass breaking into the void, with a falling moan
+   B.Whoosh(0,.3f,.8f,6000,1500,false); B.Clack(0,.5f,4200,true); B.Clack(.02f,.4f,3100,true);
+   B.Ring(.01f,.2f,2900,14); B.Ring(.03f,.15f,3700,16);
+   B.Sweep(.02f,.8f,.4f,300,60,.01f,9);
+   Drive=1.7f;
    break;
   default: break;
  }

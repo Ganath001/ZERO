@@ -11,6 +11,7 @@ class UZSViewWeapon;
 class USceneComponent;
 class UMaterialInterface;
 class UStaticMeshComponent;
+class UZSSplit;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
@@ -54,6 +55,8 @@ public:
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Tracer;
  // Cube-built stand-in view model per weapon id (null for the AK-9), shown for the gun in hand.
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
+ // Second body and body swapping (ZSSplit.h): X throws body 2, tap X again to warp into it.
+ UPROPERTY() TObjectPtr<UZSSplit> Split;
 
  FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
  int32 HP=100;
