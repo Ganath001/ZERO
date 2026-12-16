@@ -29,7 +29,7 @@ static TAutoConsoleVariable<int32> CVarKitPropCollision(TEXT("zs.kit.PropCollisi
 namespace ZSStillpoint {
 using namespace ZSStillpointLayout;
 
-constexpr float LightCandela=160;   // brightness of each ceiling light
+constexpr float LightCandela=215;   // brightness of each ceiling light
 constexpr float LightRadius=1800;   // cm
 
 // Colours, 0xRRGGBB.
@@ -56,6 +56,27 @@ struct FBuilder {
  UStaticMesh* Cylinder=nullptr;
  UMaterialInterface* Mat=nullptr;
  TMap<uint32,UMaterialInstanceDynamic*> Palette;
+ UStaticMesh *FanBank=nullptr,*Brace=nullptr,*Frame=nullptr;
+ UMaterialInterface* Enamel=nullptr;
+
+ void LoadArchitecture(){
+  auto Find=[](const TCHAR* Id)->UStaticMesh*{
+   const FString Path=FString::Printf(TEXT("/Game/Environment/Kit/Architecture/%s.%s"),Id,Id);
+   return LoadObject<UStaticMesh>(nullptr,*Path,nullptr,LOAD_NoWarn|LOAD_Quiet);
+  };
+  FanBank=Find(TEXT("SM_ShelterExhaust"));
+  Brace=Find(TEXT("SM_ArcBrace"));
+  Frame=Find(TEXT("SM_LinearFrame"));
+  Enamel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Environment/Kit/Architecture/M_Enamel.M_Enamel"),nullptr,LOAD_NoWarn|LOAD_Quiet);
+  UE_LOG(LogTemp,Display,TEXT("Stillpoint architecture: fan %d brace %d frame %d enamel %d"),!!FanBank,!!Brace,!!Frame,!!Enamel);
+ }
+
+ bool Detail(UStaticMesh* Mesh,const TCHAR* Label,FVector Where,double Yaw){
+  if(!Mesh || !Enamel)return false;
+  auto* Part=Shape(Mesh,Label,Where,FVector(100),FRotator(0,Yaw,0),0,false);
+  Part->GetStaticMeshComponent()->SetMaterial(0,Enamel);
+  return true;
+ }
 
  UMaterialInstanceDynamic* Paint(uint32 Tint){
   if(!Mat) return nullptr;
@@ -214,6 +235,7 @@ struct FBuilder {
       const FVector2D V=Center+Normal*(WallThick*.5+Depth);
       return FVector(V.X,V.Y,Z);
      };
+     if(Detail(FanBank,TEXT("Exhaust"),At(0,364),Yaw+(Side<0?180:0)))continue;
      KBox(TEXT("Intake"),At(4,364),FVector(234,12,116),Yaw,EZSKit::ConcreteDark,false);
      for(int J=-3;J<=3;++J)
       KShape(Cube,TEXT("Louvre"),At(13,364+J*14),FVector(218,15,4),FRotator(0,Yaw,Side*28),EZSKit::SteelGrey,false);
@@ -221,6 +243,15 @@ struct FBuilder {
     }
    }
    for(double T=420;T<Len-150;T+=520){
+    if(Brace && Enamel && P.Closed){
+     const FVector2D Axis=(WB-WA)/Len;
+     const double Side=RoomSide(P,I,&P==&Walls[0]);
+     const double FanT=Len*(Side>0?.32:.66);
+     if(Len>740 && (I%3!=1 || Len>1800) && FMath::Abs(T-FanT)<155)continue;
+     const FVector2D Center=WA+Axis*T+FVector2D(-Axis.Y,Axis.X)*Side*(WallThick*.5+3);
+     Detail(Brace,TEXT("ArcBrace"),FVector(Center,0),FMath::RadiansToDegrees(FMath::Atan2(Axis.Y,Axis.X))+(Side<0?180:0));
+     continue;
+    }
     FPx S={float(A.X+(B.X-A.X)*T/Len),float(A.Y+(B.Y-A.Y)*T/Len)};
     KRun(TEXT("WallRib"),S,{S.X+(B.X-A.X)/float(Len)*.5f,S.Y+(B.Y-A.Y)/float(Len)*.5f},0,WallHeight,WallThick+12,EZSKit::SteelGrey,false,22);
    }
@@ -440,6 +471,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  using namespace ZSStillpointLayout; using namespace ZSStillpoint;
  FBuilder B;
  B.W=W;
+ B.LoadArchitecture();
  B.Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
  B.Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
  B.Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
@@ -648,7 +680,8 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  };
  for(int32 I=0;I<Count(Lights);I++){
   FVector2D C=ToWorld(Lights[I]);
-  if(!B.Prop(TEXT("mounted_fluorescent_lights"),TEXT("LightFixture"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,2))
+  if(!B.Detail(B.Frame,TEXT("LinearFrame"),FVector(C.X,C.Y,WallHeight-8),0) &&
+     !B.Prop(TEXT("mounted_fluorescent_lights"),TEXT("LightFixture"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,2))
    B.KBox(TEXT("LightHousing"),FVector(C.X,C.Y,WallHeight-6),FVector(44,200,10),0,EZSKit::SteelGrey,false);
   auto* Tube=B.Box(TEXT("LightTube"),FVector(C.X,C.Y,WallHeight-13),FVector(26,180,5),0,Fixture,false);
   // Only the two spawn lights cast shadows, to keep the cost down.
