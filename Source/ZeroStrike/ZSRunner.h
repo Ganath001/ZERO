@@ -8,6 +8,7 @@
 class UCameraComponent;
 class UZSViewWeapon;
 class USceneComponent;
+class UMaterialInterface;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
@@ -46,6 +47,8 @@ public:
  UPROPERTY() TObjectPtr<UZSViewWeapon> ViewWeapon;
  // Holds the stand-in rifle so it can sway; unused once the Vermillion mesh is imported.
  UPROPERTY() TObjectPtr<USceneComponent> Hands;
+ // Cube-built stand-in view model per weapon id (null for the AK-9), shown for the gun in hand.
+ UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
 
  FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
  int32 HP=100;
@@ -74,6 +77,8 @@ public:
 
 private:
  void UpdateCamera(float Dt,const FRotator& Look);
+ void BuildPlaceholderGuns(UMaterialInterface* Mat);
+ float Kick=0;  // stand-in gun recoil, cm
  float CamZ=0;              // camera height relative to the capsule centre, smoothed
  float StepPhase=0;         // advances by pi per footstep
  float BobAmount=0, Lean=0; // smoothed 0..1 bob strength and strafe lean (degrees)

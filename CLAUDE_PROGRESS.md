@@ -12,7 +12,8 @@ Branch `claude/project-thread-ion0ea`. **Not compiled or played yet.** The money
 - `ZSMode`: every Competitive round opens with a 20 s buy phase. Invisible walls along the blue spawn barriers are solid and the curtains show until it ends; sentinels and the clock wait. F readies up early. Dying loses what you bought.
 - `ZSWeapons.h`: 7 guns with prices (Sidewinder free, Hornet 500, Wasp SMG 1600, Ranger 2400, AK-9 Vermillion 2900, Needle 1100, Longshot 4500) and Light / Heavy Shield (400 / 1000). Two carried slots: 1 sidearm, 2 primary. Snipers zoom further.
 - `ZSBuyMenu.h/.cpp` (new): Slate buy menu (B), clickable cards in 5 columns, live credits and timer. Free Roam and Range: B any time, everything free.
-- HUD: buy-phase card, credits, carried weapons, income on the result screen. Only the AK has a 3D model; other guns show nothing in hand yet.
+- HUD: buy-phase card, credits, carried weapons, income on the result screen.
+- Placeholder view models (engine cubes) for every gun without a real model, one shape per class, with a small recoil kick. The AK-9 keeps its own model.
 
 ## 2026-12-16: Tactical FPS movement (first pass)
 

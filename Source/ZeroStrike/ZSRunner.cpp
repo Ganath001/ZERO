@@ -64,11 +64,15 @@ void AZSRunner::BeginPlay(){
  ViewWeapon=UZSViewWeapon::Attach(this,View);
  auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
  auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
- if(!ViewWeapon && Sphere && Mat){
+ // Hands: the sway root every stand-in gun hangs from (moved in UpdateCamera).
+ if(Mat){
   Hands=NewObject<USceneComponent>(this,TEXT("Hands"));
   AddInstanceComponent(Hands);
   Hands->SetupAttachment(View);
   Hands->RegisterComponent();
+  BuildPlaceholderGuns(Mat);
+ }
+ if(!ViewWeapon && Sphere && Mat && Hands){
   auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
@@ -102,6 +106,63 @@ void AZSRunner::BeginPlay(){
  }
 
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->BeginSession(this);
+}
+
+// Placeholder view models for every gun that has no real model yet (all but the AK-9, whose
+// imported mesh is UZSViewWeapon). Built from engine cubes, one shape per class, so each gun
+// reads differently in hand: pistols short with a grip, the SMG compact, rifles long with a
+// magazine and stock, snipers longer still with a scope. Only the gun in hand is visible.
+void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
+ UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+ if(!Cube||!Hands) return;
+ PlaceholderGuns.SetNum(ZSWeapons::Count);
+ struct FBit {FVector P, Size; float Pitch; int32 Tone;};  // cm; Tone 0 body, 1 dark, 2 accent
+ struct FLook {FLinearColor Body, Dark, Accent; float Scale;};
+ const FLinearColor Black(.02f,.022f,.026f), Gunmetal(.09f,.095f,.1f);
+ const FLook Looks[ZSWeapons::Count]={
+  {Gunmetal,Black,FLinearColor(.5f,.5f,.48f),1.f},                       // Sidewinder
+  {FLinearColor(.4f,.41f,.42f),Black,FLinearColor(.6f,.35f,.08f),1.18f},  // Hornet
+  {FLinearColor(.06f,.07f,.075f),Black,FLinearColor(.1f,.7f,.55f),1.f},   // Wasp
+  {FLinearColor(.16f,.17f,.1f),Black,FLinearColor(.3f,.28f,.2f),1.f},     // Ranger
+  {Gunmetal,Black,FLinearColor(.65f,.02f,.04f),1.f},                      // AK-9 (only if not imported)
+  {FLinearColor(.36f,.3f,.2f),Black,Gunmetal,1.f},                        // Needle
+  {Black,Gunmetal,FLinearColor(.7f,.5f,.12f),1.f},                        // Longshot
+ };
+ static const FBit Pistol[]={{{0,0,0},{20,3.2f,3.8f},0,0},{{-1,0,-3},{17,3,2.4f},0,1},{{-6,0,-8},{4.5f,3,10},-14,1},{{8,0,2.2f},{2,1,1},0,2}};
+ static const FBit Smg[]={{{0,0,0},{28,4,6.5f},0,0},{{18,0,1},{12,2.2f,2.2f},0,1},{{5,0,-9},{4,3,12},0,1},{{-6,0,-7},{4,3,9},-12,1},{{-19,0,0},{10,2,4},0,2},{{2,0,4},{10,1.6f,1.6f},0,2}};
+ static const FBit Rifle[]={{{0,0,0},{36,4.5f,7},0,0},{{30,0,1},{26,2.4f,2.4f},0,1},{{18,0,0},{18,5,6},0,2},{{6,0,-10},{5,3.5f,14},-14,1},{{-8,0,-8},{4,3,10},-12,1},{{-25,0,-1},{18,4,7},0,0},{{0,0,4.8f},{8,1.8f,2.4f},0,1}};
+ static const FBit Sniper[]={{{0,0,0},{40,4.5f,7},0,0},{{40,0,1},{40,2.2f,2.2f},0,1},{{2,0,7.5f},{28,4.2f,4.2f},0,1},{{-12,0,7.5f},{2,5,5},0,2},{{16,0,7.5f},{2,5,5},0,2},{{4,0,-8},{5,3,8},0,1},{{-8,0,-8},{4,3,10},-12,1},{{-28,0,-1},{22,4.5f,8},0,0}};
+ const TArrayView<const FBit> Shapes[]={Pistol,Pistol,Smg,Rifle,Rifle,Sniper,Sniper};
+ for(int32 Id=0;Id<ZSWeapons::Count;++Id){
+  // The AK-9 has its real model, or the sphere stand-in below when that isn't imported.
+  if(Id==ZSWeapons::Vermillion) continue;
+  const FLook& L=Looks[Id];
+  auto* Root=NewObject<USceneComponent>(this);
+  AddInstanceComponent(Root);
+  Root->SetupAttachment(Hands);
+  // Pistols sit closer; the Needle's barrel is shorter than the Longshot's.
+  const bool Side=!ZSWeapons::List[Id].Primary;
+  Root->SetRelativeLocation(Side?FVector(30,13,-13):FVector(36,16,-16));
+  Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
+  Root->RegisterComponent();
+  for(const FBit& B:Shapes[Id]){
+   auto* C=NewObject<UStaticMeshComponent>(this);
+   AddInstanceComponent(C);
+   C->SetupAttachment(Root);
+   C->SetStaticMesh(Cube);
+   C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+   C->SetCastShadow(false);
+   C->SetRelativeLocation(B.P);
+   C->SetRelativeRotation(FRotator(B.Pitch,0,0));
+   C->SetRelativeScale3D(B.Size/100);
+   auto* M=UMaterialInstanceDynamic::Create(Mat,C);
+   M->SetVectorParameterValue(TEXT("Color"),B.Tone==0?L.Body:B.Tone==1?L.Dark:L.Accent);
+   C->SetMaterial(0,M);
+   C->RegisterComponent();
+  }
+  Root->SetVisibility(false,true);
+  PlaceholderGuns[Id]=Root;
+ }
 }
 
 void AZSRunner::ResetForRound(){
@@ -233,6 +294,8 @@ void AZSRunner::Tick(float Dt){
  if(Pick!=Slot){Slot=Pick; Loading=0; ZSAudio::StopReload(); ZSAudio::Equip(this);}
  TArray<UStaticMeshComponent*> Parts; GetComponents<UStaticMeshComponent>(Parts);
  for(auto* C:Parts) if(C->ComponentHasTag(TEXT("Vermillion"))) C->SetVisibility(Weapon()==ZSWeapons::Vermillion);
+ for(int32 I=0;I<PlaceholderGuns.Num();++I)
+  if(USceneComponent* G=PlaceholderGuns[I]) if(G->IsVisible()!=(I==Weapon())) G->SetVisibility(I==Weapon(),true);
  const FZSWeapon& Held=Gun();
  if(Loading>0){
   Loading-=Dt;
@@ -247,6 +310,7 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
+  Kick=FMath::Min(Kick+(Held.Sound==2?5.f:Held.Sound==1?1.6f:2.4f),6.f);
   ZSAudio::Shot(this,Held.Sound);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
@@ -311,8 +375,9 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const FVector2D Target(FMath::Clamp(float(D.Yaw)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f),FMath::Clamp(float(D.Pitch)/FMath::Max(Dt,.001f)*.01f,-3.f,3.f));
   HandSway=FMath::Vector2DInterpTo(HandSway,Target,Dt,9.f);
   Hands->SetRelativeLocationAndRotation(
-   FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
-   FRotator(HandSway.Y*.7f,HandSway.X*1.2f,BobSide*1.5f));
+   FVector(-Kick,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f),
+   FRotator(HandSway.Y*.7f+Kick*.6f,HandSway.X*1.2f,BobSide*1.5f));
+  Kick=FMath::FInterpTo(Kick,0.f,Dt,14.f);
  }
  LastLook=Look;
 }
