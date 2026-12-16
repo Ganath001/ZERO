@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
+#include "ZSModel.h"
 
 AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(ObjectInitializer){
  PrimaryActorTick.bCanEverTick=true;
@@ -48,8 +49,60 @@ void AZSSentinel::Walk(const FVector& Move,float Dt){
  if(Block.bBlockingHit) AddActorWorldOffset(FVector::VectorPlaneProject(Move,Block.Normal)*Dt*(1-Block.Time),true);
 }
 
+void AZSSentinel::BuildBody(){
+ const FZSModelData* Data=ZSModel::Load(TEXT("Sentinel.zsm"));
+ if(!Data) return;  // keep the box
+ Body=NewObject<USceneComponent>(this,TEXT("Body"));
+ AddInstanceComponent(Body);
+ Body->SetupAttachment(GetRootComponent());
+ Body->SetUsingAbsoluteScale(true);
+ // The actor is a 170 cm tall box scaled from a 100 cm cube with its centre 85 cm up; the model's
+ // feet are at its origin. Relative offsets are scaled by the actor's scale, so undo that.
+ const FVector Scale=GetActorScale3D();
+ Body->SetRelativeLocation(FVector(0,0,-85/FMath::Max(.01,Scale.Z)));
+ Body->RegisterComponent();
+ for(USceneComponent* J:ZSModel::Spawn(this,Body,*Data,true,TEXT("Body"))) Joints.Add(J);
+ JPelvis=Data->FindPart(TEXT("Pelvis")); JTorso=Data->FindPart(TEXT("Torso")); JHead=Data->FindPart(TEXT("Head"));
+ JThigh[0]=Data->FindPart(TEXT("ThighR")); JThigh[1]=Data->FindPart(TEXT("ThighL"));
+ JShin[0]=Data->FindPart(TEXT("ShinR")); JShin[1]=Data->FindPart(TEXT("ShinL"));
+ if(Joints.IsValidIndex(JPelvis)) PelvisRest=Joints[JPelvis]->GetRelativeLocation();
+ // Hide the placeholder box and its visor; the box keeps its collision.
+ GetStaticMeshComponent()->SetHiddenInGame(true);
+ TArray<AActor*> Kids; GetAttachedActors(Kids);
+ for(AActor* K:Kids) if(K) K->SetActorHiddenInGame(true);
+ LastPos=GetActorLocation();
+}
+
+// The model faces -X. A positive pitch swings a hanging limb's end toward +X (backwards).
+void AZSSentinel::AnimateBody(float Dt){
+ if(!Body||Dt<=0) return;
+ const FVector Pos=GetActorLocation();
+ const float Speed=FMath::Min(600.f,(float)FVector::Dist2D(Pos,LastPos)/Dt);
+ LastPos=Pos;
+ AnimTime+=Dt;
+ Stride=FMath::FInterpTo(Stride,FMath::Clamp(Speed/300.f,0.f,1.f),Dt,6.f);
+ Phase+=Dt*Speed*.035f;
+ if(Life<LastLife) Flinch=1;
+ LastLife=Life;
+ Flinch=FMath::FInterpTo(Flinch,0,Dt,7.f);
+
+ auto Set=[this](int32 J,const FRotator& R){ if(Joints.IsValidIndex(J)) Joints[J]->SetRelativeRotation(R); };
+ const float Breathe=FMath::Sin(AnimTime*1.7f+Index);
+ for(int32 Side=0;Side<2;Side++){
+  const float P=Phase+Side*PI;
+  Set(JThigh[Side],FRotator(-28*Stride*FMath::Sin(P),0,0));
+  Set(JShin[Side],FRotator(38*Stride*FMath::Max(0.f,FMath::Sin(P-.7f)),0,0));
+ }
+ if(Joints.IsValidIndex(JPelvis))
+  Joints[JPelvis]->SetRelativeLocation(PelvisRest-FVector(0,0,1.6f*Stride*FMath::Abs(FMath::Cos(Phase))));
+ Set(JTorso,FRotator(5*Stride+.8f*Breathe-14*Flinch,4*Stride*FMath::Sin(Phase),0));
+ Set(JHead,FRotator(-2*Stride+.6f*Breathe+6*Flinch,-3*Stride*FMath::Sin(Phase),0));
+}
+
 void AZSSentinel::Tick(float Dt){
  Super::Tick(Dt);
+ if(!bBodyTried){bBodyTried=true; BuildBody();}
+ AnimateBody(Dt);
  if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
  UWorld* W=GetWorld();
  auto* Mode=W->GetAuthGameMode<AZSMode>();
