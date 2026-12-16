@@ -227,6 +227,11 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::Escape)||Tap(EKeys::M)){Mode->OpenMenu(); return;}
  if(Tap(EKeys::B)&&Mode->CanBuy()){Mode->OpenBuy(); return;}
  if(Tap(EKeys::F)&&Mode->InBuyPhase()) Mode->SkipBuy();  // ready up: start the round now
+ // Down in a round where the bomb is planted: the round plays out without you.
+ if(HP<=0) return;
+ // Bomb: hold E inside site A or B to plant it (AZSMode::UpdatePlant, ZSBomb.h). While
+ // planting you can't move, jump, dash or shoot; letting go starts the plant over.
+ bPlanting=Mode->UpdatePlant(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
@@ -247,9 +252,10 @@ void AZSRunner::Tick(float Dt){
  Move->MaxWalkSpeed=(bWalk?WalkSpeed:RunSpeed)*(Aim?AimSpeedScale:1.f);
  Move->MaxWalkSpeedCrouched=CrouchSpeed*(Aim?AimSpeedScale:1.f);
  FRotator Flat(0,R.Yaw,0);
- AddMovementInput(Flat.Vector(),Down(EKeys::W)-Down(EKeys::S));
- AddMovementInput(Flat.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
- if(Tap(EKeys::SpaceBar)&&CanJump()){Jump(); ZSAudio::Jump(this);}
+ const float Free=bPlanting?0.f:1.f;  // input only: planting holds you still
+ AddMovementInput(Flat.Vector(),Free*(Down(EKeys::W)-Down(EKeys::S)));
+ AddMovementInput(Flat.RotateVector(FVector::RightVector),Free*(Down(EKeys::D)-Down(EKeys::A)));
+ if(!bPlanting&&Tap(EKeys::SpaceBar)&&CanJump()){Jump(); ZSAudio::Jump(this);}
  // Landing: thud louder the harder the fall, a camera dip, and a short loss of speed so
  // hopping isn't faster than running.
  bool bFalling=Move->IsFalling();
@@ -273,7 +279,7 @@ void AZSRunner::Tick(float Dt){
 
  // Dash in the movement direction, or forward when standing still.
  DashWait=FMath::Max(0.f,DashWait-Dt);
- if(Tap(EKeys::Q)&&DashWait<=0){
+ if(!bPlanting&&Tap(EKeys::Q)&&DashWait<=0){
   FVector Direction=GetPendingMovementInputVector().GetSafeNormal2D();
   if(Direction.IsNearlyZero()) Direction=Flat.Vector();
   LaunchCharacter(Direction*1550+FVector(0,0,115),true,true);
@@ -306,7 +312,7 @@ void AZSRunner::Tick(float Dt){
  // (ModeAge: the click that picked a mode in the menu doesn't also fire a shot.)
  // Clicking while the magazine is being reloaded gives a dry trigger click.
  // No shooting during the buy phase, nor for a moment after the buy menu closes.
- const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase();
+ const bool bTrigger=Mode->ModeAge>.25f&&Mode->BuyAge>.25f&&!Mode->InBuyPhase()&&!bPlanting;
  if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;

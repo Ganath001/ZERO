@@ -53,6 +53,9 @@ public:
   bool HasSettings=false; float Sens=0, Fov=0; bool Motion=false;
   // Economy and loadout (FZSEconomy, AZSRunner::Gear). Slot above is the weapon id in hand.
   int32 Round=0, Income=0, Gear[2]={0,4}, Hand=1; bool Pistol=false, BuyOpen=false;
+  // Bomb (ZSBomb.h). Zone / Hold / Link / Site above carry the plant site, plant progress,
+  // fuse and planted site; these add the rest.
+  bool Planted=false, Defusing=false, HalfDefused=false, Planting=false; float Defuse=0; uint8 End=0;
  };
 
 private:

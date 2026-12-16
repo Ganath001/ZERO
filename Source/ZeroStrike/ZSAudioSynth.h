@@ -167,6 +167,10 @@ enum class ESfx : uint8_t {
  Hit, Headshot, Kill,                 // 2D hit confirmation for the shooter
  Jump, Land,                          // footwork: push-off scuff, boots and gear landing
  Step,                                // one running footstep on concrete (render 4 seeds for variety)
+ BombBeep,                            // the planted bomb's chirp (3D, faster as the fuse runs down)
+ BombPlanted, BombDefused,            // 2D cues: armed (rising), disarmed (falling, powering down)
+ DefuseStart,                         // 2D cue for the attacker: someone started defusing
+ BombBlast,                           // detonation: huge low blast and a long rumble
  Count
 };
 
@@ -185,6 +189,11 @@ inline float SfxSeconds(ESfx S){
   case ESfx::Jump: return .2f;
   case ESfx::Land: return .35f;
   case ESfx::Step: return .24f;
+  case ESfx::BombBeep: return .16f;
+  case ESfx::BombPlanted: return .9f;
+  case ESfx::BombDefused: return 1.1f;
+  case ESfx::DefuseStart: return .4f;
+  case ESfx::BombBlast: return 3.5f;
   default: return .1f;
  }
 }
@@ -343,6 +352,26 @@ inline void RenderSfx(ESfx S,int16_t* Out,int Count,float Rate,uint32_t Seed){
    Drive=1.3f;
    break;
   }
+  case ESfx::BombBeep:      // short bright chirp with a little body
+   B.Tone(0,.11f,.55f,2700,22); B.Tone(0,.11f,.18f,5400,35); B.Tone(0,.05f,.15f,900,60);
+   Drive=1.3f;
+   break;
+  case ESfx::BombPlanted:   // latch clack, then three rising arming tones
+   B.Clack(0,.55f,1100,false); B.Clack(.04f,.3f,2400,true);
+   B.Tone(.15f,.18f,.35f,660,10); B.Tone(.33f,.18f,.38f,990,10); B.Tone(.51f,.35f,.42f,1320,7);
+   break;
+  case ESfx::BombDefused:   // snip, then a falling power-down
+   B.Clack(0,.5f,3000,true); B.Clack(.03f,.35f,1800,false);
+   B.Tone(.12f,.25f,.4f,1320,8); B.Tone(.32f,.25f,.38f,880,8); B.Tone(.52f,.5f,.4f,440,5);
+   break;
+  case ESfx::DefuseStart:   // tool on casing: scrape and two ticks
+   B.Slide(0,.14f,.3f,1400,2600); B.Clack(.15f,.35f,2200,true); B.Clack(.24f,.3f,2600,true);
+   break;
+  case ESfx::BombBlast:     // detonation in a concrete bunker: crack, chest thump, long rumble
+   B.Shot(0,FShot{1.1f,22,900, 2.4f,80,26,2.2f, 1.6f,600,2.0f, 0,0,0, .9f,1.1f,450, 3200});
+   B.Tone(0,2.5f,.9f,38,1.6f);
+   Drive=2.6f;
+   break;
   default: break;
  }
  // Fade the last 30 ms, then a soft limiter for loudness without hard clipping.

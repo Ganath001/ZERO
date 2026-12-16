@@ -2,11 +2,16 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "ZSEconomy.h"
+#include "ZSBomb.h"
 #include "ZSMode.generated.h"
 
 class AZSRunner;
 class AZSSentinel;
 class AActor;
+class UPointLightComponent;
+
+// Why the last Competitive round ended (shown on the result banner).
+enum class EZSEnd : uint8 {None, Eliminated, Detonated, Defused, Died, TimeUp};
 
 // What the player picked in the main menu. None until the first pick.
 enum class EZSPlay : uint8 {None, Competitive, FreeRoam, Range};
@@ -54,6 +59,21 @@ public:
  // True when the player already carries this item (or a shield at least this strong).
  bool Owns(int32 Item) const;
  bool CanAfford(int32 Item) const;
+
+ // Bomb (ZSBomb.h). The player attacks: hold E on site A or B to plant, then the sentinels
+ // must defuse it before it detonates. Called by the player every frame with whether E is
+ // held; returns true while a plant is in progress (the player is rooted).
+ bool UpdatePlant(float Dt,bool bHolding);
+ // Called every frame by a sentinel standing at the planted bomb and working on it.
+ void NoteDefusing(AZSSentinel* Bot);
+ bool IsDefusing() const;
+ FVector BombLocation() const {return FVector(Bomb.X,Bomb.Y,Bomb.Z);}
+ FZSBomb Bomb;
+ int32 PlantSite=-1;            // site the player stands in while carrying (0 A, 1 B), else -1
+ EZSEnd LastEnd=EZSEnd::None;   // why the last round ended
+ UPROPERTY() TObjectPtr<AActor> BombActor;
+ UPROPERTY() TObjectPtr<UPointLightComponent> BombLight;
+ UPROPERTY() TObjectPtr<AZSSentinel> Defuser;
  bool IsShowingResult() const {return Finish>0;}
 
  UPROPERTY() TObjectPtr<AZSRunner> Player;
@@ -85,7 +105,14 @@ public:
  static constexpr int32 WinRP=25, LossRP=15;
 
 private:
- void EndRound();
+ void EndRound(bool bWon,EZSEnd Why);
+ void BuildBomb();
+ void ShowBomb(const FVector& At);
+ void TickBomb(float Dt);
+ void Detonate();
+ float BeepIn=0, Blink=0, Blast=0;
+ double DefuseSeenAt=-1;
+ bool bWasDefusing=false;
  void PlaceForMode();
  void BuildBarrierWalls();
  void SetBarrier(bool bUp);

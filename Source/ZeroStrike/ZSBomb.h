@@ -60,7 +60,7 @@ struct FZSBomb {
  // Seconds between beeps: slow at first, frantic in the last seconds.
  float BeepInterval() const {return Fuse>20?1.f:Fuse>10?.7f:Fuse>5?.4f:Fuse>2?.22f:.11f;}
  // Whether a defuse started now could still finish in time.
- bool DefuseInTime() const {return Fuse>DefuseSeconds-(bHalf?HalfDefuse:0);}
+ bool DefuseInTime() const {return Fuse>DefuseSeconds-Defuse;}
 
  // Which site a world position is in: 0 = A, 1 = B, -1 = neither (Stillpoint's orange
  // painted boundaries, ZSStillpointLayout::SiteA / SiteB).

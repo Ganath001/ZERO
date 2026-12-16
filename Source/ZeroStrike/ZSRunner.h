@@ -61,6 +61,7 @@ public:
  float DashWait=0;  // seconds until Q dash is ready
  float HitFlash=0;  // HUD hit marker timer
  float HurtFlash=0; // HUD damage flash timer
+ bool bPlanting=false;  // holding E on a site with the bomb (AZSMode::UpdatePlant)
  bool bWasFalling=false;  // for the landing sound
  float FallSpeed=0;        // fastest downward speed this fall, cm/s
  float Spread=0;           // current movement inaccuracy, degrees (0 = first shot goes where you aim)
