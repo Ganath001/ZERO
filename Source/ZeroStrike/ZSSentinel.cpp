@@ -14,6 +14,85 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+
+namespace {
+ // Swept hair shell in reference-mesh space, skinned rigidly to the head.
+ void DressTemplate(USkeletalMeshComponent* Body,int32 Variant,bool Tied){
+  static constexpr uint32 Dyes[]={0xc04a32,0x158888,0xd18a30,0x58549a,0x3476ad};
+  auto Color=[](uint32 V){return FLinearColor::FromSRGBColor(FColor(V>>16,V>>8,V,255));};
+  FLinearColor Dye=Color(Dyes[Variant%5]);
+  for(int32 Slot=0;Slot<Body->GetNumMaterials();++Slot){
+   if(auto* M=Body->CreateDynamicMaterialInstance(Slot)){
+    M->SetVectorParameterValue(TEXT("Paint Tint"),Dye);
+    M->SetVectorParameterValue(TEXT("LogoTint"),Color(0xffdfa0));
+    M->SetScalarParameterValue(TEXT("MetalPaintMetallic"),.25f);
+    M->SetScalarParameterValue(TEXT("MetalPaintRoughness"),.48f);
+   }
+  }
+  const FReferenceSkeleton& Ref=Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+  const FName Head(TEXT("head"));
+  int32 Bone=Ref.FindBoneIndex(Head);
+  if(Bone==INDEX_NONE) return;
+  FTransform Bind=FTransform::Identity;
+  for(;Bone!=INDEX_NONE;Bone=Ref.GetParentIndex(Bone)) Bind*=Ref.GetRefBonePose()[Bone];
+  AActor* Owner=Body->GetOwner();
+  auto* Hair=NewObject<UProceduralMeshComponent>(Owner);
+  Owner->AddInstanceComponent(Hair);
+  Hair->SetupAttachment(Body,Head);
+  Hair->SetRelativeTransform(FTransform(Bind.GetRotation().Inverse(),FVector::ZeroVector));
+  Hair->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+  Hair->SetCanEverAffectNavigation(false);
+  TArray<FVector> Points,Normals;
+  TArray<int32> Indices;
+  constexpr int Sides=40,Rows=14;
+  auto Sweep=[&](FVector Center,FVector Radii,bool Cap){
+   const int Base=Points.Num();
+   for(int Row=0;Row<=Rows;++Row) for(int J=0;J<Sides;++J){
+    const double A=2*PI*J/Sides;
+    const double B=(Cap?1.72-.68*FMath::Sin(A)+.1*FMath::Cos(3*A):PI)*Row/Rows;
+    const double Groove=1+.036*FMath::Cos(10*A+3*B)*FMath::Sin(B);
+    FVector N(FMath::Cos(A)*FMath::Sin(B),FMath::Sin(A)*FMath::Sin(B),FMath::Cos(B));
+    Points.Add(Center+Radii*N*Groove);
+    Normals.Add((N/Radii).GetSafeNormal());
+    if(Row){
+     int P=Base+(Row-1)*Sides+J,Q=Base+(Row-1)*Sides+(J+1)%Sides;
+     Indices.Append({P,Q,P+Sides,Q,Q+Sides,P+Sides});
+    }
+   }
+  };
+  Sweep(FVector(0,1,9),FVector(10.7,12.8,Tied?12:10.8),true);
+  if(Tied){
+   Sweep(FVector(0,-10,15),FVector(6.7,6.6,6.9),false);
+   Sweep(FVector(0,-14,5),FVector(4.7,4.9,11),false);
+  }
+  Hair->CreateMeshSection(0,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+  if(auto* BaseMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
+   auto* Mat=UMaterialInstanceDynamic::Create(BaseMat,Hair);
+   Mat->SetVectorParameterValue(TEXT("Color"),Color(Variant==1?0x702f1d:Variant==2?0xb88551:0x281e28));
+   Hair->SetMaterial(0,Mat);
+  }
+  // Wraparound two-tone lenses and ear cups share the head attachment.
+  auto Finish=[&](int Section,uint32 Tint){
+   Hair->CreateMeshSection(Section,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+   if(auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
+    auto* M=UMaterialInstanceDynamic::Create(Parent,Hair);
+    M->SetVectorParameterValue(TEXT("Color"),Color(Tint));
+    Hair->SetMaterial(Section,M);
+   }
+   Points.Reset(); Normals.Reset(); Indices.Reset();
+  };
+  Points.Reset(); Normals.Reset(); Indices.Reset();
+  Sweep(FVector(0,9.4,8),FVector(10.4,6.1,3.8),false);
+  for(double Side:{-1.,1.}) Sweep(FVector(9.6*Side,1,6),FVector(2.3,4.2,5),false);
+  Finish(1,0x18212b);
+  Sweep(FVector(0,10.6,8.3),FVector(9.8,5.5,2.55),false);
+  for(double Side:{-1.,1.}) Sweep(FVector(11.3*Side,1,6),FVector(1.1,3.2,3.45),false);
+  Finish(2,Tied?0xffb753:0x71e6de);
+  Hair->RegisterComponent();
+ }
+}
 
 namespace {
  TAutoConsoleVariable<float> CVarEnemyYaw(TEXT("zs.enemy.Yaw"),90,TEXT("Yaw (degrees) that turns the enemy soldier mesh to face where the bot faces. Try -90 or 0 if they walk sideways or backwards; restart Play."));
@@ -84,12 +163,18 @@ bool AZSSentinel::BuildSkeletal(){
  AddInstanceComponent(Soldier);
  Soldier->SetupAttachment(GetRootComponent());
  Soldier->SetUsingAbsoluteScale(true);
- Soldier->SetSkeletalMeshAsset(E.Mesh);
+ USkeletalMesh* Model=E.Mesh;
+ const bool Template=Model->GetPathName().StartsWith(TEXT("/Game/Mannequins/Meshes/"));
+ if(Template && Index%2==1){
+  auto* Quinn=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),nullptr,LOAD_NoWarn|LOAD_Quiet);
+  if(Quinn && Quinn->GetSkeleton()==Model->GetSkeleton()) Model=Quinn;
+ }
+ Soldier->SetSkeletalMeshAsset(Model);
  Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  Soldier->SetAnimationMode(EAnimationMode::AnimationSingleNode);
  Soldier->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
  // Size: mannequins are about 180 cm, but scale from the mesh so any soldier fits.
- const FBoxSphereBounds B=E.Mesh->GetBounds();
+ const FBoxSphereBounds B=Model->GetBounds();
  const float H=FMath::Max(1.f,(float)B.BoxExtent.Z*2);
  Soldier->SetWorldScale3D(FVector(FMath::Clamp(CVarEnemyHeight.GetValueOnGameThread()/H,.01f,100.f)));
  // Feet on the floor: the hidden box is 170 cm tall with its centre 85 cm up (see BuildBody).
@@ -97,6 +182,7 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetRelativeLocation(FVector(0,0,-85/FMath::Max(.01,Scale.Z)));
  Soldier->SetRelativeRotation(FRotator(0,CVarEnemyYaw.GetValueOnGameThread(),0));
  Soldier->RegisterComponent();
+ if(Template) DressTemplate(Soldier,Index,Model->GetName().Contains(TEXT("Quinn")));
  ZSAssets::AttachRifle(Soldier,false);
  PlayAnim(E.Get(ZSAssets::EAnim::Idle),true);
  GetStaticMeshComponent()->SetHiddenInGame(true);

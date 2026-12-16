@@ -274,7 +274,7 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
   FlashLeft=.045f;
   Inspect=-1;
  }
- Kick=FMath::FInterpTo(Kick,0,Dt,15.f);
+ Kick*=FMath::Exp(-13.f*Dt);
  FlashLeft-=Dt;
  Flash->SetIntensity(FlashLeft>0?9000.f:0.f);
 
@@ -288,15 +288,21 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
 
  const float Speed=Runner->GetVelocity().Size2D();
  const bool Grounded=Runner->GetCharacterMovement()->IsMovingOnGround();
- if(Grounded) Bob+=Dt*Speed*.021f;
- const float Walk=Grounded?FMath::Clamp(Speed/450.f,0.f,1.6f):0.f;
+ // Body-relative carry follows real motion, including sideways and backward steps.
+ const FVector V=FRotator(0,Runner->GetControlRotation().Yaw,0).UnrotateVector(Runner->GetVelocity());
+ const FVector TargetCarry=V.GetClampedToMaxSize(600.)/560.;
+ Carry+=(TargetCarry-Carry)*(1.f-FMath::Exp(-10.f*Dt));
+ Pace+=((Grounded?FMath::Clamp(Speed/560.f,0.f,1.f):0.f)-Pace)*(1.f-FMath::Exp(-14.f*Dt));
+ if(Grounded) Bob+=Dt*FMath::Min(Speed,600.f)*PI/190.f;
+ const float Walk=Pace;
 
  // Hip position, then aim: put the sight on the screen centre line.
  const FVector Hip=HipCenter+AppliedOffset;
  const FVector Ads(Hip.X-6,-SightLocal.Y,-SightLocal.Z-1.6f);
  FVector Loc=FMath::Lerp(Hip,Ads,Aim);
  const float Loose=1-.8f*Aim;
- Loc+=FVector(0,FMath::Sin(Bob)*.55f,-FMath::Abs(FMath::Cos(Bob))*.5f)*Walk*Loose;
+ Loc+=FVector(-.9*Carry.X,-1.65*Carry.Y,-.95*Walk-1.3*Carry.Z)*Loose;
+ Loc+=FVector(.2f*FMath::Sin(2*Bob),FMath::Cos(Bob)*.8f,-FMath::Cos(2*Bob)*.42f)*Walk*Loose;
  Loc+=FVector(0,-Sway.X*.9f,-Sway.Y*.6f)*Loose;
  Loc+=FVector(0,0,FMath::Sin(Time*1.3f)*.18f)*Loose;
  Loc+=FVector(-3.4f*Kick,0,.5f*Kick*(1-.5f*Aim));
@@ -307,7 +313,8 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  FRotator Rot(0,0,0);
  Rot.Pitch=Kick*(4.5f-2.5f*Aim)-Reload*12-Sprint*14+In*8+Sway.Y*.8f*Loose;
  Rot.Yaw=Sway.X*1.4f*Loose+Sprint*32+In*-58;
- Rot.Roll=KickRoll*Kick*2.f-Reload*38-Sprint*10+In*28+FMath::Sin(Bob)*1.2f*Walk*Loose;
+ Rot.Yaw-=1.7f*Carry.Y*Loose;
+ Rot.Roll=-2.8f*Carry.Y*Loose+KickRoll*Kick*2.f-Reload*38-Sprint*10+In*28+FMath::Sin(Bob)*1.2f*Walk*Loose;
  Pivot->SetRelativeLocationAndRotation(Loc,Rot);
 
  // Veins flare on each shot, if the imported material exposes ShotBoost.

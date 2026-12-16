@@ -5,6 +5,7 @@
 #include "ZSArena.h"
 #include "ZSRunner.generated.h"
 
+class UAnimSequence;
 class UCameraComponent;
 class UZSViewWeapon;
 class USceneComponent;
@@ -77,6 +78,11 @@ public:
  static constexpr float LoudSpeed=WalkSpeed+60;
 
 private:
+ void SetupLegs();
+ void UpdateLegs(float Dt,const FRotator& Look);
+ UPROPERTY() TArray<TObjectPtr<UAnimSequence>> GaitClips;
+ int32 GaitIndex=INDEX_NONE;
+ float KickHeight=0, KickSpeed=0;
  void UpdateCamera(float Dt,const FRotator& Look);
  void BuildPlaceholderGuns(UMaterialInterface* Mat);
  float CamZ=0;              // camera height relative to the capsule centre, smoothed

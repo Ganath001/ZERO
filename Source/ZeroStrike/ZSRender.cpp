@@ -31,7 +31,7 @@
 // running: tune by eye.
 // ---------------------------------------------------------------------------------------
 namespace {
-constexpr float FillLux=.25f;  // shadowless top-down fill, keeps shade readable
+constexpr float FillLux=2.1f;  // shadowless top-down fill, keeps shade readable
 
 // Ceiling fixture tones: research-facility neutral white (about 5000 K), with about one in
 // four a warmer 3800 K panel so warm concrete reads warm. Picked from the light's position.
@@ -42,9 +42,9 @@ const FLinearColor Neutral(1.f,.97f,.93f), Warm(1.f,.84f,.66f);
 // runs above the kick plate. Emissive looks come from the kit if imported.
 constexpr float CoveDrop=50.f;          // cm below the ceiling: just under the kit wall cove lip
 constexpr float CoveMaxRun=800.f;       // longest strip one rect light covers, cm
-constexpr float CoveCandelaPerM=14.f;   // rect light brightness per metre of strip
+constexpr float CoveCandelaPerM=19.f;   // rect light brightness per metre of strip
 constexpr float CoveRadius=650.f;       // cm
-const FLinearColor CoveColor(1.f,.9f,.78f), TealGuide(.1f,.75f,.72f);
+const FLinearColor CoveColor(1.f,.74f,.46f), TealGuide(.1f,.75f,.72f);
 
 template<class T> T* FindOrSpawn(UWorld* W, TFunctionRef<bool(T*)> Accept){
  for(TActorIterator<T> It(W);It;++It) if(IsValid(*It)&&Accept(*It)) return *It;
@@ -169,9 +169,9 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
  if(ADirectionalLight* FillActor=FindOrSpawn<ADirectionalLight>(W)){
   auto* F=CastChecked<UDirectionalLightComponent>(FillActor->GetLightComponent());
   F->SetMobility(EComponentMobility::Movable);
-  FillActor->SetActorRotation(FRotator(-75,30,0));
+  FillActor->SetActorRotation(FRotator(-54,30,0));
   F->SetIntensity(FillLux);
-  F->SetLightColor(FLinearColor(.85f,.85f,.8f));
+  F->SetLightColor(FLinearColor(.83f,.92f,1.f));
   F->SetCastShadows(false);
   F->SetVolumetricScatteringIntensity(0);
   F->SetIndirectLightingIntensity(0);  // Lumen bounce should come from the fixtures
@@ -226,7 +226,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_AutoExposureMethod=true; S.AutoExposureMethod=AEM_Histogram;
   S.bOverride_AutoExposureMinBrightness=true; S.AutoExposureMinBrightness=2.f;
   S.bOverride_AutoExposureMaxBrightness=true; S.AutoExposureMaxBrightness=5.f;
-  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=.3f;
+  S.bOverride_AutoExposureBias=true; S.AutoExposureBias=.65f;
   S.bOverride_AutoExposureSpeedUp=true; S.AutoExposureSpeedUp=3.f;
   S.bOverride_AutoExposureSpeedDown=true; S.AutoExposureSpeedDown=1.5f;
   // Local exposure: pulls bright tubes and dark corners toward the middle, so enemies in
@@ -241,7 +241,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   S.bOverride_SceneFringeIntensity=true; S.SceneFringeIntensity=0;
   S.bOverride_LensFlareIntensity=true; S.LensFlareIntensity=0;
   S.bOverride_FilmGrainIntensity=true; S.FilmGrainIntensity=0;
-  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.3f;
+  S.bOverride_VignetteIntensity=true; S.VignetteIntensity=.14f;
   // Screen-space AO, used where Lumen is off.
   S.bOverride_AmbientOcclusionIntensity=true; S.AmbientOcclusionIntensity=.65f;
   S.bOverride_AmbientOcclusionRadius=true; S.AmbientOcclusionRadius=90;
@@ -249,7 +249,7 @@ void ZSRender::SetupEnvironment(UWorld* W, EZSSky Sky){
   // highlights on concrete, faintly teal shadows, gentle contrast.
   S.bOverride_ColorSaturation=true; S.ColorSaturation=FVector4(1.f,1.f,1.f,.95f);
   S.bOverride_ColorSaturationShadows=true; S.ColorSaturationShadows=FVector4(1.f,1.f,1.f,.85f);
-  S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.f,1.f,1.f,1.06f);
+  S.bOverride_ColorContrast=true; S.ColorContrast=FVector4(1.f,1.f,1.f,1.01f);
   S.bOverride_ColorGainHighlights=true; S.ColorGainHighlights=FVector4(1.03f,1.f,.95f,1.f);
   S.bOverride_ColorGainShadows=true; S.ColorGainShadows=FVector4(.95f,1.f,1.03f,1.f);
  }

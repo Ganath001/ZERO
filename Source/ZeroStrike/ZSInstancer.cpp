@@ -39,6 +39,8 @@ bool ShouldKeepActor(const AStaticMeshActor* A){
   if(T.ToString().StartsWith(TEXT("ZS."))) return true;
  }
  const UStaticMeshComponent* C=A->GetStaticMeshComponent();
+ // Interchange prop materials lack the HISM shader permutation. Preserve their original draw path.
+ if(C && C->GetStaticMesh() && C->GetStaticMesh()->GetPathName().StartsWith(TEXT("/Game/Environment/Props/"))) return true;
  return !C||!C->GetStaticMesh()||C->GetNumMaterials()>1||C->IsSimulatingPhysics();
 }
 }

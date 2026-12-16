@@ -29,10 +29,10 @@ tools = unreal.AssetToolsHelpers.get_asset_tools()
 # name: (texture set, paint tint sRGB hex, tile size in cm, emissive linear rgb)
 LOOKS = {
     "WallPaint":    ("ShelterWall", 0xd9cfb2, 300, None),   # cream upper wall
-    "WallBand":     ("ShelterWall", 0x4e7d74, 300, None),   # teal lower band, classic shelter two-tone
+    "WallBand":     ("ShelterWall", 0x64918a, 285, None),   # teal lower band, classic shelter two-tone
     "CinderBlock":  ("CinderBlock", 0xcfc6ae, 200, None),
-    "Concrete":     ("Concrete", 0xffffff, 400, None),
-    "ConcreteDark": ("Concrete", 0x8d887f, 400, None),       # ceiling
+    "Concrete":     ("Concrete", 0xfff2dc, 315, None),
+    "ConcreteDark": ("Concrete", 0xaaa39a, 360, None),       # ceiling
     "FloorTile":    ("FloorTile", 0xffffff, 200, None),
     "SteelGrey":    ("RivetSteel", 0x6c7177, 100, None),
     "SteelBlue":    ("RivetSteel", 0x34587a, 100, None),     # shelter-door blue
@@ -129,8 +129,11 @@ def vector(mat, name, v, x, y):
 def build_master(defaults):
     path = MATS + "/M_ZSKit"
     if assets.does_asset_exist(path):
-        assets.delete_asset(path)
-    mat = tools.create_asset("M_ZSKit", MATS, unreal.Material, unreal.MaterialFactoryNew())
+        mat = assets.load_asset(path)
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = tools.create_asset("M_ZSKit", MATS, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
     mat.set_editor_property("tangent_space_normal", False)
 
     wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1400, 0)
@@ -144,21 +147,14 @@ def build_master(defaults):
     bc = tex_param(mat, "BaseColorTex", defaults["BC"], unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, -300)
     nm = tex_param(mat, "NormalTex", defaults["N"], unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -800, 0)
     orm = tex_param(mat, "ORMTex", defaults["ORM"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -800, 300)
-    mask = tex_param(mat, "PaintMaskTex", defaults["M"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -800, 600)
-    for t in (bc, nm, orm, mask):
+    for t in (bc, nm, orm):
         mel.connect_material_expressions(uv, "", t, "UVs")
 
-    # Base colour = texture * lerp(1, Tint, mask)
+    # Photo sets use a uniform paint tint. No mask sampler is needed.
     tint = vector(mat, "Tint", (1, 1, 1, 1), -800, 900)
-    one = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, 900)
-    one.set_editor_property("constant", unreal.LinearColor(1, 1, 1, 1))
-    lerp = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, 700)
-    mel.connect_material_expressions(one, "", lerp, "A")
-    mel.connect_material_expressions(tint, "", lerp, "B")
-    mel.connect_material_expressions(mask, "R", lerp, "Alpha")
     mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, -200)
     mel.connect_material_expressions(bc, "RGB", mul, "A")
-    mel.connect_material_expressions(lerp, "", mul, "B")
+    mel.connect_material_expressions(tint, "", mul, "B")
     mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     strength = scalar(mat, "NormalStrength", 1.0, -800, 1100)
@@ -196,7 +192,6 @@ def run():
             assets.make_directory(d)
 
     sets = {}
-    white = assets.load_asset("/Engine/EngineResources/WhiteSquareTexture")
     with unreal.ScopedSlowTask(40, "Importing Stillpoint shelter kit") as task:
         task.make_dialog(False)
         for f in sorted(os.listdir(SRC)):
@@ -209,7 +204,7 @@ def run():
             sets.setdefault(sname, {})[kind] = import_texture(os.path.join(SRC, f), kind)
 
         first = sets["Concrete"]
-        master = build_master({"BC": first["BC"], "N": first["N"], "ORM": first["ORM"], "M": white})
+        master = build_master({"BC": first["BC"], "N": first["N"], "ORM": first["ORM"]})
 
         for look, (sname, tint, tile, emissive) in LOOKS.items():
             task.enter_progress_frame(1, look)
@@ -227,12 +222,12 @@ def run():
             mel.set_material_instance_texture_parameter_value(mi, "BaseColorTex", s["BC"])
             mel.set_material_instance_texture_parameter_value(mi, "NormalTex", s["N"])
             mel.set_material_instance_texture_parameter_value(mi, "ORMTex", s["ORM"])
-            mel.set_material_instance_texture_parameter_value(mi, "PaintMaskTex", s.get("M") or white)
             mel.set_material_instance_vector_parameter_value(mi, "Tint", srgb_to_linear(tint))
             mel.set_material_instance_scalar_parameter_value(mi, "TileSize", float(tile))
             if emissive:
                 mel.set_material_instance_vector_parameter_value(
                     mi, "EmissiveColor", unreal.LinearColor(emissive[0] * 4, emissive[1] * 4, emissive[2] * 4, 1))
+            mel.update_material_instance(mi)
             assets.save_loaded_asset(mi)
     unreal.log("EnvKit: Stillpoint shelter kit imported (%d looks)." % len(LOOKS))
 

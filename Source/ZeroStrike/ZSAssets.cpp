@@ -113,6 +113,25 @@ const ZSAssets::FCharacter& ZSAssets::Enemy(){
   for(const FAssetData& A:Meshes) if(A.PackagePath.ToString().StartsWith(TEXT("/Game/ZSAssets/Enemy"))) {Pick=A; break;}
   R.Mesh=LoadKeep<USkeletalMesh>(Pick);
   PickAnims(R,TEXT("/Game/ZSAssets/Enemy"),false);
+  // UE 5.9 can omit the Skeleton registry tag. Verify the actual skeleton on
+  // the installed template clips in that case, keeping custom selections first.
+  if(R.Mesh && R.Mesh->GetSkeleton()){
+   auto Bind=[&](EAnim Slot,const TCHAR* Clip){
+    auto& Seq=R.Anims[int32(Slot)];
+    if(Seq) return;
+    const FString Path=FString(TEXT("/Game/Mannequins/Anims/Rifle/"))+Clip;
+    UAnimSequence* Asset=LoadObject<UAnimSequence>(nullptr,*Path,nullptr,LOAD_NoWarn|LOAD_Quiet);
+    if(Asset && Asset->GetSkeleton()==R.Mesh->GetSkeleton()){
+     Asset->AddToRoot();
+     Seq=Asset;
+    }
+   };
+   Bind(EAnim::Idle,TEXT("MF_Rifle_Idle_ADS.MF_Rifle_Idle_ADS"));
+   Bind(EAnim::Walk,TEXT("Walk/MF_Rifle_Walk_Fwd.MF_Rifle_Walk_Fwd"));
+   Bind(EAnim::Run,TEXT("Jog/MF_Rifle_Jog_Fwd.MF_Rifle_Jog_Fwd"));
+   // A single-node player has no base pose for an additive overlay.
+   for(auto& Clip:R.Anims) if(Clip && Clip->IsValidAdditive()) Clip=nullptr;
+  }
   UE_LOG(LogTemp,Log,TEXT("ZSAssets: %s"),*Describe(TEXT("enemy"),R));
   return R;
  }();
@@ -149,6 +168,14 @@ UObject* ZSAssets::Rifle(){
 UStaticMesh* ZSAssets::Prop(const TCHAR* Id){
  static TMap<FString,UStaticMesh*> Cache;
  if(UStaticMesh** Hit=Cache.Find(Id)) return *Hit;
+ // Interchange nests each model one level below its import folder.
+ const FString Path=FString::Printf(TEXT("/Game/Environment/Props/%s/SM_%s/StaticMeshes/SM_%s.SM_%s"),Id,Id,Id,Id);
+ if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path,nullptr,LOAD_NoWarn|LOAD_Quiet)){
+  Mesh->AddToRoot();
+  Cache.Add(Id,Mesh);
+  UE_LOG(LogTemp,Display,TEXT("Stillpoint prop: %s"),Id);
+  return Mesh;
+ }
  TArray<FAssetData> In;
  Registry().GetAssetsByPath(FName(*(FString(TEXT("/Game/Environment/Props/"))+Id)),In,true);
  UStaticMesh* Pick=nullptr;

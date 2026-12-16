@@ -59,6 +59,7 @@ void AZSRunner::OnEndCrouch(float HalfHeightAdjust,float ScaledHalfHeightAdjust)
 
 void AZSRunner::BeginPlay(){
  Super::BeginPlay();
+ SetupLegs();
  // AK-9 Vermillion view model (default rifle, slot 2). Until the mesh is imported, fall back
  // to the cosmetic sphere stand-in below; neither participates in collision.
  ViewWeapon=UZSViewWeapon::Attach(this,View);
@@ -163,6 +164,7 @@ void AZSRunner::ResetForRound(){
  UnCrouch();
  SetActorLocation(Spawn);
  GetCharacterMovement()->StopMovementImmediately();
+ KickHeight=KickSpeed=0;
  if(Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
  HP=100; DashWait=0; Cool=Loading=HitFlash=HurtFlash=0;
  Dip=DipVel=Spread=0; bWasFalling=false; FallSpeed=0;
@@ -232,7 +234,13 @@ void AZSRunner::Tick(float Dt){
  bool Aim=Down(EKeys::RightMouseButton);
  float Sens=Aim?.075f:.135f;
  FRotator R=P->GetControlRotation().GetNormalized();
- R.Yaw+=DX*Sens; R.Pitch=FMath::Clamp(R.Pitch+DY*Sens,-83.,83.);
+ // Apply only the change in recoil, so recovery preserves mouse corrections.
+ const float KickDt=FMath::Min(Dt,.075f), Decay=FMath::Exp(-15.f*KickDt);
+ const float Offset=(KickSpeed+15.f*KickHeight)*KickDt;
+ const float NextKick=(KickHeight+Offset)*Decay;
+ KickSpeed=(KickSpeed-15.f*Offset)*Decay;
+ R.Yaw+=DX*Sens; R.Pitch=FMath::Clamp(R.Pitch+DY*Sens+NextKick-KickHeight,-83.,83.);
+ KickHeight=NextKick;
  P->SetControlRotation(R);
  View->SetFieldOfView(FMath::FInterpTo(View->FieldOfView,Aim?Gun().AimFov:85.f,Dt,14.f));
 
@@ -310,6 +318,7 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::LeftMouseButton)&&bTrigger&&Loading>0) ZSAudio::Dry(this);
  if(Down(EKeys::LeftMouseButton)&&bTrigger&&Cool<=0&&Loading<=0&&Rounds[Slot]){
   Mode->Attempts++; Rounds[Slot]--; Cool=Held.Interval;
+  KickSpeed+=Aim?12.f:18.f;
   ZSAudio::Shot(this,Held.Sound);
   UWorld* W=GetWorld();
   FVector Eye=EyeLocation();
@@ -335,7 +344,7 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
  auto* Move=GetCharacterMovement();
  const float Scale=FMath::Max(0.f,CVarBob.GetValueOnGameThread());
  const float Half=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
- CamZ=FMath::FInterpTo(CamZ,(bIsCrouched?CrouchEye:StandEye)-Half,Dt,13.f);
+ CamZ+=((bIsCrouched?CrouchEye:StandEye)-Half-CamZ)*(1.f-FMath::Exp(-16.f*Dt));
 
  // Steps: the bob and the footstep sounds share one phase, so a step lands on each dip.
  const FVector Vel=GetVelocity();
@@ -347,25 +356,28 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   if(FMath::FloorToInt(StepPhase/PI)!=Before&&Speed>LoudSpeed)
    ZSAudio::Footstep(this,FMath::GetMappedRangeValueClamped(FVector2f(LoudSpeed,RunSpeed),FVector2f(.55f,1.f),Speed));
  }else if(!Grounded) StepPhase=FMath::FloorToFloat(StepPhase/PI)*PI+PI*.5f;  // first step on landing comes half a stride later
- BobAmount=FMath::FInterpTo(BobAmount,Grounded?FMath::Clamp(Speed/RunSpeed,0.f,1.f):0.f,Dt,8.f);
- const float Bob=BobAmount*Scale;
- const float BobUp=Bob*.75f*(FMath::Abs(FMath::Sin(StepPhase))-.6f);
- const float BobSide=Bob*.35f*FMath::Cos(StepPhase);
+ BobAmount=FMath::Lerp(BobAmount,Grounded?FMath::Clamp(Speed/RunSpeed,0.f,1.f):0.f,1.f-FMath::Exp(-12.f*Dt));
+ UpdateLegs(Dt,Look);
+ const float Bob=BobAmount*Scale*.32f;
+ const float BobUp=-Bob*.29f*FMath::Cos(2.f*StepPhase);
+ const float BobSide=Bob*.22f*FMath::Cos(StepPhase);
 
  // Lean a fraction of a degree into a strafe.
  const FVector Right=FRotator(0,Look.Yaw,0).RotateVector(FVector::RightVector);
- Lean=FMath::FInterpTo(Lean,float(Vel|Right)/RunSpeed*.55f*Scale,Dt,7.f);
+ Lean=FMath::Lerp(Lean,float(Vel|Right)/RunSpeed*.12f*Scale,1.f-FMath::Exp(-11.f*Dt));
 
  // Landing dip: a damped spring kicked by the landing.
- const float K=180.f, Damp=19.f;
- DipVel+=(-K*Dip-Damp*DipVel)*Dt;
- Dip+=DipVel*Dt;
+ // Closed-form critically damped spring: no extra bounce at low FPS.
+ const float Omega=16.f, Decay=FMath::Exp(-Omega*Dt);
+ const float Travel=(DipVel+Omega*Dip)*Dt;
+ Dip=(Dip+Travel)*Decay;
+ DipVel=(DipVel-Omega*Travel)*Decay;
  Dip=FMath::Clamp(Dip,-9.f,3.f);
- const float DipShown=Dip*Scale;
+ const float DipShown=Dip*Scale*.6f;
 
  View->SetRelativeLocation(FVector(0,BobSide,CamZ+BobUp+DipShown));
  View->ClearAdditiveOffset();
- View->AddAdditiveOffset(FTransform(FRotator(DipShown*.25f,0,Lean+Bob*.2f*FMath::Cos(StepPhase))),0);
+ View->AddAdditiveOffset(FTransform(FRotator(DipShown*.08f,0,Lean+Bob*.2f*FMath::Cos(StepPhase))),0);
 
  // Stand-in rifle: lags behind fast turns and dips with the steps. (The imported AK-9 view
  // model animates itself in UZSViewWeapon.)

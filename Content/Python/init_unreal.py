@@ -8,7 +8,7 @@ import os
 import runpy
 import unreal
 
-KIT_VERSION = 2        # 2: Poly Haven photo textures replace the generated ones
+KIT_VERSION = 3        # photo materials with instancing and no invalid mask sampler
 FREE_VERSION = 1       # must match VERSION in import_free_assets.py
 
 _PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())

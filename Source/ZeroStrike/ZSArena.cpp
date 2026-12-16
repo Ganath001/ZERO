@@ -1,4 +1,5 @@
 #include "ZSArena.h"
+#include "Components/TextRenderComponent.h"
 #include "ZSAssets.h"
 #include "ZSInstancer.h"
 #include "ZSKit.h"
@@ -145,9 +146,9 @@ struct FBuilder {
   const FVector E=First->GetBoundingBox().GetSize().ComponentMax(FVector(1));
   const double CLong=FMath::Max(E.X,E.Y), CShort=FMath::Min(E.X,E.Y);
   const bool XLong=Size.X>=Size.Y;
-  const int32 NX=FMath::Max(1,FMath::RoundToInt((XLong?Size.X/CLong:Size.X/CShort)));
-  const int32 NY=FMath::Max(1,FMath::RoundToInt((XLong?Size.Y/CShort:Size.Y/CLong)));
-  const int32 NZ=FMath::Max(1,FMath::RoundToInt(Size.Z/E.Z));
+  const int32 NX=FMath::Clamp(FMath::RoundToInt((XLong?Size.X/CLong:Size.X/CShort)),1,4);
+  const int32 NY=FMath::Clamp(FMath::RoundToInt((XLong?Size.Y/CShort:Size.Y/CLong)),1,4);
+  const int32 NZ=FMath::Clamp(FMath::RoundToInt(Size.Z/E.Z),1,4);
   const FVector Cell(Size.X/NX,Size.Y/NY,Size.Z/NZ);
   int32 K=Seed;
   for(int32 Z=0;Z<NZ;Z++) for(int32 Y=0;Y<NY;Y++) for(int32 X=0;X<NX;X++,K++){
@@ -194,23 +195,51 @@ struct FBuilder {
   int32 Segs=P.Closed?P.N:P.N-1;
   for(int32 I=0;I<Segs;I++){
    FPx A=P.P[I], B=P.P[(I+1)%P.N];
-   KRun(TEXT("Wall"),A,B,0,WallHeight,WallThick,Rock?EZSKit::CinderBlock:EZSKit::WallPaint,true,WallThick);
-   KRun(TEXT("WallLow"),A,B,0,120,WallThick+4,EZSKit::WallBand,false,WallThick-30);
+   KRun(TEXT("Wall"),A,B,0,WallHeight,WallThick,Rock&&I%3==0?EZSKit::CinderBlock:EZSKit::Concrete,true,WallThick);
+   KRun(TEXT("WallLow"),A,B,0,120,WallThick+4,Rock?EZSKit::SteelBlue:EZSKit::WallBand,false,WallThick-30);
+   KRun(TEXT("Datum"),A,B,106,5,WallThick+6,Rock?EZSKit::SteelMint:EZSKit::SteelYellow,false,WallThick-30);
    KRun(TEXT("Kick"),A,B,0,18,WallThick+10,EZSKit::SteelGrey,false,WallThick-30);
    KRun(TEXT("BandTrim"),A,B,118,6,WallThick+8,EZSKit::SteelGrey,false,WallThick-30);
    KRun(TEXT("Cornice"),A,B,WallHeight-35,14,WallThick+10,EZSKit::SteelGrey,false,WallThick-30);
    FVector2D WA=ToWorld(A), WB=ToWorld(B);
    double Len=(WB-WA).Size();
-   for(double T=300;T<Len-150;T+=300){
+   // Recessed extractor banks above head height, offset from the structural bays.
+   if(Len>740 && (I%3!=1 || Len>1800)){
+    const FVector2D Axis=(WB-WA)/Len;
+    const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Axis.Y,Axis.X));
+    for(int Side:{-1,1}){
+     const FVector2D Normal(-Axis.Y*Side,Axis.X*Side);
+     const FVector2D Center=WA+Axis*(Len*(Side>0?.32:.66));
+     auto At=[&](double Depth,double Z){
+      const FVector2D V=Center+Normal*(WallThick*.5+Depth);
+      return FVector(V.X,V.Y,Z);
+     };
+     KBox(TEXT("Intake"),At(4,364),FVector(234,12,116),Yaw,EZSKit::ConcreteDark,false);
+     for(int J=-3;J<=3;++J)
+      KShape(Cube,TEXT("Louvre"),At(13,364+J*14),FVector(218,15,4),FRotator(0,Yaw,Side*28),EZSKit::SteelGrey,false);
+     KBox(TEXT("Hood"),At(14,427),FVector(250,34,10),Yaw,Rock?EZSKit::SteelMint:EZSKit::Copper,false);
+    }
+   }
+   for(double T=420;T<Len-150;T+=520){
     FPx S={float(A.X+(B.X-A.X)*T/Len),float(A.Y+(B.Y-A.Y)*T/Len)};
     KRun(TEXT("WallRib"),S,{S.X+(B.X-A.X)/float(Len)*.5f,S.Y+(B.Y-A.Y)/float(Len)*.5f},0,WallHeight,WallThick+12,EZSKit::SteelGrey,false,22);
    }
   }
   for(int32 I=0;I<P.N;I++){
    FVector2D C=ToWorld(P.P[I]);
-   KBox(TEXT("Pillar"),FVector(C.X,C.Y,WallHeight/2),FVector(PillarSize,PillarSize,WallHeight),0,EZSKit::Concrete);
-   KBox(TEXT("PillarBumper"),FVector(C.X,C.Y,45),FVector(PillarSize+8,PillarSize+8,90),0,EZSKit::Hazard,false);
-   KBox(TEXT("PillarCap"),FVector(C.X,C.Y,WallHeight-40),FVector(PillarSize+16,PillarSize+16,20),0,EZSKit::SteelGrey,false);
+   // The round column fits the existing corner footprint. Keep the nav grid conservative.
+   auto Ring=[&](const TCHAR* Tag,double Z,double D,double H,EZSKit Finish,bool Solid=false){
+    KShape(Cylinder,Tag,FVector(C.X,C.Y,Z),FVector(D,D,H),FRotator::ZeroRotator,Finish,Solid);
+   };
+   Ring(TEXT("Pillar"),WallHeight*.5,PillarSize,WallHeight,EZSKit::Concrete,true);
+   Ring(TEXT("Footing"),43,PillarSize+6,86,EZSKit::ConcreteDark);
+   Ring(TEXT("Collar"),88,PillarSize+9,9,Rock?EZSKit::SteelMint:EZSKit::SteelYellow);
+   Ring(TEXT("Shoe"),9,PillarSize+14,18,EZSKit::SteelGrey);
+   Ring(TEXT("Capital"),WallHeight-62,PillarSize+12,56,EZSKit::SteelGrey);
+   Ring(TEXT("Flange"),WallHeight-23,PillarSize+40,32,EZSKit::ConcreteDark);
+   Ring(TEXT("Gasket"),WallHeight-94,PillarSize+16,7,EZSKit::Copper);
+   Ring(TEXT("CapitalTrim"),WallHeight-38,PillarSize+24,6,EZSKit::SteelYellow);
+   Ring(TEXT("Halo"),WallHeight-44,PillarSize+22,5,EZSKit::LampAmber);
   }
  }
 
@@ -428,15 +457,8 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   for(double X=Lo.X;X<=Hi.X;X+=200) B.Box(TEXT("FloorSeam"),FVector(X,Mid.Y,.6),FVector(3,Span.Y,1),0,FloorSeam,false);
   for(double Y=Lo.Y;Y<=Hi.Y;Y+=200) B.Box(TEXT("FloorSeam"),FVector(Mid.X,Y,.6),FVector(Span.X,3,1),0,FloorSeam,false);
  }
- for(double X=Lo.X+250;X<=Hi.X;X+=500) B.KBox(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,EZSKit::SteelGrey,false);
- // Vinyl tile over each site: two overlapping rectangles fill the octagon (same material and
- // height, so the overlap doesn't flicker).
- auto TileRect=[&](float L,float T,float R,float Bt){
-  FVector2D C=ToWorld({(L+R)/2,(T+Bt)/2});
-  B.KBox(TEXT("SiteTile"),FVector(C.X,C.Y,.5),FVector((Bt-T)*PxToCm,(R-L)*PxToCm,1),0,EZSKit::FloorTile,false);
- };
- TileRect(285,70,440,305); TileRect(240,105,490,260);   // B
- TileRect(745,625,900,850); TileRect(710,680,955,800);  // A
+ for(double X=Lo.X+250;X<=Hi.X;X+=900) B.KBox(TEXT("Beam"),FVector(X,Mid.Y,WallHeight-22),FVector(35,Span.Y,45),0,EZSKit::SteelGrey,false);
+ // Keep the poured slab continuous below the painted objective markings.
 
  // Walls (cinder block on the rock masses), and pipes along the outer wall and the big
  // rock faces.
@@ -455,7 +477,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   // Real crates (Poly Haven) when imported: an invisible box keeps the exact same collision.
   static const TCHAR* Wooden[]={TEXT("wooden_military_crate")};
   static const TCHAR* Military[]={TEXT("old_military_crate"),TEXT("wooden_military_crate")};
-  if(Long<=600&&B.CrateStack(Long<=320?Wooden:Military,Long<=320?1:2,FVector(C.X,C.Y,Size.Z/2),Size,CoverIndex)){
+  if(Long<=405&&B.CrateStack(Long<=320?Wooden:Military,Long<=320?1:2,FVector(C.X,C.Y,Size.Z/2),Size,CoverIndex)){
    B.Blocker(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0);
   }else if(Long<=320){
    B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Wood);
@@ -464,13 +486,29 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
     B.KBox(TEXT("CoverCorner"),Corner,FVector(12,12,Size.Z+2),0,EZSKit::SteelGrey,false);
    }
    B.KBox(TEXT("CoverStrap"),FVector(C.X,C.Y,Size.Z*.5),FVector(Size.X+3,Size.Y+3,10),0,EZSKit::SteelGrey,false);
-  }else if(Long<=600){
+  }else if(Long<=405){
    B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,Steel[CoverIndex%3]);
    B.KBox(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z+2),FVector(Size.X+6,Size.Y+6,6),0,EZSKit::SteelGrey,false);
    B.KBox(TEXT("CoverBand"),FVector(C.X,C.Y,10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,false);
   }else{
-   B.KBox(TEXT("Cover"),FVector(C.X,C.Y,Size.Z/2),Size,0,EZSKit::Concrete);
-   B.KBox(TEXT("CoverLid"),FVector(C.X,C.Y,Size.Z-10),FVector(Size.X+4,Size.Y+4,20),0,EZSKit::Hazard,false);
+   // Rounded parapet with a continuous coping and recessed expansion joints.
+   const FVector Center(C.X,C.Y,Size.Z/2);
+   B.Blocker(TEXT("Cover"),Center,Size,0);
+   auto Course=[&](double Z,double H,double Inset,EZSKit Finish){
+    const double X=Size.X-2*Inset,Y=Size.Y-2*Inset;
+    const double R=FMath::Min(19.,FMath::Min(X,Y)*.22);
+    const FVector Base(C.X,C.Y,Z);
+    B.KBox(TEXT("Parapet"),Base,FVector(X-2*R,Y,H),0,Finish,false);
+    for(int End:{-1,1}){
+     B.KBox(TEXT("Return"),Base+FVector(End*(X-R)*.5,0,0),FVector(R,Y-2*R,H),0,Finish,false);
+     for(int Side:{-1,1})
+      B.KShape(B.Cylinder,TEXT("Radius"),Base+FVector(End*(X*.5-R),Side*(Y*.5-R),0),FVector(2*R,2*R,H-.2),FRotator::ZeroRotator,Finish,false);
+    }
+   };
+   Course(6,12,1,EZSKit::SteelGrey);
+   Course(12+(Size.Z-28)*.5,Size.Z-28,0,CoverIndex%3?EZSKit::ConcreteDark:EZSKit::SteelBlue);
+   Course(Size.Z-13,6,2,EZSKit::SteelGrey);
+   Course(Size.Z-5,10,0,EZSKit::SteelMint);
   }
   CoverIndex++;
  }
@@ -490,6 +528,30 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  // Sites: orange boundary, big letters, and hidden markers for the objective rules.
  for(const FZSPoly& Site:{FZSPoly{SiteB,Count(SiteB),true},FZSPoly{SiteA,Count(SiteA),true}})
   for(int32 I=0;I<Site.N;I++) B.Stroke(Site.P[I],Site.P[(I+1)%Site.N],12,SitePaint);
+ // Wayfinding painted above the kick panels on the two long perimeter walls.
+ auto Wayfinding=[&](FPx Wall,float Facing,const TCHAR* Code,const TCHAR* District,FColor Ink){
+  const FVector2D C=ToWorld(Wall);
+  const FRotator Rot(0,Facing>0?0:180,0);
+  auto Line=[&](double Z,float H,const TCHAR* Label){
+   auto* Host=W->SpawnActor<AActor>();
+   auto* T=NewObject<UTextRenderComponent>(Host);
+   Host->SetRootComponent(T);
+   Host->AddInstanceComponent(T);
+   T->SetWorldLocationAndRotation(FVector(C.X+Facing*(WallThick*.5+1.5),C.Y,Z),Rot);
+   T->SetHorizontalAlignment(EHTA_Center);
+   T->SetVerticalAlignment(EVRTA_TextCenter);
+   T->SetWorldSize(H);
+   T->SetTextRenderColor(Ink);
+   T->SetText(FText::FromString(Label));
+   T->SetCastShadow(false);
+   T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+   T->RegisterComponent();
+  };
+  Line(252,146,Code);
+  Line(158,33,District);
+ };
+ Wayfinding({315,45},-1,TEXT("B"),TEXT("PUMP HALL   /   02"),FColor(38,93,99));
+ Wayfinding({802,850},1,TEXT("A"),TEXT("TURBINE   /   01"),FColor(178,74,30));
  Glyph(B,LetterB,'B',40,110,BPaint);
  Glyph(B,LetterA,'A',40,110,SitePaint);
  for(int32 I=0;I<2;I++){
@@ -504,7 +566,7 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
  FPx Pads[]={SpawnAttack,SpawnDefend};
  for(int32 I=0;I<2;I++){
   FVector2D C=ToWorld(Pads[I]);
-  B.Skin(B.Box(TEXT("SpawnPad"),FVector(C.X,C.Y,.8),FVector(1000,1000,1.2),0,SpawnPad,false),EZSKit::FloorTile);
+  B.Skin(B.Box(TEXT("SpawnPad"),FVector(C.X,C.Y,.8),FVector(1000,1000,1.2),0,SpawnPad,false),EZSKit::ConcreteDark);
   Glyph(B,{Pads[I].X-14,Pads[I].Y},'0',14,40,SpawnPaint);
   Glyph(B,{Pads[I].X+14,Pads[I].Y},I?'2':'1',14,40,SpawnPaint);
  }

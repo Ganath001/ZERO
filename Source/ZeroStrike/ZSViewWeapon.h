@@ -73,6 +73,8 @@ private:
  FRotator LastControl=FRotator::ZeroRotator;
  FVector2D Sway=FVector2D::ZeroVector;
  float Time=0, Aim=0, Kick=0, KickRoll=0, Bob=0, Sprint=0, Reload=0, Inspect=-1, FlashLeft=0;
+ FVector Carry=FVector::ZeroVector;
+ float Pace=0;
  float LastCool=0;
  FRotator AppliedFix=FRotator(1000,0,0);   // last orientation fix applied (forces first Fit)
  FVector AppliedOffset=FVector(1e9);
