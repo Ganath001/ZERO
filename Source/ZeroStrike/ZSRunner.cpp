@@ -72,20 +72,24 @@ void AZSRunner::BeginPlay(){
  AddInstanceComponent(ScreenFx);
  ScreenFx->RegisterComponent();
  Smokes=ZSVfxRules::FUtility::Smokes; Flashes=ZSVfxRules::FUtility::Flashes;
- // AK-9 Vermillion view model (default rifle, slot 2). Until the mesh is imported, fall back
- // to the cosmetic sphere stand-in below; neither participates in collision.
- ViewWeapon=UZSViewWeapon::Attach(this,View);
+ // Use the complete Field set when available. Keep legacy art as a fallback
+ // for incomplete installations.
+ bool HasFieldArt=false;
  auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
  auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
- // Hands: the sway root every stand-in gun hangs from (moved in UpdateCamera).
+ // Hands: the shared presentation pivot (moved in UpdateCamera).
  if(Mat){
   Hands=NewObject<USceneComponent>(this,TEXT("Hands"));
   AddInstanceComponent(Hands);
   Hands->SetupAttachment(View);
   Hands->RegisterComponent();
-  BuildPlaceholderGuns(Mat);
+  HasFieldArt=BuildFieldModels();
+  if(!HasFieldArt){
+   ViewWeapon=UZSViewWeapon::Attach(this,View);
+   BuildPlaceholderGuns(Mat);
+  }
  }
- if(!ViewWeapon && Sphere && Mat && Hands){
+ if(!HasFieldArt && !ViewWeapon && Sphere && Mat && Hands){
   auto Part=[&](FVector P,FVector S,float Pitch,FLinearColor Color){
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
@@ -478,15 +482,35 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const bool bBusy=Loading>0||(PC&&(PC->IsInputKeyDown(EKeys::RightMouseButton)||PC->IsInputKeyDown(EKeys::LeftMouseButton)));
   if(PC&&PC->WasInputKeyJustPressed(EKeys::Y)&&HandInspect<0&&!bBusy&&HandEquip<=0) HandInspect=0;
   if(HandInspect>=0&&(bBusy||(HandInspect+=Dt/2.4f)>=1)) HandInspect=-1;
-  const float In=HandInspect>=0?FMath::Sin(PI*FMath::Min(1.f,HandInspect*1.25f)):0.f;
+  // Key poses from the Blender presentation, pivoted at the wrist.
+  const float T=HandInspect<0?0.f:HandInspect;
+  const float Turn=FMath::SmoothStep(.02f,.36f,T)*(1.f-FMath::SmoothStep(.58f,.98f,T));
+  HandTurn=FMath::FInterpTo(HandTurn,Turn,Dt,18.f);
+  const float In=HandTurn;
+  const float Settle=FMath::Sin(HandEquip*PI*2.f)*HandEquip;
+  const float Breathe=FMath::Sin(GetWorld()->GetTimeSeconds()*2.f)*(bBusy?0.f:1.f);
+  if(PlaceholderGuns.IsValidIndex(HandWeapon)){
+   if(auto* Pivot=PlaceholderGuns[HandWeapon].Get()){
+    for(USceneComponent* Part:Pivot->GetAttachChildren()){
+     const bool bRightDigit=Part->ComponentHasTag(TEXT("FieldRight"));
+     if(Part->ComponentTags.Num()<2||(!bRightDigit&&!Part->ComponentHasTag(TEXT("FieldLeft"))))continue;
+     const int32 J=FCString::Atoi(*Part->ComponentTags[1].ToString());
+     const float SideSign=bRightDigit?1.f:-1.f;
+     const float Open=FMath::SmoothStep(.04f+.056f*J,.62f+.04f*J,HandEquip);
+     const float Flex=In*FMath::Sin(PI*FMath::Clamp((T-.16f-.05f*J)*2.2f,0.f,1.f));
+     const float Curl=Open*20.f+Flex*(bRightDigit?6.f:14.f)+Breathe*.45f;
+     Part->SetRelativeRotation(J==4?FRotator(Curl*.6f,SideSign*Curl*.32f,0):FRotator(-Curl*.14f,SideSign*Curl,0));
+    }
+   }
+  }
   HandAir+=((Grounded?0.f:1.f)-HandAir)*(1.f-FMath::Exp(-10.f*Dt));
   const FVector Carry(-PoseCarry.X-2*KickHeight,-1.25*PoseCarry.Y+.7*Step*FMath::Cos(StepPhase),
    -Step*(.6+.32*FMath::Cos(2*StepPhase))-.85*PoseCarry.Z-6*LowerPose);
   Hands->SetRelativeLocationAndRotation(
-   Carry+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir)
-    +FVector(-6,3,-24)*Draw+FVector(-6,-5,2)*In,
-   FRotator(HandSway.Y*.7f+KickHeight*2-Draw*36-HandAir*1.5f+In*8,HandSway.X*1.2f-PoseCarry.Y-In*55,
-    -2*PoseCarry.Y-21*LowerPose-Draw*22+In*26));
+   Carry+FVector(0,0,Breathe*.10f+Settle*.8f)+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir)
+    +FVector(-6,3,-24)*Draw+FVector(-3,13,1)*In,
+   FRotator(HandSway.Y*.7f+KickHeight*2-Draw*36-HandAir*1.5f+In*8,HandSway.X*1.2f-PoseCarry.Y-In*32,
+    -2*PoseCarry.Y-21*LowerPose-Draw*22+In*32+Settle*4));
  }
  LastLook=Look;
 }

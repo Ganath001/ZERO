@@ -1,12 +1,20 @@
 # ZERO / Zero Strike
 
-Unreal Engine 5.8 C++ prototype on the Stillpoint underground map (see [docs/STILLPOINT.md](docs/STILLPOINT.md)). The level is generated at runtime using engine shapes. The empty Entry map before Play is expected.
+Unreal Engine 5.9 C++ prototype on the Stillpoint underground map (see [docs/STILLPOINT.md](docs/STILLPOINT.md)). The level is generated at runtime using engine shapes. The empty Entry map before Play is expected.
 
 ## Windows playtest
 
-1. Extract the repository ZIP. Install Unreal Engine 5.8 and Visual Studio 2026 with Game development with C++ and the Windows SDK.
-2. Right-click ZeroStrike.uproject and choose Generate Visual Studio project files. In the solution, build ZeroStrike in Development Editor / Win64.
-3. Open ZeroStrike.uproject, press Play and click inside the viewport. Practice against stationary targets, then press Enter to reset and start a two-minute match.
+1. Clone the main branch with Git LFS installed. Run `git lfs pull` in the checkout. Use Unreal Engine 5.9, Visual Studio 2026 with Game development with C++, and the Windows SDK.
+2. Right-click ZeroStrike.uproject and generate Visual Studio project files. Build ZeroStrikeEditor for Development Editor / Win64.
+3. Open ZeroStrike.uproject in the full editor first. Wait for the first-run asset imports and shader compilation to finish before pressing Play. Standalone game sessions skip editor-only imports.
+4. Choose Free Roam. Press B to select each item, 1 or 2 to swap slots, and Y to inspect after the draw finishes. Check the glove curl, idle movement, return pose and neon strips. The Output Log should say `Field art ready: 7 first-person models`.
+
+### Field art handoff
+
+- The seven first-person meshes are committed in `Content/RosterArt/Field`. They load through `ZSFieldModels.cpp` and use `Content/ZSModels/Field/M_FieldNeon.uasset`. The material was saved in 5.9. Blender is unnecessary for playing.
+- To regenerate the mesh data from the repository root, run `blender --background Art/Field/Neon.blend --python Art/Field/export.py` with Blender 5.3. Keep the seven root names and inventory order intact. Reopen Play after changing the data.
+- Finger pivots live in `ZSGloves.cpp`. The draw, idle and inspection curves run in `AZSRunner::UpdateCamera`. Each digit rotates from its base. Individual knuckles are not rigged.
+- The runtime shader uses vertex color for tint, alpha for glow, and UV0 for metallic and roughness. Blender procedural shading and studio lighting are preview-only. Third-person characters and body swaps use their existing presentation.
 
 Clear five sentinels before time or health runs out. Cover blocks sight. A win earns 25 RP and a loss costs up to 15 RP. The next round starts automatically.
 
