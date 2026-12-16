@@ -12,6 +12,10 @@ Branch `claude/project-thread-svgk02`. **Not compiled or run yet.** See [docs/RE
 - Presets: Ultra sharpens shadows, light shafts, TSR history and metal reflections.
 - Config: PSO precaching, softer local shadow sampling, Lumen short-range AO. `Tools/Render/enable_nanite.py` for meshes outside the kit's baked Stillpoint set.
 
+## 2026-12-16: Stillpoint blend (modelled shapes + shelter look)
+
+ganath liked the smooth modelled shapes but found the facility palette and pipes too much, and the plain shelter boring: the baked meshes (`bake_stillpoint.py`) now use the shelter materials (cream/teal paint, cinder block, checker floor, riveted steel, wood crates, round vault doors) with only a few accent pipes and no ceiling ducts. **Not compiled or played.**
+
 ## 2026-12-16: Stillpoint modelled architecture (research facility)
 
 Branch `claude/project-thread-bs7pb1`. ganath found the map still blocky; the visible map is now modelled meshes baked from the layout (`Tools/EnvKit/bake_stillpoint.py`, `meshlib.py`): bevelled/rounded everything, layered wall panels, curved ceiling coves, reinforced columns, coffered ceiling with ducts, blast doors, observation windows, reactor ring, A gate. `ZSBaked` places them (auto-aligned from anchor bounds); `ZSArena` keeps exact invisible collision (`FBuilder::Baked`). New looks (graphite, titanium, teal, LEDs, glass) replace the shelter palette. **Not compiled or played.** Previews: `docs/stillpoint-preview/` (three.js renders of the real baked meshes, not game screenshots).

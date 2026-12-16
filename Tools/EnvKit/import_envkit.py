@@ -38,10 +38,19 @@ LOOKS = {
     "GraphiteDark":    ("PanelClean", 0x2a2c30, 200, None),
     "Titanium":        ("BrushedMetal", 0xc6cacf, 100, None), # trims, flanges, rails
     "TealAccent":      ("PanelClean", 0x2a8c88, 200, None),
+    # shelter paint and steel (the warm look ganath liked)
+    "WallPaint":       ("ShelterWall", 0xd9cfb2, 300, None),  # cream upper walls
+    "WallBand":        ("ShelterWall", 0x4e7d74, 300, None),  # teal lower band
+    "CinderBlock":     ("CinderBlock", 0xcfc6ae, 200, None),  # rock-mass walls
+    "FloorTile":       ("FloorTile", 0xffffff, 200, None),    # checker vinyl, sites and spawns
+    "SteelGrey":       ("RivetSteel", 0x6c7177, 100, None),
+    "SteelBlue":       ("RivetSteel", 0x34587a, 100, None),
+    "SteelYellow":     ("RivetSteel", 0xc8971c, 100, None),
+    "SteelMint":       ("RivetSteel", 0x7fa596, 100, None),
     "Rust":            ("Rust", 0xffffff, 100, None),
     "Copper":          ("Rust", 0xd99a6a, 100, None),
     "Wood":            ("Wood", 0xffffff, 100, None),
-    "Hazard":          ("Hazard", 0xffffff, 100, None),       # blast-door edges only
+    "Hazard":          ("Hazard", 0xffffff, 100, None),       # bumpers and door edges
     "Screen":          ("Concrete", 0x0e1214, 100, (0.25, 0.85, 1.0)),
     "LedTeal":         ("Concrete", 0x0c1a1a, 100, (0.2, 1.0, 0.9)),
     "LedWarm":         ("Concrete", 0x1a140c, 100, (1.0, 0.8, 0.55)),

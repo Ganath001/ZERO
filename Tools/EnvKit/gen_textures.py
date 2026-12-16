@@ -449,7 +449,7 @@ def floorplate():  # 2 m tile, large dark floor plates 1 m with fine anti-slip g
     save("FloorPlate", bc, h, .42 + .15 * scuff - .1 * dots + .3 * seam, .55 * (1 - seam), 6)
 
 
-SETS = [concrete, panelclean, brushedmetal, floorplate, rust, wood, hazard]
+SETS = [concrete, shelterwall, cinderblock, rivetsteel, floortile, panelclean, brushedmetal, floorplate, rust, wood, hazard]
 
 
 if __name__ == "__main__":

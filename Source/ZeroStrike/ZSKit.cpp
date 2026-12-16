@@ -8,7 +8,10 @@ struct FLook {const TCHAR* Name; uint32 Fallback;};
 const FLook Looks[]={
  {TEXT("ConcreteWarm"),0xb9b1a4},{TEXT("ConcreteRaw"),0xa89d88},{TEXT("ConcreteCeiling"),0x8f8b85},{TEXT("ConcreteFloor"),0x847d72},
  {TEXT("FloorPlate"),0x4a4d52},{TEXT("Graphite"),0x45484e},{TEXT("GraphiteDark"),0x2a2c30},
- {TEXT("Titanium"),0xb8bcc0},{TEXT("TealAccent"),0x2a8c88},{TEXT("Rust"),0x6a4a36},{TEXT("Copper"),0x8a5a3c},
+ {TEXT("Titanium"),0xb8bcc0},{TEXT("TealAccent"),0x2a8c88},
+ {TEXT("WallPaint"),0xd2c8ac},{TEXT("WallBand"),0x4e7d74},{TEXT("CinderBlock"),0xbdb6a2},{TEXT("FloorTile"),0x9c9884},
+ {TEXT("SteelGrey"),0x5f646a},{TEXT("SteelBlue"),0x34587a},{TEXT("SteelYellow"),0xc8971c},{TEXT("SteelMint"),0x7fa596},
+ {TEXT("Rust"),0x6a4a36},{TEXT("Copper"),0x8a5a3c},
  {TEXT("Wood"),0x7a5232},{TEXT("Hazard"),0xd9a514},{TEXT("Screen"),0x40d0ff},{TEXT("LedTeal"),0x40ffe0},
  {TEXT("LedWarm"),0xffd090},{TEXT("Glass"),0x8ab8c0},
 };
