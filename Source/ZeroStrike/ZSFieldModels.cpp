@@ -45,7 +45,8 @@ bool AZSRunner::BuildFieldModels(){
   const bool Side=!ZSWeapons::List[Id].Primary;
   auto* Pivot=NewObject<USceneComponent>(this);
   AddInstanceComponent(Pivot);Pivot->SetupAttachment(Hands);
-  Pivot->SetRelativeLocation(Side?FVector(35,11,-9):FVector(39,12,-12));
+  // Move the whole presentation together so the wrist pose stays aligned.
+  Pivot->SetRelativeLocation(Side?FVector(38,12,-11.5):FVector(44,14,-16.5));
   Pivot->RegisterComponent();
   auto* Model=NewObject<UProceduralMeshComponent>(this);
   AddInstanceComponent(Model);Model->SetupAttachment(Pivot);
