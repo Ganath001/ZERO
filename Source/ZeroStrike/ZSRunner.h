@@ -12,6 +12,7 @@ class USceneComponent;
 class UMaterialInterface;
 class UStaticMeshComponent;
 class UZSSplit;
+class UZSScreenFx;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
@@ -57,6 +58,13 @@ public:
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
  // Second body and body swapping (ZSSplit.h): X throws body 2, tap X again to warp into it.
  UPROPERTY() TObjectPtr<UZSSplit> Split;
+ // Full-screen effects: flashbang, warp, hurt, inside smoke (ZSScreenFx.h).
+ UPROPERTY() TObjectPtr<UZSScreenFx> ScreenFx;
+ // Utility grenades (ZSGrenade.h): 4 throws smoke, 5 throws a flash. Charges refill each round
+ // (Competitive); Free Roam and the Range recharge after a moment instead.
+ int32 Smokes=0, Flashes=0;
+ float UtilityWait=0;
+ void ThrowUtility(bool bSmoke);
 
  FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
  int32 HP=100;
