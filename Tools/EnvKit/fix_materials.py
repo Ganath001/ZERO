@@ -75,6 +75,35 @@ def fix_usage_flags():
                 unreal.log("FixMaterials: usage flags set on " + p)
 
 
+def fix_engine_parented_meshes():
+    """Imported props use material instances whose parent lives in engine or plugin
+    content, which can't be saved with the Nanite flag. Those meshes are small, so
+    turn Nanite off on them and they render with their real materials."""
+    for root in ROOTS:
+        if not assets.does_directory_exist(root):
+            continue
+        for path in assets.list_assets(root, recursive=True, include_folder=False):
+            mesh = assets.load_asset(path)
+            if not isinstance(mesh, unreal.StaticMesh):
+                continue
+            ns = mesh.get_editor_property("nanite_settings")
+            if not ns.get_editor_property("enabled"):
+                continue
+            outside = []
+            for sm in mesh.get_editor_property("static_materials"):
+                mi = sm.get_editor_property("material_interface")
+                base = mi.get_base_material() if mi else None
+                if base and not base.get_path_name().startswith("/Game/") \
+                        and not base.get_editor_property("used_with_nanite"):
+                    outside.append(base.get_path_name())
+            if outside:
+                ns.set_editor_property("enabled", False)
+                mesh.set_editor_property("nanite_settings", ns)
+                assets.save_loaded_asset(mesh)
+                unreal.log("FixMaterials: Nanite off on %s (parent %s)" % (mesh.get_path_name(), outside[0]))
+
+
 fix_kit_master()
 fix_usage_flags()
+fix_engine_parented_meshes()
 unreal.log("FixMaterials: done")
