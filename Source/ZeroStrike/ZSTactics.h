@@ -32,6 +32,7 @@ struct FZSBotRun {
  double TradeUntil=-1;
  FZSNavPoint TradeSpot,ReloadCover;
  bool bReloadCover=false;
+ float HuntIn=0;             // online: seconds until it picks a new enemy area to push
  float StepDistance=0, ReloadLeft=0;
  int32 Magazine=30;
  float ThinkIn=0;

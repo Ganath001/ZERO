@@ -14,6 +14,8 @@
 #include "ZSSentinel.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "ZSAudio.h"
 #include "ZSVfx.h"
 #include "ZSArena.h"
@@ -52,7 +54,10 @@ void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 
 FString AZSRunner::NetName() const {
  const APlayerState* PS=GetPlayerState();
- const FString N=PS?PS->GetPlayerName():FString();
+ FString N=PS?PS->GetPlayerName():FString();
+ // LAN (no Steam) names are the PC's name plus a long code: keep the PC name and two characters.
+ int32 Dash=INDEX_NONE;
+ if(N.FindLastChar(TEXT('-'),Dash)&&N.Len()-Dash-1>=8) N=N.Left(Dash)+TEXT(" ")+N.Right(2);
  return N.IsEmpty()?FString(TEXT("Player")):N.Left(20);
 }
 
@@ -145,6 +150,8 @@ void AZSRunner::ClientRespawned_Implementation(FVector_NetQuantize At,float Yaw,
  if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
  if(Controller) Controller->SetControlRotation(FRotator(0,Yaw,0));
  GetCharacterMovement()->StopMovementImmediately();
+ // Moves made before the respawn would replay from the old spot: drop them.
+ GetCharacterMovement()->ResetPredictionData_Client();
  for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
  Loading=Cool=HitFlash=HurtFlash=0; DashWait=0; Spread=0;
  if(ScreenFx) ScreenFx->Reset();
@@ -324,7 +331,11 @@ void AZSRunner::ServerDie(const FString& Killer,int32 KillerTeam,bool bHead){
 void AZSRunner::ServerTick(float Dt){
  AZSNetMatch* Match=AZSNetMatch::Get(this);
  // A new player in Teams mode: onto the side with fewer people, starting money, fresh spawn.
+ // Wait until the joining player's machine has taken control of this body: before that, the
+ // move to the team's spawn (ClientRespawned) can be lost and they'd stay where they appeared.
  if(Match&&Match->bTeams&&Team==255&&Controller){
+  if(const APlayerController* PC=Cast<APlayerController>(Controller))
+   if(!PC->IsLocalController()&&PC->AcknowledgedPawn!=this) return;
   Team=uint8(Match->PickTeam());
   Credits=AZSNetMatch::StartCredits;
   HostRespawn(true);
@@ -350,6 +361,9 @@ void AZSRunner::HostRespawn(bool bStrip){
  SetActorEnableCollision(true);
  // Collision was switched off and on: make sure shots still stop on this capsule.
  GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+ // Put the body there on the player's own machine too, through the controller (its channel is
+ // always open), so their screen and the host agree on where they stand.
+ if(AController* C=Controller) if(!IsLocallyControlled()) C->ClientSetLocation(At,FRotator(0,Yaw,0));
  ClientRespawned(At,Yaw,bStrip);
 }
 

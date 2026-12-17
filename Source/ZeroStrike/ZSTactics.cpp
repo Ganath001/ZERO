@@ -492,8 +492,37 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
   if(B.Mind.Visible>.15f) Squad[Team]=B.Intel;  // callout
  }
 
- // Objectives.
- if(Bot->bAlly){
+ // Online Teams is a kill race with no bomb: out of a fight, every bot pushes toward the
+ // nearest enemy (a person or a bot), repicking every few seconds, so both sides meet.
+ if(Mode->IsOnline()){
+  if(!Sees&&(B.HuntIn-=Dt)<=0){
+   B.HuntIn=3.5f+2.5f*B.Mind.Rand();
+   const int32 Mine=AZSNetMatch::TeamOf(Bot);
+   float Best=1e30f; FVector Target=FVector::ZeroVector; bool bFound=false;
+   auto Consider=[&](const FVector& At){
+    const float D=(float)FVector::Dist2D(Pos,At);
+    if(D<Best){Best=D; Target=At; bFound=true;}
+   };
+   for(TActorIterator<AZSRunner> It(W);It;++It)
+    if(It->HP>0&&!It->IsHidden()&&It->Team!=Mine&&It->Team!=255) Consider(It->GetActorLocation());
+   for(TObjectPtr<AZSSentinel> O:Bot->bAlly?Mode->Sentinels:Mode->Allies)
+    if(O&&O->bNetActive&&!O->IsDown()) Consider(O->GetActorLocation());
+   if(bFound){
+    // Not straight onto them: somewhere in their area, so bots spread and come from angles.
+    const FZSNavPoint Goal=To2(Target)+FZSNavPoint(FMath::FRandRange(-600.f,600.f),FMath::FRandRange(-600.f,600.f));
+    const int32 C=Nav.NearestWalkable(Goal,800);
+    if(C>=0){
+     B.Post=Nav.Centre(C);
+     B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=B.Post;
+     B.Path.clear(); B.RepathIn=0; B.bAtGoal=false; B.bHasPatrol=false;
+    }
+   }
+  }
+ }
+
+ // Objectives (offline: the bomb, and teammates following the player).
+ if(Mode->IsOnline()){
+ }else if(Bot->bAlly){
   if(RunAlly(Bot,B,Mode,Sees,Dt)){if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B); return;}
  }else if(!Mode->PlayerAttacks()){
   if(RunAttack(Bot,B,Mode,Sees,Dt)){if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B); return;}
