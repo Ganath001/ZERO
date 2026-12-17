@@ -9,6 +9,13 @@
 #include "ZSRunner.h"
 #include "ZSMode.h"
 #include "ZSNet.h"
+#include "ZSNetMatch.h"
+#include "ZSTactics.h"
+#include "ZSSentinel.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "ZSAudio.h"
 #include "ZSVfx.h"
 #include "ZSArena.h"
@@ -40,11 +47,17 @@ void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
  DOREPLIFETIME(AZSRunner,Kills);
  DOREPLIFETIME(AZSRunner,Deaths);
  DOREPLIFETIME_CONDITION(AZSRunner,HeldWeapon,COND_SkipOwner);
+ DOREPLIFETIME(AZSRunner,Team);
+ DOREPLIFETIME(AZSRunner,Credits);
+ DOREPLIFETIME_CONDITION(AZSRunner,BuyUntil,COND_OwnerOnly);
 }
 
 FString AZSRunner::NetName() const {
  const APlayerState* PS=GetPlayerState();
- const FString N=PS?PS->GetPlayerName():FString();
+ FString N=PS?PS->GetPlayerName():FString();
+ // LAN (no Steam) names are the PC's name plus a long code: keep the PC name and two characters.
+ int32 Dash=INDEX_NONE;
+ if(N.FindLastChar(TEXT('-'),Dash)&&N.Len()-Dash-1>=8) N=N.Left(Dash)+TEXT(" ")+N.Right(2);
  return N.IsEmpty()?FString(TEXT("Player")):N.Left(20);
 }
 
@@ -55,6 +68,7 @@ FString AZSRunner::NetName() const {
 // rival colours, and none of the first-person hands and guns.
 void AZSRunner::BecomeRemote(){
  bRemoteLook=true;
+ ShownTeam=Team;
  if(View) View->SetVisibility(false,true);
  if(ViewWeapon) ViewWeapon->SetComponentTickEnabled(false);
  if(Tracer) Tracer->SetVisibility(false);
@@ -67,7 +81,7 @@ void AZSRunner::BecomeRemote(){
   // Don't animate bodies nobody can see (behind walls, off screen).
   Body->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
   for(int32 I=0;I<Body->GetNumMaterials();++I)
-   if(auto* M=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(I))) M->SetVectorParameterValue(TEXT("Paint Tint"),RivalTint);
+   if(auto* M=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(I))) M->SetVectorParameterValue(TEXT("Paint Tint"),LookTint());
   return;
  }
  // No mannequin installed: a plain capsule-sized stand-in so the player can still be seen.
@@ -85,8 +99,22 @@ void AZSRunner::BecomeRemote(){
 }
 
 // Other players, every frame: legs follow their speed and direction.
+// Teammates in blue, everyone else in red (as you see them).
+FLinearColor AZSRunner::LookTint() const {
+ const APlayerController* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+ const AZSRunner* Me=PC?Cast<AZSRunner>(PC->GetPawn()):nullptr;
+ return Me&&Me->IsTeamMate(this)?FLinearColor(.04f,.12f,.3f):RivalTint;
+}
+
 void AZSRunner::RemoteTick(float Dt){
  if(!bRemoteLook) BecomeRemote();
+ else if(ShownTeam!=Team){
+  // Switched sides (or the team arrived after the body): recolour.
+  ShownTeam=Team;
+  if(USkeletalMeshComponent* Body=GetMesh())
+   for(int32 I=0;I<Body->GetNumMaterials();++I)
+    if(auto* M=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(I))) M->SetVectorParameterValue(TEXT("Paint Tint"),LookTint());
+ }
  const float Speed=GetVelocity().Size2D();
  if(GetCharacterMovement()->IsMovingOnGround()&&Speed>20) StepPhase+=Speed*Dt/NetStepLength*PI;
  UpdateLegs(Dt,GetBaseAimRotation());
@@ -117,9 +145,13 @@ void AZSRunner::ClientHitConfirm_Implementation(bool bHead,bool bKill){
  ZSAudio::Hit(this,bHead,bKill);
 }
 
-void AZSRunner::ClientRespawned_Implementation(FVector_NetQuantize At,float Yaw){
+void AZSRunner::ClientRespawned_Implementation(FVector_NetQuantize At,float Yaw,bool bStrip){
+ if(APlayerController* PC=Cast<APlayerController>(Controller)) StopSpectate(PC);
+ if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
  if(Controller) Controller->SetControlRotation(FRotator(0,Yaw,0));
  GetCharacterMovement()->StopMovementImmediately();
+ // Moves made before the respawn would replay from the old spot: drop them.
+ GetCharacterMovement()->ResetPredictionData_Client();
  for(int I=0;I<2;I++) Rounds[I]=Gear[I]>=0?ZSWeapons::List[Gear[I]].Capacity:0;
  Loading=Cool=HitFlash=HurtFlash=0; DashWait=0; Spread=0;
  if(ScreenFx) ScreenFx->Reset();
@@ -136,16 +168,77 @@ void AZSRunner::MulticastShot_Implementation(FVector_NetQuantize From,FVector_Ne
  ZSAudio::EnemyShot(this,From);
 }
 
-void AZSRunner::MulticastKill_Implementation(AZSRunner* Killer,bool bHead){
+void AZSRunner::MulticastKill_Implementation(const FString& Killer,bool bHead){
  if(UZSNet* Net=UZSNet::Get(this))
-  Net->AddFeed(FString::Printf(TEXT("%s  %s  %s"),Killer?*Killer->NetName():TEXT("?"),bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*NetName()));
+  Net->AddFeed(FString::Printf(TEXT("%s  %s  %s"),*Killer,bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*NetName()));
+}
+
+float AZSRunner::BuyTimeLeft() const {
+ const AGameStateBase* GS=GetWorld()?GetWorld()->GetGameState():nullptr;
+ const double Now=GS?GS->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
+ return FMath::Max(0.f,float(BuyUntil-Now));
+}
+
+void AZSRunner::ClientBought_Implementation(uint8 Item){
+ if(Item<ZSWeapons::Count) GiveWeapon(Item);
+ else if(Item<ZSWeapons::ItemCount) Shield=ZSWeapons::Shields[Item-ZSWeapons::Count].Amount;
+ SentKit=-1;
+}
+
+void AZSRunner::ServerBuy_Implementation(uint8 Item){
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ if(!Match||!Match->bTeams||HP<=0||Item>=ZSWeapons::ItemCount) return;
+ if(GetWorld()->GetTimeSeconds()>BuyUntil+1.0) return;  // a second of grace for lag
+ const bool bGun=Item<ZSWeapons::Count;
+ if(bGun&&(Gear[0]==Item||Gear[1]==Item)) return;
+ if(!bGun&&Shield>=ZSWeapons::Shields[Item-ZSWeapons::Count].Amount) return;
+ const int32 Price=ZSWeapons::Price(Item);
+ if(Price>Credits) return;
+ Credits-=Price;
+ if(bGun){const int32 S=ZSWeapons::List[Item].Primary?1:0; Gear[S]=Item;}
+ else Shield=ZSWeapons::Shields[Item-ZSWeapons::Count].Amount;
+ ClientBought(Item);
+}
+
+void AZSRunner::ServerSwitchTeam_Implementation(){
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ if(!Match||!Match->bTeams) return;
+ Team=Team==1?0:1;
+ // Competitive: mid-round you sit out until the next round on your new side.
+ if(Match->bComp&&Match->Phase!=AZSNetMatch::PhaseBuy) HostSitOut();
+ else HostRespawn(true);
+}
+
+void AZSRunner::ServerSetUse_Implementation(bool bHeld){bUseHeld=bHeld;}
+
+void AZSRunner::ServerDropBomb_Implementation(){
+ if(AZSNetMatch* Match=AZSNetMatch::Get(this)) Match->HostDropBomb(this);
+}
+
+void AZSRunner::HostSitOut(){
+ HP=0; Shield=0; DeadTime=0; bUseHeld=false;
+ SetActorHiddenInGame(true);
+ SetActorEnableCollision(false);
+ GetCharacterMovement()->StopMovementImmediately();
+ if(IsLocallyControlled()) OnRep_HP(100);
+}
+
+void AZSRunner::HostKill(const FString& By){
+ if(HP<=0) return;
+ const int32 Before=HP;
+ HP=0;
+ if(IsLocallyControlled()) OnRep_HP(Before);
+ ServerDie(By,255,false);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Host side
 
 void AZSRunner::ServerKit_Implementation(uint8 Sidearm,int8 Primary,uint8 InShield,uint8 InHeld){
- // Everything is free online, so the host just keeps its copy in step.
+ if(InHeld<ZSWeapons::Count) HeldWeapon=InHeld;
+ // Teams mode: the host hands out guns itself (ServerBuy).
+ if(const AZSNetMatch* Match=AZSNetMatch::Get(this)) if(Match->bTeams) return;
+ // Free-for-all: everything is free, so the host just keeps its copy in step.
  if(Sidearm<ZSWeapons::Count) Gear[0]=Sidearm;
  Gear[1]=Primary>=0&&Primary<ZSWeapons::Count?Primary:-1;
  // Shield only goes up from buying; the host's damage takes it down.
@@ -159,8 +252,10 @@ void AZSRunner::ServerDash_Implementation(FVector_NetQuantizeNormal Dir){
  if(!D.IsNearlyZero()) LaunchCharacter(D*1550+FVector(0,0,115),true,true);
 }
 
-void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,FVector_NetQuantize HitPoint,uint8 WeaponId){
+void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,int16 BotIndex,FVector_NetQuantize HitPoint,uint8 WeaponId){
  if(HP<=0||WeaponId>=ZSWeapons::Count) return;
+ // Teams mode: only the guns the host gave you.
+ if(const AZSNetMatch* M=AZSNetMatch::Get(this)) if(M->bTeams&&WeaponId!=Gear[0]&&WeaponId!=Gear[1]) WeaponId=uint8(Gear[0]);
  const FZSWeapon& W=ZSWeapons::List[WeaponId];
  // Fire rate, with room for network jitter bunching two shots together.
  UWorld* World=GetWorld();
@@ -171,18 +266,53 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
  if(FVector::Dist(Start,GetActorLocation())>400) return;
  const FVector From=FVector(Start)+FVector(Dir)*45-FVector(0,0,14);
  MulticastShot(From,HitPoint,W.Sound);
- if(!Victim||Victim==this||Victim->HP<=0) return;
- // The hit has to land on (or very near) the victim as the host sees them...
- const UCapsuleComponent* Cap=Victim->GetCapsuleComponent();
- const float Half=Cap->GetScaledCapsuleHalfHeight(), Radius=Cap->GetScaledCapsuleRadius();
- const FVector Centre=Victim->GetActorLocation();
+ // The bots hear it.
+ UZSTactics::HearShot(World,Start,Team);
+ AZSNetMatch* Match=AZSNetMatch::Get(this);
+ AZSMode* Mode=AZSMode::Find(this);
+
+ // Which body it hit, and where that body is on the host.
+ AActor* Target=nullptr;
+ AZSSentinel* Bot=nullptr;
+ if(Victim&&Victim!=this&&Victim->HP>0&&!IsTeamMate(Victim)) Target=Victim;
+ else if(BotIndex>=0&&Mode){
+  Bot=AZSNetMatch::BotByIndex(Mode,BotIndex);
+  if(Bot&&Bot->bNetActive&&!Bot->IsDown()&&(Team==255||AZSNetMatch::TeamOf(Bot)!=Team)) Target=Bot;
+  else Bot=nullptr;
+ }
+ if(!Target) return;
+ FVector Centre=Target->GetActorLocation();
+ float Half=110, Radius=40;
+ if(Victim&&Target==Victim){
+  Half=Victim->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+  Radius=Victim->GetCapsuleComponent()->GetScaledCapsuleRadius();
+ }else Centre.Z+=85;  // a bot's pivot is at its feet; its box is 170 cm tall
+ // The hit has to land on (or near) the target as the host sees it...
  if(FVector::Dist2D(HitPoint,Centre)>Radius+160||FMath::Abs(HitPoint.Z-Centre.Z)>Half+90) return;
- // ...with no wall or floor in the way (players don't block this check).
+ // ...with no wall or floor in the way (players and bots don't block this check).
  FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSNetShot),false,this);
  for(TActorIterator<AZSRunner> It(World);It;++It) Q.AddIgnoredActor(*It);
+ if(Mode){
+  for(AZSSentinel* S:Mode->Sentinels) if(S) Q.AddIgnoredActor(S);
+  for(AZSSentinel* S:Mode->Allies) if(S) Q.AddIgnoredActor(S);
+ }
  FHitResult Block;
  if(World->LineTraceSingleByChannel(Block,Start,HitPoint,ECC_Visibility,Q)&&Block.Distance<FVector::Dist(Start,HitPoint)-40) return;
 
+ const int32 Bonus=Match&&Match->bTeams?1:0;  // money only in Teams mode
+ if(Bot){
+  const bool bHead=HitPoint.Z>AZSSentinel::HeadHeight;  // the same test as AZSSentinel::TakeShot
+  const bool bDown=Bot->TakeShot(W.Damage,FVector(HitPoint),false,FVector(Dir));
+  ClientHitConfirm(bHead,bDown);
+  if(bDown){
+   ++Kills;
+   if(Match) Credits=FMath::Min(Match->MoneyCap(),Credits+Bonus*Match->KillMoney(bHead));
+   if(Match) Match->NoteKill(Team);
+   if(UZSNet* Net=UZSNet::Get(this)) Net->AddFeed(FString::Printf(TEXT("%s  %s  %s"),*NetName(),bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*AZSNetMatch::BotName(Bot)));
+   MulticastBotKill(NetName(),AZSNetMatch::BotName(Bot),bHead);
+  }
+  return;
+ }
  const bool bHead=HitPoint.Z>Centre.Z+Half-HeadDepth;
  const int32 Damage=W.Damage*(bHead?2:1);
  const int32 Soaked=FMath::Min(Victim->Shield,Damage);
@@ -195,14 +325,25 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
  ClientHitConfirm(bHead,bKill);
  if(bKill){
   ++Kills;
-  Victim->ServerDie(this,bHead);
+  if(Match) Credits=FMath::Min(Match->MoneyCap(),Credits+Bonus*Match->KillMoney(bHead));
+  Victim->ServerDie(NetName(),Team,bHead);
  }
 }
 
-void AZSRunner::ServerDie(AZSRunner* Killer,bool bHead){
+void AZSRunner::MulticastBotKill_Implementation(const FString& Killer,const FString& Victim,bool bHead){
+ if(HasAuthority()) return;  // the host added it already
+ if(UZSNet* Net=UZSNet::Get(this)) Net->AddFeed(FString::Printf(TEXT("%s  %s  %s"),*Killer,bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*Victim));
+}
+
+void AZSRunner::ServerDie(const FString& Killer,int32 KillerTeam,bool bHead){
  ++Deaths;
  DeadTime=0;
  Shield=0;
+ // Teams mode: a little money for dying, so the next life can buy something.
+ if(const AZSNetMatch* Match=AZSNetMatch::Get(this)) if(Match->bTeams){
+  Credits=FMath::Min(Match->MoneyCap(),Credits+Match->DeathMoney());
+  if(KillerTeam!=Team) if(AZSNetMatch* M=AZSNetMatch::Get(this)) M->NoteKill(KillerTeam);
+ }
  // Hidden and not solid until the respawn (both replicate to everyone).
  SetActorHiddenInGame(true);
  SetActorEnableCollision(false);
@@ -212,17 +353,51 @@ void AZSRunner::ServerDie(AZSRunner* Killer,bool bHead){
 
 // The host runs this for every player.
 void AZSRunner::ServerTick(float Dt){
+ AZSNetMatch* Match=AZSNetMatch::Get(this);
+ // A new player in Teams mode: onto the side with fewer people, starting money, fresh spawn.
+ // Wait until the joining player's machine has taken control of this body: before that, the
+ // move to the team's spawn (ClientRespawned) can be lost and they'd stay where they appeared.
+ if(Match&&Match->bTeams&&Team==255&&Controller){
+  if(const APlayerController* PC=Cast<APlayerController>(Controller))
+   if(!PC->IsLocalController()&&PC->AcknowledgedPawn!=this) return;
+  Team=uint8(Match->PickTeam());
+  Credits=AZSNetMatch::StartCredits;
+  // Competitive: joining mid-round, you watch until the next round starts.
+  if(Match->bComp&&Match->Phase!=AZSNetMatch::PhaseBuy) HostSitOut();
+  else HostRespawn(true);
+  return;
+ }
  if(HP>0) return;
+ if(Match&&Match->bComp) return;  // Competitive: no respawns inside a round (StartRound)
+ if(Match&&Match->OverFor>0) return;  // the match-over banner: everyone waits for the restart
  if((DeadTime+=Dt)<RespawnSeconds) return;
- const FVector At=PickRespawn();
- const float Yaw=FMath::FRandRange(-180.f,180.f);
+ HostRespawn(Match&&Match->bTeams);
+}
+
+void AZSRunner::HostRespawn(bool bStrip){
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ const FVector At=Match&&Match->bTeams&&Team!=255?Match->SpawnFor(Team,this):PickRespawn();
+ // Face out of the spawn room, toward the middle of the map.
+ const FVector Mid(0,0,At.Z);
+ const float Yaw=Team==255?FMath::FRandRange(-180.f,180.f):float((Mid-At).Rotation().Yaw);
  TeleportTo(At,FRotator(0,Yaw,0),false,true);
  HP=100; Shield=0; DeadTime=0;
+ if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
+ BuyUntil=float(GetWorld()->GetTimeSeconds())+AZSNetMatch::BuySeconds;
  SetActorHiddenInGame(false);
  SetActorEnableCollision(true);
  // Collision was switched off and on: make sure shots still stop on this capsule.
  GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
- ClientRespawned(At,Yaw);
+ // Put the body there on the player's own machine too, through the controller (its channel is
+ // always open), so their screen and the host agree on where they stand.
+ if(AController* C=Controller) if(!IsLocallyControlled()) C->ClientSetLocation(At,FRotator(0,Yaw,0));
+ ClientRespawned(At,Yaw,bStrip);
+}
+
+void AZSRunner::HostRestart(){
+ Kills=Deaths=0;
+ if(Team!=255) Credits=AZSNetMatch::StartCredits;
+ HostRespawn(Team!=255);
 }
 
 // The spawn spot farthest from everyone still alive: the attacker and defender spawns plus
@@ -241,4 +416,80 @@ FVector AZSRunner::PickRespawn() const {
   if(Score>BestScore){BestScore=Score; Best=S;}
  }
  return Best+FVector(0,0,20);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spectating while down
+
+void AZSRunner::UpdateSpectate(APlayerController* PC,float Dt){
+ if(!PC) return;
+ UWorld* W=GetWorld();
+ // Who can be watched: living teammates (people and bots), or anyone in free-for-all.
+ TArray<AActor*> Choices;
+ for(TActorIterator<AZSRunner> It(W);It;++It)
+  if(*It!=this&&It->HP>0&&!It->IsHidden()&&(Team==255||It->Team==Team)) Choices.Add(*It);
+ if(Team!=255) if(const AZSMode* Mode=AZSMode::Find(this)){
+  const TArray<TObjectPtr<AZSSentinel>>& Side=Team==1?Mode->Allies:Mode->Sentinels;
+  for(AZSSentinel* Bot:Side) if(Bot&&Bot->bNetActive&&!Bot->IsDown()) Choices.Add(Bot);
+ }
+ AActor* Target=SpecTarget.Get();
+ const bool bNext=PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)||PC->WasInputKeyJustPressed(EKeys::SpaceBar);
+ if(!Choices.Contains(Target)||bNext){
+  const int32 At=Choices.Find(Target);
+  Target=Choices.Num()?Choices[(At+1)%Choices.Num()]:nullptr;
+  SpecTarget=Target;
+ }
+ if(!Target){StopSpectate(PC); return;}
+ if(!SpecCam){
+  FActorSpawnParameters P; P.ObjectFlags|=RF_Transient;
+  SpecCam=W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(),FTransform::Identity,P);
+  if(!SpecCam) return;
+ }
+ // Over the shoulder: behind and a little above their head, looking where they look.
+ const AZSRunner* R=Cast<AZSRunner>(Target);
+ const FRotator Look=R?R->GetBaseAimRotation():FRotator(0,Target->GetActorRotation().Yaw+180,0);  // bots face -X
+ const FVector Head=R?R->GetActorLocation()+FVector(0,0,70):Target->GetActorLocation()+FVector(0,0,165);
+ FVector Want=Head-FRotator(FMath::Clamp(float(Look.Pitch),-40.f,40.f),Look.Yaw,0).Vector()*230+FVector(0,0,25);
+ // Keep the camera out of walls.
+ FHitResult H;
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSpectate),false,Target);
+ Q.AddIgnoredActor(this);
+ if(W->SweepSingleByChannel(H,Head,Want,FQuat::Identity,ECC_Camera,FCollisionShape::MakeSphere(12),Q)) Want=H.Location;
+ const float Blend=1.f-FMath::Exp(-12.f*Dt);
+ const bool bSnap=PC->GetViewTarget()!=SpecCam;
+ SpecCam->SetActorLocation(bSnap?Want:FMath::Lerp(SpecCam->GetActorLocation(),Want,Blend));
+ SpecCam->SetActorRotation((Head+Look.Vector()*1000-SpecCam->GetActorLocation()).Rotation());
+ if(bSnap) PC->SetViewTargetWithBlend(SpecCam,.25f);
+}
+
+void AZSRunner::StopSpectate(APlayerController* PC){
+ SpecTarget=nullptr;
+ if(PC&&SpecCam&&PC->GetViewTarget()==SpecCam) PC->SetViewTarget(this);
+ if(SpecCam){SpecCam->Destroy(); SpecCam=nullptr;}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pings
+
+int32 AZSRunner::PingChoice() const {
+ if(WheelDir.Size()<8) return -1;
+ const float Deg=FMath::RadiansToDegrees(FMath::Atan2(WheelDir.Y,WheelDir.X));  // mouse up is +Y
+ if(Deg>30&&Deg<150) return 0;          // up: enemy here
+ return WheelDir.X>=0?1:2;               // down right: go here; down left: need help
+}
+
+void AZSRunner::ServerPing_Implementation(FVector_NetQuantize At,uint8 Kind){
+ if(Team>1||Kind>2) return;
+ const double Now=GetWorld()->GetTimeSeconds();
+ if(Now-LastPingAt<.4) return;  // no spamming
+ LastPingAt=Now;
+ MulticastPing(At,Kind,Team,NetName());
+}
+
+void AZSRunner::MulticastPing_Implementation(FVector_NetQuantize At,uint8 Kind,uint8 FromTeam,const FString& Who){
+ // Only the pinger's team sees it.
+ const APlayerController* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+ const AZSRunner* Viewer=PC?Cast<AZSRunner>(PC->GetPawn()):nullptr;
+ if(!Viewer||Viewer->Team!=FromTeam) return;
+ if(UZSNet* Net=UZSNet::Get(this)) Net->AddPing(At,Kind,Who);
 }

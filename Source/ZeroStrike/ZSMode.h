@@ -61,9 +61,11 @@ public:
  // Competitive buy phase: the player waits behind the barrier and can shop.
  bool InBuyPhase() const {return Play==EZSPlay::Competitive&&!Warmup&&Finish<=0&&Econ.Buy>0;}
  // Free Roam and the Range let you try every gun for free, any time.
- bool FreeShop() const {return Play==EZSPlay::FreeRoam||Play==EZSPlay::Range||Play==EZSPlay::Online;}
  bool IsOnline() const {return Play==EZSPlay::Online;}
- bool CanBuy() const {return !bMenuOpen&&(InBuyPhase()||FreeShop());}
+ // Online Teams mode (ZSNetMatch.h): money and buy time per player.
+ bool IsTeamOnline() const;
+ bool FreeShop() const {return Play==EZSPlay::FreeRoam||Play==EZSPlay::Range||(Play==EZSPlay::Online&&!IsTeamOnline());}
+ bool CanBuy() const;
 
  // Buy menu (ZSBuyMenu.h), B to open. Item ids: ZSWeapons::Price / ItemName.
  void OpenBuy();
@@ -157,5 +159,10 @@ private:
  void BuildBarrierWalls();
  void SetBarrier(bool bUp);
  void StartOnline();
+ // Online Competitive on every machine: the bomb model, light, beeps and blast from the host's
+ // match (ZSNetMatch), and the spawn barriers during the buy phase.
+ void SyncOnline(float Dt);
+ uint8 NetBombShown=255;
+ int32 NetBarrier=-1;
  bool bBuilt=false;
 };

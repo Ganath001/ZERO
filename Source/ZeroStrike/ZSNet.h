@@ -31,8 +31,13 @@ public:
  // True in any networked game (host or guest).
  static bool IsOnline(const UObject* Ctx);
 
- // Creates a session, then reopens the map as a listen server.
- void Host();
+ // Creates a session, then reopens the map as a listen server. bTeams: Blue against Red with
+ // bots filling empty slots, and money (ZSNetMatch.h); otherwise free-for-all.
+ void Host(bool bTeams=true,bool bComp=false);
+ bool bHostTeams=true;
+ bool bHostComp=false;  // Competitive rounds (ZSNetMatch::bComp)
+ // Opens Steam's invite-a-friend window (Shift+Tab overlay) for the current game.
+ void Invite();
  // Looks for a Zero Strike game (Steam lobbies or LAN) and joins the first one with room.
  void Join();
  // Ends the session and goes back to a solo game.
@@ -47,6 +52,12 @@ public:
  struct FFeed {FString Line; double At=0;};
  void AddFeed(const FString& Line);
  const TArray<FFeed>& Feed() const {return FeedLines;}
+ // Team pings (AZSRunner::ServerPing): where, what (0 enemy here, 1 go here, 2 need help), who.
+ struct FPing {FVector At=FVector::ZeroVector; uint8 Kind=0; FString Who; double Time=0;};
+ void AddPing(const FVector& At,uint8 Kind,const FString& Who);
+ const TArray<FPing>& Pings() const {return PingList;}
+ static constexpr double PingSeconds=5;
+ static const TCHAR* PingName(uint8 Kind){return Kind==1?TEXT("GO HERE"):Kind==2?TEXT("NEED HELP"):TEXT("ENEMY HERE");}
  static constexpr double FeedSeconds=6;
 
  static constexpr int32 MaxPlayers=4;  // the host plus three friends
@@ -61,15 +72,17 @@ private:
  void OnDestroyed(FName Name,bool bOk);
  void OnInviteAccepted(const bool bOk,const int32 ControllerId,FUniqueNetIdPtr UserId,const FOnlineSessionSearchResult& Invite);
  void OnNetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Kind,const FString& Error);
+ void OnTravelFailure(UWorld* World,ETravelFailure::Type Kind,const FString& Error);
  void JoinResult(const FOnlineSessionSearchResult& Result);
  void BackToSolo();
  void SetStatus(const FString& S){Status=S;}
 
  TSharedPtr<FOnlineSessionSearch> Search;
- FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, InviteHandle, FailureHandle;
+ FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, InviteHandle, FailureHandle, TravelHandle;
  // What to do once an old session is destroyed: 0 nothing, 1 host, 2 go solo.
  int32 AfterDestroy=0;
  bool bBusy=false;
  FString Status;
  TArray<FFeed> FeedLines;
+ TArray<FPing> PingList;
 };

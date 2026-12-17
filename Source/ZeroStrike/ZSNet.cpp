@@ -2,6 +2,7 @@
 #include "OnlineSubsystem.h"
 #include "OnlineSessionSettings.h"
 #include "Online/OnlineSessionNames.h"
+#include "Interfaces/OnlineExternalUIInterface.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -22,12 +23,15 @@ void UZSNet::Initialize(FSubsystemCollectionBase& Collection){
  if(IOnlineSessionPtr S=Sessions())
   InviteHandle=S->AddOnSessionUserInviteAcceptedDelegate_Handle(
    FOnSessionUserInviteAcceptedDelegate::CreateUObject(this,&UZSNet::OnInviteAccepted));
- if(GEngine) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UZSNet::OnNetworkFailure);
+ if(GEngine){
+  FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UZSNet::OnNetworkFailure);
+  TravelHandle=GEngine->OnTravelFailure().AddUObject(this,&UZSNet::OnTravelFailure);
+ }
 }
 
 void UZSNet::Deinitialize(){
  if(IOnlineSessionPtr S=Sessions()) S->ClearOnSessionUserInviteAcceptedDelegate_Handle(InviteHandle);
- if(GEngine) GEngine->OnNetworkFailure().Remove(FailureHandle);
+ if(GEngine){GEngine->OnNetworkFailure().Remove(FailureHandle); GEngine->OnTravelFailure().Remove(TravelHandle);}
  Super::Deinitialize();
 }
 
@@ -56,6 +60,7 @@ FString UZSNet::ServiceName() const {
 
 void UZSNet::AddFeed(const FString& Line){
  const UWorld* W=GetWorld();
+ UE_LOG(LogTemp,Display,TEXT("ZSFeed: %s"),*Line);  // kill feed and match events, for testing from the log
  FeedLines.Add({Line,W?W->GetTimeSeconds():0});
  if(FeedLines.Num()>6) FeedLines.RemoveAt(0);
 }
@@ -63,7 +68,16 @@ void UZSNet::AddFeed(const FString& Line){
 // ---------------------------------------------------------------------------------------------
 // Host
 
-void UZSNet::Host(){
+void UZSNet::Invite(){
+ IOnlineSubsystem* Oss=IOnlineSubsystem::Get();
+ IOnlineExternalUIPtr UI=Oss?Oss->GetExternalUIInterface():nullptr;
+ if(!UI||!UI->ShowInviteUI(0,NAME_GameSession))
+  SetStatus(TEXT("Steam's invite window isn't available. Friends can still join from your Steam profile or with JOIN FRIEND."));
+}
+
+void UZSNet::Host(bool bTeams,bool bComp){
+ bHostTeams=bTeams||bComp;
+ bHostComp=bComp;
  IOnlineSessionPtr S=Sessions();
  if(!S){SetStatus(TEXT("Online play isn't available (no online subsystem).")); return;}
  if(bBusy) return;
@@ -215,10 +229,29 @@ void UZSNet::BackToSolo(){
  UGameplayStatics::OpenLevel(GetGameInstance(),FName(MapPath),true);
 }
 
-void UZSNet::OnNetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Kind,const FString& Error){
- // The host quit or the connection dropped: the engine sends us back to the default map on its
- // own; clear the session so HOST / JOIN work again.
- SetStatus(FString::Printf(TEXT("Connection lost: %s"),*Error));
+void UZSNet::OnTravelFailure(UWorld* World,ETravelFailure::Type Kind,const FString& Error){
+ SetStatus(FString::Printf(TEXT("Couldn't reach that game: %s"),*Error));
  bBusy=false;
  if(IOnlineSessionPtr S=Sessions()) if(S->GetNamedSession(NAME_GameSession)) S->DestroySession(NAME_GameSession);
+}
+
+void UZSNet::OnNetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Kind,const FString& Error){
+ // The host quit or the connection dropped: the engine sends us back to the default map (the
+ // solo game, menu open) on its own; clear the session so HOST / JOIN work again.
+ SetStatus(Kind==ENetworkFailure::ConnectionLost||Kind==ENetworkFailure::ConnectionTimeout
+  ?FString(TEXT("The host left or the connection dropped. You're back in a solo game."))
+  :FString::Printf(TEXT("Connection lost: %s"),*Error));
+ bBusy=false;
+ if(IOnlineSessionPtr S=Sessions()) if(S->GetNamedSession(NAME_GameSession)) S->DestroySession(NAME_GameSession);
+}
+
+void UZSNet::AddPing(const FVector& At,uint8 Kind,const FString& Who){
+ const UWorld* W=GetGameInstance()?GetGameInstance()->GetWorld():nullptr;
+ const double Now=W?W->GetTimeSeconds():0;
+ PingList.RemoveAll([Now](const FPing& P){return Now-P.Time>PingSeconds||P.Time>Now;});
+ // One live ping per person: a new one replaces theirs.
+ PingList.RemoveAll([&Who](const FPing& P){return P.Who==Who;});
+ FPing P; P.At=At; P.Kind=Kind; P.Who=Who; P.Time=Now;
+ PingList.Add(P);
+ AddFeed(FString::Printf(TEXT("%s:  %s"),*Who,PingName(Kind)));
 }

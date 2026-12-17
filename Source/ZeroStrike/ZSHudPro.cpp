@@ -8,6 +8,8 @@
 #include "ZSRunner.h"
 #include "ZSSplit.h"
 #include "ZSNet.h"
+#include "ZSNetMatch.h"
+#include "ZSArena.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "ZSEcho.h"
@@ -1104,10 +1106,10 @@ void AZSHudPro::DrawCards(const FView& V){
   const float W=660*S,H=178*S,CX=X-W/2,CY=V.CY+24*S+(1-CardA)*20*S;
   Panel(CX,CY,W,H,16*S,FLinearColor(.05f,.06f,.07f,.86f*CardA),Alpha(Teal,.5f*CardA),.07f);
   HGrad(CX+16*S,CY+1*S,W*.5f,2*S,Alpha(Teal,CardA),Alpha(Teal,0));
-  FString Title=V.Play==1?TEXT("COMPETITIVE"):V.Play==2?TEXT("FREE ROAM"):V.Play==3?TEXT("THE RANGE"):V.Play==4?TEXT("ONLINE  FREE-FOR-ALL"):TEXT("PRACTICE");
+  FString Title=V.Play==1?TEXT("COMPETITIVE"):V.Play==2?TEXT("FREE ROAM"):V.Play==3?TEXT("THE RANGE"):V.Play==4?TEXT("ONLINE"):TEXT("PRACTICE");
   if(V.MatchDone&&V.Warmup) Title=FString::Printf(TEXT("MATCH %s   %d - %d"),V.Wins>V.Losses?TEXT("WON"):TEXT("LOST"),V.Wins,V.Losses);
   Text(Title,CX+26*S,CY+28*S,26*S,V.MatchDone?(V.Wins>V.Losses?Teal:Red):Bone);
-  const FString Sub=V.Play==4?FString(TEXT("STILLPOINT UNDERGROUND   -   EVERY PLAYER FOR THEMSELVES   -   TAB SCORES")):V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   VEIL RESPAWNS   -   NO CLOCK"))
+  const FString Sub=V.Play==4?FString(TEXT("STILLPOINT UNDERGROUND   -   TAB SCORES   -   ESC TO INVITE FRIENDS OR SWITCH TEAM")):V.Play==2?FString(TEXT("STILLPOINT UNDERGROUND   -   VEIL RESPAWNS   -   NO CLOCK"))
    :V.Play==3?FString(TEXT("5 LANES   -   TARGETS AT 10, 15, 20, 30, 40 M   -   THEY NEVER SHOOT BACK"))
    :FString::Printf(TEXT("STILLPOINT UNDERGROUND   -   %d SENTINELS   -   %s"),V.Total,V.HasDrill?TEXT("FIRST TO 7   -   BUY PHASE EVERY ROUND"):TEXT("2 MIN ROUNDS"));
   Text(Sub,CX+26*S,CY+54*S,12*S,Dim,EAlign::Left,false);
@@ -1270,13 +1272,17 @@ void AZSHudPro::SyncMenu(AZSMode* M){
      case 3: Mode->ChooseMode(EZSPlay::Range); break;
      case 4: Mode->CloseMenu(); break;
      case 5: if(WeakPC.IsValid()) WeakPC->ConsoleCommand(TEXT("quit")); break;
-     case 6: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Host(); break;
+     case 6: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Host(true); break;
      case 7: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Join(); break;
      case 8: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Leave(); break;
+     case 9: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Host(false); break;
+     case 10: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Invite(); break;
+     case 11: if(Mode->Player) Mode->Player->ServerSwitchTeam(); Mode->CloseMenu(); break;
+     case 12: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Host(true,true); break;
     }
    })
    .CanResume(M->Play!=EZSPlay::None).RP(M->RP).Current(int32(M->Play))
-   .Online(UZSNet::IsOnline(M))
+   .Online(UZSNet::IsOnline(M)).Teams(M->IsTeamOnline())
    .NetStatus_Lambda([WeakNet=TWeakObjectPtr<UZSNet>(UZSNet::Get(M))]{return WeakNet.IsValid()?WeakNet->StatusText():FText::GetEmpty();});
   MenuHost=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1920.f).HeightOverride(1080.f)[Menu.ToSharedRef()]];
   VP->AddViewportWidgetContent(MenuHost.ToSharedRef(),100);
@@ -1456,20 +1462,84 @@ void AZSHudPro::DrawSplitWorld(const FView& V,const AZSRunner* A){
 void AZSHudPro::DrawOnline(const FView& V){
  const float S=V.S,X=V.CX,Y=26*S;
  const AZSRunner* Me=Cast<AZSRunner>(GetOwningPawn());
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ const bool bTeams=Match&&Match->bTeams;
  TArray<const AZSRunner*> All;
  for(TActorIterator<AZSRunner> It(GetWorld());It;++It) All.Add(*It);
  All.Sort([](const AZSRunner& A,const AZSRunner& B){return A.Kills!=B.Kills?A.Kills>B.Kills:A.Deaths<B.Deaths;});
  const UZSNet* Net=UZSNet::Get(this);
+ const int32 MyTeam=Me?Me->Team:255;
 
- // Strip: your kills and deaths either side of the player count.
- const float W=420*S,H=70*S;
- Panel(X-W/2,Y,W,H,18*S,FLinearColor(.045f,.05f,.06f,.88f),Alpha(Teal,.45f),.08f);
- Text(FString::FromInt(Me?Me->Kills:0),X-W/2+60*S,Y+H*.42f,40*S,Teal,EAlign::Centre);
- Text(TEXT("KILLS"),X-W/2+60*S,Y+H*.8f,12*S,Dim,EAlign::Centre);
- Text(FString::FromInt(Me?Me->Deaths:0),X+W/2-60*S,Y+H*.42f,40*S,Red,EAlign::Centre);
- Text(TEXT("DEATHS"),X+W/2-60*S,Y+H*.8f,12*S,Dim,EAlign::Centre);
- Text(FString::Printf(TEXT("%d PLAYING"),All.Num()),X,Y+H*.4f,22*S,Bone,EAlign::Centre);
- Text(FString::Printf(TEXT("%s   -   TAB SCORES"),Net?*Net->ServiceName().ToUpper():TEXT("ONLINE")),X,Y+H*.76f,11*S,Dim,EAlign::Centre);
+ if(bTeams){
+  // Strip: Blue score | goal | Red score, your side's colour on the left.
+  const int32 L=MyTeam==0?0:1, R=1-L;
+  const float W=520*S,H=74*S;
+  Panel(X-W/2,Y,W,H,18*S,FLinearColor(.045f,.05f,.06f,.88f),Alpha(AZSNetMatch::TeamColor(L),.5f),.08f);
+  Text(FString::FromInt(Match->Score[L]),X-W/2+70*S,Y+H*.42f,44*S,AZSNetMatch::TeamColor(L),EAlign::Centre);
+  Text(FString::Printf(TEXT("%s  (YOU)"),AZSNetMatch::TeamName(L)),X-W/2+70*S,Y+H*.82f,11*S,Dim,EAlign::Centre);
+  Text(FString::FromInt(Match->Score[R]),X+W/2-70*S,Y+H*.42f,44*S,AZSNetMatch::TeamColor(R),EAlign::Centre);
+  Text(AZSNetMatch::TeamName(R),X+W/2-70*S,Y+H*.82f,11*S,Dim,EAlign::Centre);
+  if(Match->bComp){
+   // Competitive: round wins either side; the middle has the clock (or the bomb's fuse).
+   const EZSBomb BState=EZSBomb(Match->BombState);
+   const bool bPlanted=BState==EZSBomb::Planted&&Match->Phase==AZSNetMatch::PhaseLive;
+   const int32 Secs=FMath::CeilToInt(bPlanted?Match->BombFuse:Match->PhaseLeft());
+   const FString Clock=FString::Printf(TEXT("%d:%02d"),Secs/60,Secs%60);
+   const FString Top=Match->Phase==AZSNetMatch::PhaseBuy?FString::Printf(TEXT("BUY  %s"),*Clock):bPlanted?FString::Printf(TEXT("BOMB  %s"),*Clock):Match->Phase==AZSNetMatch::PhaseOver?FString(TEXT("ROUND OVER")):Clock;
+   Text(Top,X,Y+H*.36f,20*S,bPlanted?Red:Bone,EAlign::Centre);
+  }else
+  Text(FString::Printf(TEXT("FIRST TO %d"),AZSNetMatch::GoalKills),X,Y+H*.38f,18*S,Bone,EAlign::Centre);
+  if(Match->bComp&&MyTeam<=1)
+   Text(FString::Printf(TEXT("ROUND %d   -   YOU %s   -   FIRST TO %d"),FMath::Max(1,Match->Round),MyTeam==Match->AttackTeam()?TEXT("ATTACK"):TEXT("DEFEND"),FZSEconomy::WinsNeeded),X,Y+H*.76f,10*S,Dim,EAlign::Centre);
+  else
+  Text(FString::Printf(TEXT("%s   -   TAB SCORES   -   ESC INVITE"),Net?*Net->ServiceName().ToUpper():TEXT("ONLINE")),X,Y+H*.76f,10*S,Dim,EAlign::Centre);
+  // Money and buy time, under the strip.
+  if(Me){
+   const float Left=Me->BuyTimeLeft();
+   const FString Line=Left>0&&Me->HP>0?FString::Printf(TEXT("$ %d     B  BUY  %d s"),Me->Credits,FMath::CeilToInt(Left)):FString::Printf(TEXT("$ %d"),Me->Credits);
+   Text(Line,X,Y+H+20*S,16*S,Gold,EAlign::Centre);
+  }
+  // Competitive: what to do with the bomb, the plant or defuse bar, and the round result.
+  if(Match->bComp&&Me&&Me->HP>0&&Match->Phase==AZSNetMatch::PhaseLive){
+   const EZSBomb BState=EZSBomb(Match->BombState);
+   FString Hint;
+   if(Match->IsCarrier(Me)) Hint=TEXT("YOU HAVE THE BOMB   -   HOLD E INSIDE SITE A OR B TO PLANT   -   G TO DROP");
+   else if(BState==EZSBomb::Planted&&MyTeam!=Match->AttackTeam()) Hint=TEXT("BOMB PLANTED   -   HOLD E AT THE BOMB TO DEFUSE");
+   else if(BState==EZSBomb::Dropped&&MyTeam==Match->AttackTeam()) Hint=TEXT("THE BOMB IS DOWN   -   WALK OVER IT TO PICK IT UP");
+   if(!Hint.IsEmpty()) Text(Hint,X,V.H-230*S,14*S,Gold,EAlign::Centre);
+   if(Match->UsingRunner.Get()==Me){
+    const bool bPlanting=BState==EZSBomb::Carried;
+    const float P=bPlanting?Match->BombPlant/FZSBomb::PlantSeconds:Match->BombDefuse/FZSBomb::DefuseSeconds;
+    const float BW=360*S,BH=14*S,BX=X-BW/2,BY=V.CY+70*S;
+    Panel(BX,BY,BW,BH,7*S,FLinearColor(.045f,.05f,.06f,.85f),Alpha(Bone,.2f),.05f);
+    Panel(BX,BY,BW*FMath::Clamp(P,0.f,1.f),BH,7*S,Alpha(bPlanting?Red:Teal,.9f),Alpha(bPlanting?Red:Teal,.9f),.05f);
+    Text(bPlanting?TEXT("PLANTING"):TEXT("DEFUSING"),X,BY-16*S,14*S,Bone,EAlign::Centre);
+   }
+  }
+  if(Match->bComp&&Match->Phase==AZSNetMatch::PhaseOver&&Match->OverFor<=0&&Match->RoundWinner>=0){
+   const bool bWon=Match->RoundWinner==MyTeam;
+   const EZSEnd Why=EZSEnd(Match->RoundWhy);
+   const TCHAR* How=Why==EZSEnd::Defused?TEXT("BOMB DEFUSED"):Why==EZSEnd::Detonated?TEXT("BOMB DETONATED"):Why==EZSEnd::TimeUp?TEXT("TIME RAN OUT"):TEXT("TEAM ELIMINATED");
+   Text(bWon?TEXT("ROUND WON"):TEXT("ROUND LOST"),X,V.CY-70*S,52*S,bWon?Teal:Red,EAlign::Centre);
+   Text(FString::Printf(TEXT("%s   -   NEXT ROUND IN %d"),How,FMath::CeilToInt(Match->PhaseLeft())),X,V.CY-22*S,16*S,Bone,EAlign::Centre);
+  }
+  if(Match->OverFor>0){
+   const bool bWon=Match->Winner==MyTeam;
+   Text(bWon?TEXT("VICTORY"):TEXT("DEFEAT"),X,V.CY-70*S,64*S,bWon?Teal:Red,EAlign::Centre);
+   Text(FString::Printf(TEXT("%s WINS   %d - %d   -   NEW MATCH IN %d"),AZSNetMatch::TeamName(Match->Winner),Match->Score[Match->Winner==1?1:0],Match->Score[Match->Winner==1?0:1],FMath::CeilToInt(Match->OverFor)),
+    X,V.CY-14*S,18*S,Bone,EAlign::Centre);
+  }
+ }else{
+  // Free-for-all strip: your kills and deaths either side of the player count.
+  const float W=420*S,H=70*S;
+  Panel(X-W/2,Y,W,H,18*S,FLinearColor(.045f,.05f,.06f,.88f),Alpha(Teal,.45f),.08f);
+  Text(FString::FromInt(Me?Me->Kills:0),X-W/2+60*S,Y+H*.42f,40*S,Teal,EAlign::Centre);
+  Text(TEXT("KILLS"),X-W/2+60*S,Y+H*.8f,12*S,Dim,EAlign::Centre);
+  Text(FString::FromInt(Me?Me->Deaths:0),X+W/2-60*S,Y+H*.42f,40*S,Red,EAlign::Centre);
+  Text(TEXT("DEATHS"),X+W/2-60*S,Y+H*.8f,12*S,Dim,EAlign::Centre);
+  Text(FString::Printf(TEXT("%d PLAYING"),All.Num()),X,Y+H*.4f,22*S,Bone,EAlign::Centre);
+  Text(FString::Printf(TEXT("%s   -   TAB SCORES"),Net?*Net->ServiceName().ToUpper():TEXT("ONLINE")),X,Y+H*.76f,11*S,Dim,EAlign::Centre);
+ }
 
  // Kill feed, top right, newest at the bottom.
  if(Net){
@@ -1486,27 +1556,75 @@ void AZSHudPro::DrawOnline(const FView& V){
   }
  }
 
- // Down: respawn notice.
- if(Me&&Me->HP<=0){
-  Text(TEXT("ELIMINATED"),X,V.CY-40*S,44*S,Red,EAlign::Centre);
-  Text(TEXT("RESPAWNING IN A MOMENT"),X,V.CY+4*S,16*S,Dim,EAlign::Centre);
+ // Team pings: a marker where they point, with what it means, who sent it and how far.
+ if(Net&&Canvas){
+  const double Now=GetWorld()->GetTimeSeconds();
+  const FVector Eye=Me?Me->EyeLocation():FVector::ZeroVector;
+  for(const UZSNet::FPing& Pg:Net->Pings()){
+   const float Age=float(Now-Pg.Time);
+   if(Age<0||Age>UZSNet::PingSeconds) continue;
+   const float A=FMath::Clamp((float(UZSNet::PingSeconds)-Age)/.6f,0.f,1.f);
+   const FLinearColor C=Pg.Kind==0?Red:Pg.Kind==1?Gold:Teal;
+   const FVector P3=Canvas->Project(Pg.At+FVector(0,0,40));
+   if(P3.Z<=0) continue;  // behind you
+   const float PX=FMath::Clamp(float(P3.X),40*S,V.W-40*S), PY=FMath::Clamp(float(P3.Y),40*S,V.H-40*S);
+   const float Pulse=1+.25f*FMath::Max(0.f,1-Age*2);
+   Diamond(PX,PY,11*S*Pulse,Alpha(Ink,.85f*A)); Diamond(PX,PY,8*S*Pulse,Alpha(C,A));
+   Text(UZSNet::PingName(Pg.Kind),PX,PY-24*S,13*S,Alpha(C,A),EAlign::Centre);
+   Text(FString::Printf(TEXT("%s   %d m"),*Pg.Who,int32(FMath::RoundToInt(FVector::Dist(Eye,Pg.At)/100))),PX,PY+22*S,11*S,Alpha(Bone,.8f*A),EAlign::Centre);
+  }
+ }
+ // The ping wheel while Z is held.
+ if(Me&&Me->bPingWheel){
+  const int32 Pick=Me->PingChoice();
+  const float R=120*S;
+  struct FOpt {int32 Kind; float DX,DY;};
+  const FOpt Opts[]={{0,0,-1},{1,.87f,.5f},{2,-.87f,.5f}};
+  Diamond(V.CX,V.CY,6*S,Alpha(Bone,.6f));
+  for(const FOpt& O:Opts){
+   const bool bOn=Pick==O.Kind;
+   const FLinearColor C=O.Kind==0?Red:O.Kind==1?Gold:Teal;
+   const float OX=V.CX+O.DX*R, OY=V.CY+O.DY*R, PW=170*S, PH=44*S;
+   Panel(OX-PW/2,OY-PH/2,PW,PH,12*S,FLinearColor(.045f,.05f,.06f,bOn?.95f:.75f),Alpha(C,bOn?.95f:.35f),.06f);
+   Text(UZSNet::PingName(uint8(O.Kind)),OX,OY,15*S,bOn?C:Bone,EAlign::Centre);
+  }
+  Text(TEXT("MOVE THE MOUSE TO A CHOICE   -   LET GO OF Z TO PING"),V.CX,V.CY+R+60*S,12*S,Dim,EAlign::Centre);
  }
 
- // Scoreboard while Tab is held.
+ // Down: who you're watching and the respawn notice.
+ if(Me&&Me->HP<=0&&!(Match&&Match->OverFor>0)){
+  Text(TEXT("ELIMINATED"),X,V.H-190*S,40*S,Red,EAlign::Centre);
+  Text(Match&&Match->bComp?TEXT("BACK NEXT ROUND   -   CLICK TO WATCH SOMEONE ELSE"):TEXT("RESPAWNING IN A MOMENT   -   CLICK TO WATCH SOMEONE ELSE"),X,V.H-150*S,14*S,Dim,EAlign::Centre);
+ }
+
+ // Scoreboard while Tab is held: one column per team (or one list in free-for-all).
  if(PlayerOwner&&PlayerOwner->IsInputKeyDown(EKeys::Tab)){
-  const float BW=620*S,Row=44*S,BH=90*S+Row*All.Num(),BX=X-BW/2,BY=V.CY-BH/2;
-  Panel(BX,BY,BW,BH,18*S,FLinearColor(.04f,.045f,.055f,.92f),Alpha(Bone,.15f),.08f);
-  Text(TEXT("SCOREBOARD"),BX+28*S,BY+32*S,20*S,Bone);
-  Text(TEXT("K"),BX+BW-150*S,BY+32*S,16*S,Dim,EAlign::Centre);
-  Text(TEXT("D"),BX+BW-70*S,BY+32*S,16*S,Dim,EAlign::Centre);
-  for(int32 I=0;I<All.Num();++I){
-   const AZSRunner* R=All[I];
-   const float RY=BY+70*S+I*Row;
-   const bool bMe=R==Me;
-   if(bMe) Panel(BX+12*S,RY,BW-24*S,Row-6*S,10*S,Alpha(Teal,.16f),Alpha(Teal,.5f),.04f);
-   Text(FString::Printf(TEXT("%d   %s%s"),I+1,*R->NetName(),bMe?TEXT("  (YOU)"):TEXT("")),BX+28*S,RY+Row*.45f,17*S,R->HP>0?Bone:Alpha(Bone,.45f),EAlign::Left,bMe);
-   Text(FString::FromInt(R->Kills),BX+BW-150*S,RY+Row*.45f,18*S,Teal,EAlign::Centre);
-   Text(FString::FromInt(R->Deaths),BX+BW-70*S,RY+Row*.45f,18*S,Red,EAlign::Centre);
-  }
+  auto Board=[&](float BX,float BW,const FString& Title,FLinearColor Accent,const TArray<const AZSRunner*>& Rows,int32 Bots){
+   const float Row=40*S,BH=96*S+Row*(Rows.Num()+(Bots>0?1:0)),BY=V.CY-BH/2;
+   Panel(BX,BY,BW,BH,18*S,FLinearColor(.04f,.045f,.055f,.92f),Alpha(Accent,.4f),.08f);
+   Text(Title,BX+26*S,BY+32*S,20*S,Accent);
+   Text(TEXT("K"),BX+BW-130*S,BY+32*S,15*S,Dim,EAlign::Centre);
+   Text(TEXT("D"),BX+BW-60*S,BY+32*S,15*S,Dim,EAlign::Centre);
+   for(int32 I=0;I<Rows.Num();++I){
+    const AZSRunner* R=Rows[I];
+    const float RY=BY+70*S+I*Row;
+    const bool bMe=R==Me;
+    if(bMe) Panel(BX+12*S,RY,BW-24*S,Row-6*S,10*S,Alpha(Accent,.16f),Alpha(Accent,.5f),.04f);
+    Text(FString::Printf(TEXT("%s%s"),*R->NetName(),bMe?TEXT("  (YOU)"):TEXT("")),BX+26*S,RY+Row*.42f,16*S,R->HP>0?Bone:Alpha(Bone,.45f),EAlign::Left,bMe);
+    Text(FString::FromInt(R->Kills),BX+BW-130*S,RY+Row*.42f,17*S,Bone,EAlign::Centre);
+    Text(FString::FromInt(R->Deaths),BX+BW-60*S,RY+Row*.42f,17*S,Dim,EAlign::Centre);
+   }
+   if(Bots>0) Text(FString::Printf(TEXT("+ %d BOT%s"),Bots,Bots>1?TEXT("S"):TEXT("")),BX+26*S,BY+70*S+Rows.Num()*Row+Row*.42f,14*S,Dim);
+  };
+  if(bTeams){
+   TArray<const AZSRunner*> Side[2];
+   for(const AZSRunner* R:All) if(R->Team<=1) Side[R->Team].Add(R);
+   int32 Bots[2]={0,0};
+   for(const FZSBotNet& B:Match->Bots) if(B.Life>=0) ++Bots[B.Index>=ZSArena::SentinelCount?1:0];
+   const float BW=440*S,Gap=24*S;
+   const int32 L=MyTeam==0?0:1;
+   Board(X-Gap/2-BW,BW,FString::Printf(TEXT("%s   %d"),AZSNetMatch::TeamName(L),Match->Score[L]),AZSNetMatch::TeamColor(L),Side[L],Bots[L]);
+   Board(X+Gap/2,BW,FString::Printf(TEXT("%s   %d"),AZSNetMatch::TeamName(1-L),Match->Score[1-L]),AZSNetMatch::TeamColor(1-L),Side[1-L],Bots[1-L]);
+  }else Board(X-310*S,620*S,TEXT("SCOREBOARD"),Teal,All,0);
  }
 }

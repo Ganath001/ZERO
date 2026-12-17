@@ -10,6 +10,7 @@
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -219,12 +220,26 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   Net->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,18,0)
   [SNew(STextBlock).Text(LOCTEXT("Online","PLAY ONLINE")).Font(Font(16,"Bold",120)).ColorAndOpacity(Dim)];
   if(InArgs._Online){
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE GAME"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},220)];
+   // In a game: bring friends in, change sides, or go back to solo.
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("Invite","INVITE FRIENDS"),EIcon::Star,&ResumeStyle,[this]{return Pick(10);},236)];
+   if(InArgs._Teams) Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("Switch","SWITCH TEAM"),EIcon::Undo,&QuietStyle,[this]{return Pick(11);},206)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},140)];
   }else{
-   Net->AddSlot().AutoWidth().Padding(0,0,12,0)[SmallButton(LOCTEXT("Host","HOST"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},170)];
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN FRIEND"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},220)];
+   // Competitive: rounds with the bomb. Teams: deathmatch to 40. Bots fill every empty slot
+   // in both. Free-for-all: friends only.
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostComp","HOST COMPETITIVE"),EIcon::Crest,&ResumeStyle,[this]{return Pick(12);},250)];
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},180)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},150)];
   }
   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[Net];
+  if(!InArgs._Online){
+   // Join sits on its own line under the host buttons, lined up with them.
+   TSharedRef<SHorizontalBox> JoinRow=SNew(SHorizontalBox);
+   JoinRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,18,0)
+   [SNew(STextBlock).Text(LOCTEXT("OnlineSpacer","PLAY ONLINE")).Font(Font(16,"Bold",120)).ColorAndOpacity(FLinearColor::Transparent)];
+   JoinRow->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN A FRIEND'S GAME"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},250)];
+   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[JoinRow];
+  }
   Modes->AddSlot().AutoHeight().Padding(8,0,0,18)
   [SNew(STextBlock).Text(InArgs._NetStatus).Font(Font(12,"Regular",40)).ColorAndOpacity(Teal).AutoWrapText(true)];
  }
@@ -254,20 +269,24 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  TSharedRef<SWidget> Main=SNew(SOverlay)
   // Dim the live scene a little, more toward the left behind the cards.
   +SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0,0,0,.32f))]
+  // The column shrinks to fit short screens (with the PLAY ONLINE row it is taller than 1080
+  // design pixels would allow), so SETTINGS / QUIT never fall off the bottom.
   +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(FMargin(24,22,0,24))
   [
-   SNew(SBox).WidthOverride(868)
+   SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left).VAlign(VAlign_Top)
    [
-    SNew(SVerticalBox)
-    +SVerticalBox::Slot().AutoHeight()[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[Title]]
-    +SVerticalBox::Slot().AutoHeight().Padding(0,18,0,0)[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[ModeCard]]
-    +SVerticalBox::Slot().FillHeight(1)
+    SNew(SBox).WidthOverride(868)
+    [
+     SNew(SVerticalBox)
+     +SVerticalBox::Slot().AutoHeight()[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[Title]]
+     +SVerticalBox::Slot().AutoHeight().Padding(0,18,0,0)[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[ModeCard]]
+    ]
    ]
   ]
-  // Rank card, bottom, overlapping the right of the mode card like the mockup.
-  +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(FMargin(686,0,0,44))
+  // Rank card, bottom right, clear of the mode card so it never covers the online buttons.
+  +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0,0,34,44))
   [
-   SNew(SBox).WidthOverride(760)[RankCard(InArgs._RP)]
+   SNew(SBox).WidthOverride(620)[RankCard(InArgs._RP)]
   ]
   +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0,0,34,20))
   [

@@ -8,6 +8,8 @@
 #include "ZSLights.h"
 #include "ZSSplit.h"
 #include "ZSEcho.h"
+#include "ZSNet.h"
+#include "ZSNetMatch.h"
 #include "Engine/World.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/PrimitiveComponent.h"
@@ -89,7 +91,13 @@ bool UZSTactics::Drive(AZSSentinel* Bot,float Dt){
  }
  B.Speed=0;
 
- if(Mode->CanSentinelsAct()&&Mode->Player&&!Bot->IsDown()){
+ // Online (Teams mode) the host runs every bot that plays a slot; guests only show them.
+ bool bAct=Mode->CanSentinelsAct()&&Mode->Player;
+ if(Mode->IsOnline()){
+  const AZSNetMatch* Match=AZSNetMatch::Get(Bot);
+  bAct=Bot->bNetActive&&Match&&Match->bTeams&&Match->OverFor<=0&&Match->IsLive();  // Competitive: frozen in the buy phase
+ }
+ if(bAct&&!Bot->IsDown()){
   Self->FrameUpdate(Mode);
   B.ReloadLeft=FMath::Max(0.f,B.ReloadLeft-Dt);
   if(B.Magazine==0&&B.ReloadLeft<=0) B.Magazine=30;
@@ -132,13 +140,29 @@ void UZSTactics::FrameUpdate(AZSMode* Mode){
  if(bDefuse||bPickup) (bDefuse?DefuserIndex:PickupIndex)=Nearest(Mode->Sentinels);
  if(Mode->Bomb.IsPlanted()&&!Mode->PlayerAttacks()) AllyDefuserIndex=Nearest(Mode->Allies);
 
+ if(Mode->IsOnline()){
+  // Everyone's running footsteps; gunshots come through HearShot (AZSRunner::ServerFire).
+  for(TActorIterator<AZSRunner> It(GetWorld());It;++It)
+   if(It->HP>0&&It->GetVelocity().Size2D()>AZSRunner::LoudSpeed)
+    Hear(It->Team==0?Mode->Allies:Mode->Sentinels,It->GetActorLocation(),FootstepRange);
+  return;
+ }
  AZSRunner* P=Mode->Player;
+ if(!P) return;
  FVector PL=P->GetActorLocation();
  float Loud=0;
  if(Mode->Attempts>LastAttempts) Loud=GunshotRange;                      // the player fired
  else if(P->GetVelocity().Size2D()>AZSRunner::LoudSpeed) Loud=FootstepRange;  // the player is running
  LastAttempts=Mode->Attempts;
  if(Loud>0) Hear(Mode->Sentinels,PL,Loud);
+}
+
+void UZSTactics::HearShot(UWorld* World,const FVector& At,int32 ShooterTeam){
+ auto* Self=World?World->GetSubsystem<UZSTactics>():nullptr;
+ const AZSMode* Mode=AZSMode::Find(World);
+ if(!Self||!Mode) return;
+ // Red players are heard by Blue's bots; Blue and free-for-all players by the sentinels.
+ Self->Hear(ShooterTeam==0?Mode->Allies:Mode->Sentinels,At,GunshotRange);
 }
 
 // Bots of one team within Range of a sound note where it came from (far sounds only roughly).
@@ -314,6 +338,15 @@ bool UZSTactics::RunAttack(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees
 bool UZSTactics::RunAlly(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt){
  const FZSBomb& Bm=Mode->Bomb;
  AZSRunner* P=Mode->Player;
+ if(Mode->IsOnline()){
+  // Online: stay with the nearest Blue player (people lead; bots follow).
+  P=nullptr; float Best=1e30f;
+  for(TActorIterator<AZSRunner> It(GetWorld());It;++It){
+   if(It->Team!=1||It->HP<=0) continue;
+   const float D=(float)FVector::Dist2D(It->GetActorLocation(),Bot->GetActorLocation());
+   if(D<Best){Best=D; P=*It;}
+  }
+ }
  const FVector Pos=Bot->GetActorLocation();
  const FZSNavPoint Me=To2(Pos);
  const int32 Slot=FMath::Max(0,Bot->Index-ZSArena::SentinelCount);
@@ -381,7 +414,17 @@ bool UZSTactics::FindFoe(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,FZSFoe& Out
   if(O->Index>=0&&O->Index<(int32)Bots.size()) F.Speed=Bots[O->Index].Speed;
   List.Add(F);
  };
- if(Bot->bAlly){
+ if(Mode->IsOnline()){
+  // Online: every person and bot on the other side.
+  const int32 Mine=AZSNetMatch::TeamOf(Bot);
+  for(TActorIterator<AZSRunner> It(GetWorld());It;++It){
+   AZSRunner* R=*It;
+   if(R->HP<=0||R->IsHidden()||R->Team==Mine) continue;
+   FZSFoe F; F.Actor=R; F.Runner=R; F.Eye=R->EyeLocation(); F.Feet=R->GetActorLocation(); F.Speed=(float)R->GetVelocity().Size2D();
+   List.Add(F);
+  }
+  for(TObjectPtr<AZSSentinel> O:Bot->bAlly?Mode->Sentinels:Mode->Allies) if(O&&O->bNetActive) AddBot(O);
+ }else if(Bot->bAlly){
   for(TObjectPtr<AZSSentinel> O:Mode->Sentinels) AddBot(O);
  }else{
   AZSRunner* P=Mode->Player;
@@ -449,8 +492,48 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
   if(B.Mind.Visible>.15f) Squad[Team]=B.Intel;  // callout
  }
 
- // Objectives.
- if(Bot->bAlly){
+ // Online Teams is a kill race with no bomb: out of a fight, every bot pushes toward the
+ // nearest enemy (a person or a bot), repicking every few seconds, so both sides meet.
+ // Online Competitive (ZSNetMatch::bComp) plays the bomb first: RunOnlineBomb.
+ if(Mode->IsOnline()){
+  if(RunOnlineBomb(Bot,B,Mode,Sees,Dt)){if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B); return;}
+  if(!Sees&&(B.HuntIn-=Dt)<=0){
+   B.HuntIn=3.5f+2.5f*B.Mind.Rand();
+   const int32 Mine=AZSNetMatch::TeamOf(Bot);
+   float Best=1e30f; FVector Target=FVector::ZeroVector; bool bFound=false;
+   auto Consider=[&](const FVector& At){
+    const float D=(float)FVector::Dist2D(Pos,At);
+    if(D<Best){Best=D; Target=At; bFound=true;}
+   };
+   for(TActorIterator<AZSRunner> It(W);It;++It)
+    if(It->HP>0&&!It->IsHidden()&&It->Team!=Mine&&It->Team!=255) Consider(It->GetActorLocation());
+   for(TObjectPtr<AZSSentinel> O:Bot->bAlly?Mode->Sentinels:Mode->Allies)
+    if(O&&O->bNetActive&&!O->IsDown()) Consider(O->GetActorLocation());
+   // Competitive: attackers push the round's site (or guard the planted bomb), defenders hold a
+   // site each; they meet there. The nearest-enemy hunt takes over in the last 30 s.
+   const AZSNetMatch* M=AZSNetMatch::Get(Bot);
+   if(M&&M->bComp&&M->PhaseLeft()>30){
+    const bool bAtk=Mine==M->AttackTeam();
+    float SX,SY; FZSBomb::SiteCentre(bAtk?M->BotSite:(Bot->Index%2),SX,SY);
+    Target=EZSBomb(M->BombState)==EZSBomb::Planted?FVector(M->BombPos):FVector(SX,SY,0);
+    bFound=true;
+   }
+   if(bFound){
+    // Not straight onto them: somewhere in their area, so bots spread and come from angles.
+    const FZSNavPoint Goal=To2(Target)+FZSNavPoint(FMath::FRandRange(-600.f,600.f),FMath::FRandRange(-600.f,600.f));
+    const int32 C=Nav.NearestWalkable(Goal,800);
+    if(C>=0){
+     B.Post=Nav.Centre(C);
+     B.Intel.bValid=true; B.Intel.Time=Now; B.Intel.Pos=B.Post;
+     B.Path.clear(); B.RepathIn=0; B.bAtGoal=false; B.bHasPatrol=false;
+    }
+   }
+  }
+ }
+
+ // Objectives (offline: the bomb, and teammates following the player).
+ if(Mode->IsOnline()){
+ }else if(Bot->bAlly){
   if(RunAlly(Bot,B,Mode,Sees,Dt)){if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B); return;}
  }else if(!Mode->PlayerAttacks()){
   if(RunAttack(Bot,B,Mode,Sees,Dt)){if(CVarDebug.GetValueOnGameThread()) DrawDebug(Bot,B); return;}
@@ -729,7 +812,7 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& 
  const FVector Dir=(Foe.Aim-Origin).GetSafeNormal();
  if(bHead||bBody){
   FVector Hit=bHead?Foe.Eye:Foe.Eye-FVector(0,0,40);
-  if(Foe.Runner) Foe.Runner->ReceiveHit(Damage,Bot->Index+1);
+  if(Foe.Runner) Foe.Runner->ReceiveHit(Damage,Bot->Index+1,Bot);
   else if(Foe.Echo) Foe.Echo->TakeShot(Damage,Hit);
   else if(Foe.Bot){
    // AZSSentinel::TakeShot doubles a hit above HeadHeight, so a head shot passes half.
@@ -739,13 +822,21 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& 
     FZSBotRun& V=Bots[Foe.Bot->Index]; V.HurtFrom=To2(Pos); V.HurtFromTime=W->GetTimeSeconds();
    }
    Mode->Impact.Hit(Bot->Index+1,Foe.Bot->Index+1,bDown);
-   if(bDown&&!Foe.Bot->bAlly) Mode->OnSentinelDown();
+   if(bDown&&!Foe.Bot->bAlly&&!Mode->IsOnline()) Mode->OnSentinelDown();
+   if(bDown&&Mode->IsOnline()){
+    if(AZSNetMatch* Match=AZSNetMatch::Get(Bot)){
+     Match->NoteKill(AZSNetMatch::TeamOf(Bot));
+     Match->MulticastFeed(FString::Printf(TEXT("%s  %s  %s"),*AZSNetMatch::BotName(Bot),bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*AZSNetMatch::BotName(Foe.Bot)));
+    }
+   }
   }
+  AZSNetMatch::NoteBotShot(Bot,Hit,true);
   if(AZSVfx* Fx=AZSVfx::Get(Bot)) Fx->EnemyShot(Bot,-Bot->GetActorForwardVector(),Hit,true);
  }else{
   // A near miss you can see go past and hit the wall behind.
   const FVector Off=FVector(FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-1.f,1.f),FMath::FRandRange(-.5f,.5f)).GetSafeNormal()*FMath::FRandRange(40.f,100.f);
   if(AZSVfx* Fx=AZSVfx::Get(Bot)) Fx->EnemyShot(Bot,-Bot->GetActorForwardVector(),Foe.Aim+Off,false);
+  AZSNetMatch::NoteBotShot(Bot,Foe.Aim+Off,false);
  }
 }
 
@@ -829,4 +920,54 @@ void UZSTactics::DrawDebug(AZSSentinel* Bot,const FZSBotRun& B) const {
   Prev=P;
  }
  DrawDebugLine(W,Pos+FVector(0,0,EyeOffset),Pos+FVector(0,0,EyeOffset)-Bot->GetActorForwardVector()*300,FColor::Yellow,false,0,0,1);
+}
+
+// Online Competitive: the bomb jobs, done straight away (not left to the bot's mind). The bot
+// carrying it walks to the round's site and plants; with the bomb dropped, the nearest attacking
+// bot fetches it; once it's planted, the nearest defending bot goes to defuse it. Returns true
+// when this bot did one of those this frame (it fights instead whenever it sees someone).
+bool UZSTactics::RunOnlineBomb(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt){
+ const AZSNetMatch* M=AZSNetMatch::Get(Bot);
+ if(!M||!M->bComp||M->Phase!=AZSNetMatch::PhaseLive||Sees) return false;
+ const int32 Mine=AZSNetMatch::TeamOf(Bot);
+ const bool bAtk=Mine==M->AttackTeam();
+ const EZSBomb State=EZSBomb(M->BombState);
+ const FVector Pos=Bot->GetActorLocation();
+ const FZSNavPoint Me=To2(Pos);
+ const FZSNavPoint BombAt=To2(FVector(M->BombPos));
+ // The nearest standing bot of a side to the bomb.
+ auto NearestToBomb=[&](int32 Side){
+  float Best=1e30f; int32 Who=-1;
+  for(int32 I=0;I<Mode->Sentinels.Num()+Mode->Allies.Num();++I){
+   const AZSSentinel* O=AZSNetMatch::BotByIndex(Mode,I);
+   if(!O||!O->bNetActive||O->IsDown()||AZSNetMatch::TeamOf(O)!=Side) continue;
+   const float D=FZSNavPoint::Dist(To2(O->GetActorLocation()),BombAt);
+   if(D<Best){Best=D; Who=I;}
+  }
+  return Who;
+ };
+ if(bAtk&&State==EZSBomb::Carried&&M->BombBot==Bot->Index){
+  float SX,SY; FZSBomb::SiteCentre(M->BotSite,SX,SY);
+  FZSNavPoint Site(SX,SY);
+  const int32 C=Nav.NearestWalkable(Site,600); if(C>=0) Site=Nav.Centre(C);
+  const bool bOnSite=FZSBomb::SiteAt(float(Pos.X),float(Pos.Y))==M->BotSite;
+  if((bOnSite&&FZSNavPoint::Dist(Me,Site)<350)||!MoveTo(Bot,B,Site,RunSpeed,Dt)){
+   if(bOnSite) AZSNetMatch::NoteBotPlanting(Bot);
+   else MoveTo(Bot,B,Site,RunSpeed,Dt);
+  }else if(B.PathStep<(int32)B.Path.size()) Face(Bot,To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D(),Dt,360);
+  return true;
+ }
+ if(bAtk&&State==EZSBomb::Dropped&&NearestToBomb(Mine)==Bot->Index){
+  MoveTo(Bot,B,BombAt,RunSpeed,Dt);
+  if(B.PathStep<(int32)B.Path.size()) Face(Bot,To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D(),Dt,360);
+  return true;
+ }
+ if(!bAtk&&State==EZSBomb::Planted&&NearestToBomb(Mine)==Bot->Index){
+  if(FZSNavPoint::Dist(Me,BombAt)<=FZSBomb::DefuseReach*.6f||!MoveTo(Bot,B,BombAt,RunSpeed,Dt)){
+   AZSNetMatch::NoteBotDefusing(Bot);
+   Face(Bot,To3(BombAt-Me,0).GetSafeNormal2D(),Dt,300);
+  }else if(B.PathStep<(int32)B.Path.size()) Face(Bot,To3(B.Path[B.PathStep]-Me,0).GetSafeNormal2D(),Dt,360);
+  return true;
+ }
+ return false;
 }

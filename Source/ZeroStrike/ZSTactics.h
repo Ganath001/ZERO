@@ -32,6 +32,7 @@ struct FZSBotRun {
  double TradeUntil=-1;
  FZSNavPoint TradeSpot,ReloadCover;
  bool bReloadCover=false;
+ float HuntIn=0;             // online: seconds until it picks a new enemy area to push
  float StepDistance=0, ReloadLeft=0;
  int32 Magazine=30;
  float ThinkIn=0;
@@ -99,6 +100,8 @@ class UZSTactics : public UWorldSubsystem {
 public:
  // Runs this bot for one frame. Returns true when it handled the bot.
  static bool Drive(AZSSentinel* Bot,float DeltaSeconds);
+ // Online: a player's gunshot at At; the bots on the other side hear it.
+ static void HearShot(UWorld* World,const FVector& At,int32 ShooterTeam);
  // Squad callouts by side: 0 the sentinels, 1 the player's teammates.
  FZSIntel Squad[2];
 
@@ -117,6 +120,7 @@ private:
  bool FindFoe(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,FZSFoe& Out) const;
  void Hear(const TArray<TObjectPtr<AZSSentinel>>& Team,const FVector& At,float Range);
  bool RunAlly(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt);
+ bool RunOnlineBomb(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt);
  bool Go(AZSSentinel* Bot,FZSBotRun& B,const FZSNavPoint& Goal,float Speed,float Dt,const FVector* LookAt=nullptr);
  FZSNavPoint OpenNear(const FZSNavPoint& P,const FZSNavPoint& Fallback) const;
  // Body swap (ZSSplit.h): places the bot's body 2 at the start of the round, and warps when the

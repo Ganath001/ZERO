@@ -23,6 +23,7 @@
 #include "Components/CapsuleComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "ZSNet.h"
+#include "ZSNetMatch.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/PlayerState.h"
 #include "EngineUtils.h"
@@ -244,7 +245,21 @@ void AZSRunner::GiveWeapon(int32 Id){
  ZSAudio::StopReload(); ZSAudio::Equip(this);
 }
 
-void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot){
+void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot,AActor* From){
+ if(UZSNet::IsOnline(this)){
+  // Online the host applies bot hits; health replicates (OnRep_HP shows the hurt on screen).
+  if(!HasAuthority()||HP<=0) return;
+  const int32 Soaked=FMath::Min(Shield,Damage);
+  Shield-=Soaked;
+  const int32 Before=HP;
+  HP=FMath::Max(0,HP-(Damage-Soaked));
+  if(IsLocallyControlled()) OnRep_HP(Before);
+  if(HP<=0){
+   const AZSSentinel* Bot=Cast<AZSSentinel>(From);
+   ServerDie(AZSNetMatch::BotName(Bot),AZSNetMatch::TeamOf(Bot),false);
+  }
+  return;
+ }
  const int32 Soaked=FMath::Min(Shield,Damage);
  Shield-=Soaked;
  HP=FMath::Max(0,HP-(Damage-Soaked));
@@ -289,15 +304,47 @@ void AZSRunner::Tick(float Dt){
  if(Tap(EKeys::B)&&Mode->CanBuy()){Mode->OpenBuy(); return;}
  if(Tap(EKeys::F)&&Mode->InBuyPhase()) Mode->SkipBuy();  // ready up: start the round now
  // Down in a round where the bomb is planted: the round plays out without you.
- if(HP<=0) return;
+ // Online: watch a teammate until the respawn.
+ if(HP<=0){if(Mode->IsOnline()) UpdateSpectate(P,Dt); return;}
+ if(SpecCam) StopSpectate(P);
  // Bomb (AZSMode::UpdateUse, ZSBomb.h): hold E inside site A or B to plant it when attacking,
  // or at the planted bomb to defuse it when defending. Meanwhile you can't move, jump, dash or
  // shoot; letting go starts a plant over (a defuse keeps its half-way checkpoint). G drops it.
- bPlanting=Mode->UpdateUse(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
- if(Tap(EKeys::G)) Mode->DropBomb();
+ if(Mode->IsOnline()){
+  // Online Competitive (ZSNetMatch): the host runs the bomb; we tell it when E changes, and
+  // stand still while it says we're the one planting or defusing.
+  const bool bHeld=Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround();
+  if(bHeld!=bSentUse){bSentUse=bHeld; ServerSetUse(bHeld);}
+  const AZSNetMatch* Match=AZSNetMatch::Get(this);
+  bPlanting=bHeld&&Match&&Match->bComp&&Match->UsingRunner.Get()==this;
+  if(Tap(EKeys::G)&&Match&&Match->IsCarrier(this)) ServerDropBomb();
+ }else{
+  bPlanting=Mode->UpdateUse(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
+  if(Tap(EKeys::G)) Mode->DropBomb();
+ }
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
+ // Team pings (online, on a team). While the Z wheel is open the mouse picks, it doesn't look.
+ PingWait=FMath::Max(0.f,PingWait-Dt);
+ if(Mode->IsOnline()&&Team<=1){
+  auto AimPoint=[&]{
+   FHitResult H; FCollisionQueryParams Q(NAME_None,false,this);
+   const FVector From=View->GetComponentLocation(),To=From+P->GetControlRotation().Vector()*6000;
+   return GetWorld()->LineTraceSingleByChannel(H,From,To,ECC_Visibility,Q)?H.ImpactPoint:To;
+  };
+  if(Tap(EKeys::MiddleMouseButton)&&PingWait<=0){ServerPing(AimPoint(),0); PingWait=.5f;}
+  if(Down(EKeys::Z)){
+   if(!bPingWheel){bPingWheel=true; WheelDir=FVector2D::ZeroVector;}
+   WheelDir+=FVector2D(DX,DY);
+   if(WheelDir.Size()>60) WheelDir=WheelDir.GetSafeNormal()*60;
+   DX=DY=0;
+  }else if(bPingWheel){
+   bPingWheel=false;
+   const int32 Kind=PingChoice();
+   if(Kind>=0&&PingWait<=0){ServerPing(Kind==2?GetActorLocation()-FVector(0,0,80):AimPoint(),uint8(Kind)); PingWait=.5f;}
+  }
+ }else bPingWheel=false;
  bool Aim=Down(EKeys::RightMouseButton);
  // Sensitivity and invert Y come from the settings page (ZSSettings.h, zs.input.*).
  float Sens=(Aim?.075f:.135f)*ZSSettings::MouseScale();
@@ -426,8 +473,12 @@ void AZSRunner::Tick(float Dt){
   if(bHit){
    if(!Fx||!Fx->HasSprites()) ShowTracer(Muzzle,H.ImpactPoint);  // the old rod, until the effect materials exist
    if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())||Cast<AZSRunner>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
-   if(auto* Foe=Cast<AZSRunner>(H.GetActor())) if(Foe->HP>0){Mode->Contacts++; bHitHead=bHitKill=false; HitFlash=.14f;}  // online: the host confirms
-   if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly&&!Bot->IsDown()){  // teammates: no friendly fire, the bullet just stops
+   if(auto* Foe=Cast<AZSRunner>(H.GetActor())) if(Foe->HP>0&&!IsTeamMate(Foe)){Mode->Contacts++; bHitHead=bHitKill=false; HitFlash=.14f;}  // online: the host confirms
+   if(Mode->IsOnline()&&Cast<AZSSentinel>(H.GetActor())){
+    // Online the host applies it (ServerFire below); here just the hit marker for enemies.
+    const AZSSentinel* NetBot=Cast<AZSSentinel>(H.GetActor());
+    if(!NetBot->IsDown()&&(Team==255||AZSNetMatch::TeamOf(NetBot)!=Team)){Mode->Contacts++; bHitHead=bHitKill=false; HitFlash=.14f;}
+   }else if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly&&!Bot->IsDown()){  // teammates: no friendly fire, the bullet just stops
     Mode->Contacts++; HitFlash=.14f;
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup,Aimed);
     bHitHead=H.ImpactPoint.Z>AZSSentinel::HeadHeight;
@@ -448,7 +499,8 @@ void AZSRunner::Tick(float Dt){
   }
   if(Mode->IsOnline()){
    AZSRunner* Foe=bHit?Cast<AZSRunner>(H.GetActor()):nullptr;
-   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
+   const AZSSentinel* HitBot=bHit?Cast<AZSSentinel>(H.GetActor()):nullptr;
+   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
   }
  }
 }
