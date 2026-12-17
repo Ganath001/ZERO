@@ -89,8 +89,8 @@ FVector AZSNetMatch::SpawnFor(int32 Team,const AZSRunner* Who) const {
   float Nearest=1e9f;
   for(TActorIterator<AZSRunner> It(GetWorld());It;++It)
    if(*It!=Who&&It->HP>0&&(!bTeams||It->Team!=Team)) Nearest=FMath::Min(Nearest,float(FVector::Dist(S,It->GetActorLocation())));
-  const float Score=Nearest+FMath::FRandRange(0.f,200.f);
-  if(Score>BestScore){BestScore=Score; Best=S;}
+  const float SpotScore=Nearest+FMath::FRandRange(0.f,200.f);
+  if(SpotScore>BestScore){BestScore=SpotScore; Best=S;}
  }
  return Best;
 }
