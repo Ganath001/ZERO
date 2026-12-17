@@ -33,8 +33,8 @@ constexpr float NetStepLength=190;            // same stride as the first-person
 const FLinearColor RivalTint(.32f,.05f,.05f); // other players' armour
 }
 
-void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const {
- Super::GetLifetimeReplicatedProps(Out);
+void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
+ Super::GetLifetimeReplicatedProps(OutLifetimeProps);
  DOREPLIFETIME(AZSRunner,HP);
  DOREPLIFETIME(AZSRunner,Shield);
  DOREPLIFETIME(AZSRunner,Kills);
