@@ -10,6 +10,7 @@
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -259,20 +260,24 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  TSharedRef<SWidget> Main=SNew(SOverlay)
   // Dim the live scene a little, more toward the left behind the cards.
   +SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0,0,0,.32f))]
+  // The column shrinks to fit short screens (with the PLAY ONLINE row it is taller than 1080
+  // design pixels would allow), so SETTINGS / QUIT never fall off the bottom.
   +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(FMargin(24,22,0,24))
   [
-   SNew(SBox).WidthOverride(868)
+   SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left).VAlign(VAlign_Top)
    [
-    SNew(SVerticalBox)
-    +SVerticalBox::Slot().AutoHeight()[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[Title]]
-    +SVerticalBox::Slot().AutoHeight().Padding(0,18,0,0)[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[ModeCard]]
-    +SVerticalBox::Slot().FillHeight(1)
+    SNew(SBox).WidthOverride(868)
+    [
+     SNew(SVerticalBox)
+     +SVerticalBox::Slot().AutoHeight()[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[Title]]
+     +SVerticalBox::Slot().AutoHeight().Padding(0,18,0,0)[SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(16,16,16,16)).Padding(0)[ModeCard]]
+    ]
    ]
   ]
-  // Rank card, bottom, overlapping the right of the mode card like the mockup.
-  +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(FMargin(686,0,0,44))
+  // Rank card, bottom right, clear of the mode card so it never covers the online buttons.
+  +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0,0,34,44))
   [
-   SNew(SBox).WidthOverride(760)[RankCard(InArgs._RP)]
+   SNew(SBox).WidthOverride(620)[RankCard(InArgs._RP)]
   ]
   +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0,0,34,20))
   [
