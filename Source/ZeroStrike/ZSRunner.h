@@ -127,6 +127,9 @@ public:
  UFUNCTION(Server,Reliable) void ServerLobby(uint8 Action);
  UFUNCTION(Server,Reliable) void ServerSetUse(bool bHeld);
  UFUNCTION(Server,Reliable) void ServerDropBomb();
+ // Smoke and flash online: the host checks the throw and everyone simulates the same grenade.
+ UFUNCTION(Server,Reliable) void ServerThrow(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity);
+ UFUNCTION(NetMulticast,Reliable) void MulticastThrow(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity);
  // Team pings: middle mouse marks ENEMY HERE where you aim; hold Z and move the mouse toward a
  // choice on the wheel, then let go (up ENEMY HERE, down right GO HERE, down left NEED HELP).
  bool bPingWheel=false;
@@ -180,6 +183,7 @@ private:
  bool bSentUse=false;
  float PingWait=0;
  double LastPingAt=-10;
+ double LastThrowAt=-10;
  double LastServerShot=-1;
  int32 SentKit=-1;
  UPROPERTY() TObjectPtr<UStaticMeshComponent> StandIn;  // remote body when the mannequin isn't installed

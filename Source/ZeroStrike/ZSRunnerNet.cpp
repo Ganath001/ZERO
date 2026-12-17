@@ -18,6 +18,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ZSAudio.h"
 #include "ZSVfx.h"
+#include "ZSGrenade.h"
+#include "ZSVfxRules.h"
 #include "ZSArena.h"
 #include "ZSScreenFx.h"
 #include "ZSViewWeapon.h"
@@ -149,6 +151,7 @@ void AZSRunner::ClientHitConfirm_Implementation(bool bHead,bool bKill){
 void AZSRunner::ClientRespawned_Implementation(FVector_NetQuantize At,float Yaw,bool bStrip){
  if(APlayerController* PC=Cast<APlayerController>(Controller)) StopSpectate(PC);
  if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
+ Smokes=ZSVfxRules::FUtility::Smokes; Flashes=ZSVfxRules::FUtility::Flashes; UtilityWait=0;  // fresh utility each life
  if(Controller) Controller->SetControlRotation(FRotator(0,Yaw,0));
  GetCharacterMovement()->StopMovementImmediately();
  // Moves made before the respawn would replay from the old spot: drop them.
@@ -514,4 +517,22 @@ void AZSRunner::ServerLobby_Implementation(uint8 Action){
  const APlayerController* PC=Cast<APlayerController>(Controller);
  if(!PC||!PC->IsLocalController()) return;
  if(AZSNetMatch* Match=AZSNetMatch::Get(this)) Match->HostLobby(Action);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Grenades
+
+void AZSRunner::ServerThrow_Implementation(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity){
+ if(HP<=0) return;
+ if(const AZSNetMatch* Match=AZSNetMatch::Get(this)) if(!Match->IsLive()) return;
+ const double Now=GetWorld()->GetTimeSeconds();
+ if(Now-LastThrowAt<.5) return;
+ // From near the thrower, at a throwing speed.
+ if(FVector::Dist(FVector(From),GetActorLocation())>250||FVector(Velocity).Size()>2600) return;
+ LastThrowAt=Now;
+ MulticastThrow(bSmoke,From,Velocity);
+}
+
+void AZSRunner::MulticastThrow_Implementation(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity){
+ AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Velocity);
 }

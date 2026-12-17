@@ -410,7 +410,10 @@ void AZSRunner::Tick(float Dt){
 
  // Utility: 4 throws a smoke, 5 a flashbang (not while planting or in the buy phase).
  UtilityWait=FMath::Max(0.f,UtilityWait-Dt);
- if(!bPlanting&&!Mode->InBuyPhase()&&!Mode->IsOnline()&&UtilityWait<=0){
+ // Online: not in the lobby, nor outside a live Competitive round.
+ const AZSNetMatch* UtilMatch=Mode->IsOnline()?AZSNetMatch::Get(this):nullptr;
+ const bool bUtilBlocked=UtilMatch&&!UtilMatch->IsLive();
+ if(!bPlanting&&!Mode->InBuyPhase()&&!bUtilBlocked&&UtilityWait<=0){
   if(Tap(EKeys::Four)) ThrowUtility(true);
   else if(Tap(EKeys::Five)) ThrowUtility(false);
  }
@@ -632,15 +635,20 @@ void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
 // aim, carrying your own speed. In Competitive each costs a charge; elsewhere they recharge.
 void AZSRunner::ThrowUtility(bool bSmoke){
  auto* Mode=AZSMode::Find(this);
- if(Mode&&Mode->IsOnline()) return;
- const bool bFree=Mode&&Mode->Play!=EZSPlay::Competitive;
+ const bool bOnline=Mode&&Mode->IsOnline();
+ // Online Competitive counts them like offline Competitive (refilled each round); other online
+ // modes recharge like Free Roam.
+ const AZSNetMatch* Match=bOnline?AZSNetMatch::Get(this):nullptr;
+ const bool bFree=bOnline?!(Match&&Match->bComp):(Mode&&Mode->Play!=EZSPlay::Competitive);
  int32& Left=bSmoke?Smokes:Flashes;
  if(!bFree&&Left<=0) return;
  const FRotator R=GetControlRotation().GetNormalized();
  const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y);
  const FVector From=EyeLocation()+Fwd*35+Side*14-FVector(0,0,12);
  const FVector Toss=FRotator(FMath::Min(R.Pitch+8.,80.),R.Yaw,0).Vector()*1450+GetVelocity()*.8f;
- if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
+ // Online the host passes the throw to everyone (MulticastThrow), this machine included.
+ if(bOnline) ServerThrow(bSmoke,From,Toss);
+ else if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
  if(!bFree) --Left;
  if(Mode&&Mode->IsRoundLive())Mode->Impact.Use(0);
  UtilityWait=bFree?ZSVfxRules::FUtility::FreeRecharge:.6f;
