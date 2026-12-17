@@ -1,4 +1,6 @@
 #include "ZSSplit.h"
+#include "ZSNetMatch.h"
+#include "ZSNet.h"
 #include "ZSEcho.h"
 #include "ZSRunner.h"
 #include "ZSSentinel.h"
@@ -113,6 +115,7 @@ static int32& OwnerHealth(AActor* O){
 }
 
 void UZSSplit::DropBombIfCarrying(){
+ if(UZSNet::IsOnline(this)) return;  // online the bomb stays with its carrier (ZSNetMatch)
  if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->DropCarriedBomb(GetOwner(),OwnerFeet());
 }
 
@@ -166,6 +169,8 @@ bool UZSSplit::Place(const FVector& Feet,float FacingYaw){
 void UZSSplit::OnEchoLanded(const FVector& Feet,float FacingYaw){
  Rules.OnLanded();
  if(Echo) Echo->FormAt(Feet,FacingYaw);
+ // Online: your body 2 landed on your screen; the host keeps it from here (AZSRunner::NetEcho).
+ if(auto* R=Cast<AZSRunner>(GetOwner())) if(UZSNet::IsOnline(R)&&R->IsLocallyControlled()) R->ServerEchoUp(Feet,FacingYaw,int16(Rules.EchoHP));
 }
 
 void UZSSplit::OnEchoFizzled(){
@@ -199,11 +204,15 @@ void UZSSplit::Jump(){
  const FVector OldFeet=OwnerFeet(), NewFeet=Echo->Feet();
  const float OldYaw=OwnerYaw(), NewYaw=Echo->Facing(), Half=StandHalfHeight();
  int32& HP=OwnerHealth(O);
- HP=Rules.Jump(HP);
+ // Online the host trades the health (AZSRunner::ServerSwap); here only the rules' count.
+ auto* NetR=Cast<AZSRunner>(O);
+ const bool bNet=NetR&&UZSNet::IsOnline(NetR);
+ if(bNet) Rules.Jump(HP); else HP=Rules.Jump(HP);
  Echo->SetActorEnableCollision(false);
  Echo->StandAt(OldFeet,OldYaw);
  MoveOwnerTo(NewFeet,NewYaw);
  Echo->SetActorEnableCollision(true);
+ if(bNet) NetR->ServerSwap(OldFeet,OldYaw);
  AZSWarpBurst::Spawn(GetWorld(),OldFeet+FVector(0,0,Half),1);
  AZSWarpBurst::Spawn(GetWorld(),NewFeet+FVector(0,0,Half),1);
  ZSAudio::WarpIn(O,NewFeet+FVector(0,0,Half),IsPlayer());
@@ -253,8 +262,8 @@ void UZSSplit::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFun
   if(Rules.Echo!=EZSEcho::Ready&&Rules.Echo!=EZSEcho::Lost){Rules.ResetRound(); if(Echo) Echo->Vanish(false);}
   return;
  }
- auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>();
- if(Mode&&Mode->bMenuOpen) return;  // paused
+ auto* Mode=AZSMode::Find(this);  // the local copy on an online guest
+ if(Mode&&Mode->bMenuOpen&&!Mode->IsOnline()) return;  // paused (online nothing pauses)
  if(Rules.Tick(Dt)) ZSAudio::EchoReady(O,IsPlayer());
  SinceWarp+=Dt; SinceDeathWarp+=Dt; SinceDenied+=Dt; SinceBotSwap+=Dt;
  // Body 2 of a sentinel that went down for good (it had none to fall back to) is never left over.
@@ -271,8 +280,9 @@ void UZSSplit::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFun
 
 void UZSSplit::TickPlayer(float Dt,AZSRunner* R,AZSMode* Mode){
  auto* PC=Cast<APlayerController>(R->GetController());
- if(!PC||!Mode) return;
- const bool bAllowed=!Mode->bBuyOpen&&!Mode->IsShowingResult()&&Mode->Play!=EZSPlay::None&&R->HP>0&&!R->bPlanting;
+ if(!PC||!Mode||!PC->IsLocalController()) return;  // the host doesn't read a guest's keys
+ const AZSNetMatch* Match=Mode->IsOnline()?AZSNetMatch::Get(R):nullptr;
+ const bool bAllowed=!Mode->bBuyOpen&&!Mode->bMenuOpen&&!Mode->IsShowingResult()&&Mode->Play!=EZSPlay::None&&R->HP>0&&!R->bPlanting&&!(Match&&!Match->IsLive());
  const EZSSplitAct Act=Rules.Key(PC->IsInputKeyDown(EKeys::X),Dt,bAllowed);
  Arc.Reset(); bArcLands=false;
  FVector Start,Velocity;

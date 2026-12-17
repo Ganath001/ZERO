@@ -131,7 +131,7 @@ void AZSRunner::BeginPlay(){
 
  const bool bNet=UZSNet::IsOnline(this);
  // Body swap and grenades are solo-only for now: their actors aren't networked yet.
- if(!bNet) Split=UZSSplit::Attach(this);
+ Split=UZSSplit::Attach(this);  // online too: everyone's body 2 shows on every machine (OnRep_NetEcho)
  if(bNet){
   // Online, shots trace the Visibility channel against other players' capsules.
   GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
@@ -150,6 +150,7 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
  UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
  if(!Cube||!Hands) return;
  PlaceholderGuns.SetNum(ZSWeapons::Count);
+ PlaceholderSights.Init(FVector::ZeroVector,ZSWeapons::Count);
  struct FLook {FLinearColor Body, Dark, Accent; float Scale;};
  const FLinearColor Black(.02f,.022f,.026f), Gunmetal(.09f,.095f,.1f);
  const FLook Looks[ZSWeapons::Count]={
@@ -173,6 +174,7 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
   Root->SetRelativeLocation(Side?FVector(39,12,-9):FVector(43,14,-12));
   Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
   Root->RegisterComponent();
+  float SightTop=0;   // top of the sights in gun space, filled below
   // Use the project's imported sidearm artwork when present.
   UStaticMesh* Art=Side?LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pistol/Meshes/SM_Pistol.SM_Pistol"),nullptr,LOAD_NoWarn|LOAD_Quiet):nullptr;
   if(Art){
@@ -190,7 +192,9 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
    Display->SetRelativeRotation(Alignment);
    Display->SetRelativeLocation(FVector(1,0,-2)-Alignment.RotateVector(Bounds.GetCenter()*ArtScale));
    Display->RegisterComponent();
+   SightTop=-2+Extent.Z*ArtScale*.5f;
   }else for(const FZSGunPart& B:ZSWeapons::Shape(Id)){
+   SightTop=FMath::Max(SightTop,B.Z+B.H*.5f);
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
    C->SetupAttachment(Root);
@@ -205,6 +209,10 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
    C->SetMaterial(0,M);
    C->RegisterComponent();
   }
+  // Aim point: just over the sights, or the scope's centre line on snipers.
+  const bool bScope=ZSWeapons::Shape(Id).GetData()==ZSWeapons::SniperShape&&!Art;
+  const FVector S=Root->GetRelativeScale3D();
+  PlaceholderSights[Id]=Root->GetRelativeLocation()+FVector(0,0,(bScope?7.5f:SightTop+.25f)*S.Z);
   ZSAttachGloves(this,Root,Side);
   Root->SetVisibility(false,true);
   PlaceholderGuns[Id]=Root;
@@ -253,6 +261,7 @@ void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot,AActor* From){
   Shield-=Soaked;
   const int32 Before=HP;
   HP=FMath::Max(0,HP-(Damage-Soaked));
+  if(HP<=0&&HostEscapeDeath()) return;  // into body 2
   if(IsLocallyControlled()) OnRep_HP(Before);
   if(HP<=0){
    const AZSSentinel* Bot=Cast<AZSSentinel>(From);
@@ -410,7 +419,10 @@ void AZSRunner::Tick(float Dt){
 
  // Utility: 4 throws a smoke, 5 a flashbang (not while planting or in the buy phase).
  UtilityWait=FMath::Max(0.f,UtilityWait-Dt);
- if(!bPlanting&&!Mode->InBuyPhase()&&!Mode->IsOnline()&&UtilityWait<=0){
+ // Online: not in the lobby, nor outside a live Competitive round.
+ const AZSNetMatch* UtilMatch=Mode->IsOnline()?AZSNetMatch::Get(this):nullptr;
+ const bool bUtilBlocked=UtilMatch&&!UtilMatch->IsLive();
+ if(!bPlanting&&!Mode->InBuyPhase()&&!bUtilBlocked&&UtilityWait<=0){
   if(Tap(EKeys::Four)) ThrowUtility(true);
   else if(Tap(EKeys::Five)) ThrowUtility(false);
  }
@@ -488,8 +500,12 @@ void AZSRunner::Tick(float Dt){
     Mode->Impact.Hit(0,Bot->Index+1,bDown);
     if(bDown){Bot->Tags.AddUnique(FName(TEXT("ZS.LocalElimination"))); Mode->OnSentinelDown();}
    }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
-    // A sentinel's second body: it can be shot down (yours only blocks the shot).
-    if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
+    // A sentinel's second body: it can be shot down (yours only blocks the shot). Online, an
+    // enemy player's body 2: the host applies it (ServerFire with BotIndex -2).
+    const AZSRunner* EchoOwner=Cast<AZSRunner>(Echo->GetOwner());
+    if(Mode->IsOnline()){
+     if(EchoOwner&&EchoOwner!=this&&!IsTeamMate(EchoOwner)&&Echo->IsUp()){Mode->Contacts++; HitFlash=.14f; bHitHead=bHitKill=false;}
+    }else if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
      Mode->Contacts++; HitFlash=.14f;
      const bool bGone=Echo->TakeShot(Held.Damage,H.ImpactPoint);
      bHitHead=bHitKill=false;
@@ -500,7 +516,10 @@ void AZSRunner::Tick(float Dt){
   if(Mode->IsOnline()){
    AZSRunner* Foe=bHit?Cast<AZSRunner>(H.GetActor()):nullptr;
    const AZSSentinel* HitBot=bHit?Cast<AZSSentinel>(H.GetActor()):nullptr;
-   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
+   const AZSEcho* HitEcho=bHit?Cast<AZSEcho>(H.GetActor()):nullptr;
+   AZSRunner* EchoOf=HitEcho?Cast<AZSRunner>(HitEcho->GetOwner()):nullptr;
+   if(EchoOf) ServerFire(Eye,Aimed,EchoOf,int16(-2),FVector(H.ImpactPoint),uint8(Weapon()));
+   else ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
   }
  }
 }
@@ -592,13 +611,32 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
    }
   }
   HandAir+=((Grounded?0.f:1.f)-HandAir)*(1.f-FMath::Exp(-10.f*Dt));
+  // Aim down sights: bring the gun's sight line onto the screen centre, steady it, and on
+  // scoped guns hide the gun once fully in (the crosshair and zoom act as the scope).
+  const bool bAimIn=PC&&PC->IsInputKeyDown(EKeys::RightMouseButton)&&Loading<=0&&HandInspect<0
+   &&PlaceholderSights.IsValidIndex(HandWeapon)&&PlaceholderGuns.IsValidIndex(HandWeapon)&&PlaceholderGuns[HandWeapon]
+   &&!(ViewWeapon&&HandWeapon==ViewWeapon->WeaponSlot);
+  HandAim=FMath::FInterpTo(HandAim,bAimIn?1.f:0.f,Dt,13.f);
+  FVector AimShift=FVector::ZeroVector;
+  if(PlaceholderSights.IsValidIndex(HandWeapon)){
+   const FVector Sight=PlaceholderSights[HandWeapon];
+   const bool bSide=!ZSWeapons::List[HandWeapon].Primary;
+   // Eye this far behind the gun's centre: pistols held out, long guns shouldered.
+   const float Reach=bSide?30.f:26.f;
+   AimShift=FVector(Reach-Sight.X,-Sight.Y,-Sight.Z)*HandAim;
+   if(USceneComponent* G=PlaceholderGuns.IsValidIndex(HandWeapon)?PlaceholderGuns[HandWeapon].Get():nullptr){
+    const bool bScoped=ZSWeapons::Shape(HandWeapon).GetData()==ZSWeapons::SniperShape&&HandWeapon==ShownWeapon;
+    if(bScoped&&G->IsVisible()==(HandAim>.85f)) G->SetVisibility(HandAim<=.85f,true);
+   }
+  }
+  const float Steady=1.f-.85f*HandAim;
   const FVector Carry(-PoseCarry.X-2*KickHeight,-1.25*PoseCarry.Y+.7*Step*FMath::Cos(StepPhase),
    -Step*(.6+.32*FMath::Cos(2*StepPhase))-.85*PoseCarry.Z-6*LowerPose);
   Hands->SetRelativeLocationAndRotation(
-   Carry+FVector(0,0,Breathe*.10f+Settle*.8f)+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir)
-    +FVector(-6,3,-24)*Draw+FVector(-3,13,1)*In,
-   FRotator(HandSway.Y*.7f+KickHeight*2-Draw*36-HandAir*1.5f+In*8,HandSway.X*1.2f-PoseCarry.Y-In*32,
-    -2*PoseCarry.Y-21*LowerPose-Draw*22+In*32+Settle*4));
+   (Carry+FVector(0,0,Breathe*.10f+Settle*.8f)+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir))*Steady
+    +FVector(-6,3,-24)*Draw+FVector(-3,13,1)*In+AimShift,
+   FRotator((HandSway.Y*.7f-HandAir*1.5f)*Steady+KickHeight*(2-1.4f*HandAim)-Draw*36+In*8,(HandSway.X*1.2f-PoseCarry.Y)*Steady-In*32,
+    (-2*PoseCarry.Y)*Steady-21*LowerPose-Draw*22+In*32+Settle*4));
  }
  LastLook=Look;
 }
@@ -632,15 +670,20 @@ void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
 // aim, carrying your own speed. In Competitive each costs a charge; elsewhere they recharge.
 void AZSRunner::ThrowUtility(bool bSmoke){
  auto* Mode=AZSMode::Find(this);
- if(Mode&&Mode->IsOnline()) return;
- const bool bFree=Mode&&Mode->Play!=EZSPlay::Competitive;
+ const bool bOnline=Mode&&Mode->IsOnline();
+ // Online Competitive counts them like offline Competitive (refilled each round); other online
+ // modes recharge like Free Roam.
+ const AZSNetMatch* Match=bOnline?AZSNetMatch::Get(this):nullptr;
+ const bool bFree=bOnline?!(Match&&Match->bComp):(Mode&&Mode->Play!=EZSPlay::Competitive);
  int32& Left=bSmoke?Smokes:Flashes;
  if(!bFree&&Left<=0) return;
  const FRotator R=GetControlRotation().GetNormalized();
  const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y);
  const FVector From=EyeLocation()+Fwd*35+Side*14-FVector(0,0,12);
  const FVector Toss=FRotator(FMath::Min(R.Pitch+8.,80.),R.Yaw,0).Vector()*1450+GetVelocity()*.8f;
- if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
+ // Online the host passes the throw to everyone (MulticastThrow), this machine included.
+ if(bOnline) ServerThrow(bSmoke,From,Toss);
+ else if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
  if(!bFree) --Left;
  if(Mode&&Mode->IsRoundLive())Mode->Impact.Use(0);
  UtilityWait=bFree?ZSVfxRules::FUtility::FreeRecharge:.6f;

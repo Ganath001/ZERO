@@ -137,7 +137,7 @@ void AZSGrenade::Pop(){
   return !W->LineTraceTestByChannel(At,Eye,ECC_Visibility,Q);
  };
  using ZSVfxRules::FFlash;
- if(AZSMode* M=W->GetAuthGameMode<AZSMode>()) if(AZSRunner* P=M->Player){
+ if(AZSMode* M=AZSMode::Find(this)) if(AZSRunner* P=M->Player){  // the player on this machine (online too)
   const FVector Eye=P->EyeLocation();
   const FVector To=(At-Eye);
   const FVector Look=P->GetControlRotation().Vector();

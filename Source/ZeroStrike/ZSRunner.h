@@ -15,6 +15,19 @@ class UZSSplit;
 class UZSScreenFx;
 class ACameraActor;
 
+// Body 2 (the body swap, ZSSplit.h) of an online player as the host knows it, sent to everyone.
+USTRUCT()
+struct FZSEchoNet {
+ GENERATED_BODY()
+ UPROPERTY() bool bUp=false;
+ UPROPERTY() bool bDied=false;    // it was shot down (shatters), rather than taken back
+ UPROPERTY() FVector_NetQuantize Feet=FVector::ZeroVector;
+ UPROPERTY() float Yaw=0;
+ UPROPERTY() int16 HP=0;
+ UPROPERTY() uint8 Swaps=0;       // counts swaps, so everyone plays the warp at both ends
+ UPROPERTY() uint8 Escapes=0;     // counts death warps
+};
+
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
 // (crouch height, step bob, landing dip, strafe lean), footsteps and movement inaccuracy.
@@ -60,6 +73,8 @@ public:
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Tracer;
  // Presentation pivot per inventory item, with a legacy fallback.
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
+ // Each placeholder's aim point (top of its sights, or scope centre), in Hands space.
+ TArray<FVector> PlaceholderSights;
  // Second body and body swapping (ZSSplit.h): X throws body 2, tap X again to warp into it.
  UPROPERTY() TObjectPtr<UZSSplit> Split;
  // Full-screen effects: flashbang, warp, hurt, inside smoke (ZSScreenFx.h).
@@ -120,8 +135,28 @@ public:
  void HostKill(const FString& By);
  // Competitive bomb: E held (sent to the host when it changes), and G to drop it.
  bool bUseHeld=false;
+ // Online lobby (SZSLobby): ready mark, side pick, and the host's settings and start.
+ UPROPERTY(Replicated) bool bReady=false;
+ // Body swap online: the owner's machine throws and swaps (ZSSplit) and tells the host, which
+ // keeps NetEcho; every other machine shows that body from it. Death warps and shots on body 2
+ // are the host's.
+ UPROPERTY(ReplicatedUsing=OnRep_NetEcho) FZSEchoNet NetEcho;
+ UFUNCTION() void OnRep_NetEcho();
+ UFUNCTION(Server,Reliable) void ServerEchoUp(FVector_NetQuantize Feet,float Yaw,int16 EchoHP);
+ UFUNCTION(Server,Reliable) void ServerSwap(FVector_NetQuantize From,float FromYaw);
+ // Host: about to die with body 2 standing: warp into it instead. Returns true if it did.
+ bool HostEscapeDeath();
+ // Host: body 2 shot for Damage. Returns true if that downed it.
+ bool HostHitEcho(int32 Damage);
+ uint8 SeenSwaps=0, SeenEscapes=0;
+ UFUNCTION(Server,Reliable) void ServerSetReady(bool bInReady);
+ UFUNCTION(Server,Reliable) void ServerPickTeam(uint8 InTeam);
+ UFUNCTION(Server,Reliable) void ServerLobby(uint8 Action);
  UFUNCTION(Server,Reliable) void ServerSetUse(bool bHeld);
  UFUNCTION(Server,Reliable) void ServerDropBomb();
+ // Smoke and flash online: the host checks the throw and everyone simulates the same grenade.
+ UFUNCTION(Server,Reliable) void ServerThrow(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity);
+ UFUNCTION(NetMulticast,Reliable) void MulticastThrow(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity);
  // Team pings: middle mouse marks ENEMY HERE where you aim; hold Z and move the mouse toward a
  // choice on the wheel, then let go (up ENEMY HERE, down right GO HERE, down left NEED HELP).
  bool bPingWheel=false;
@@ -175,6 +210,7 @@ private:
  bool bSentUse=false;
  float PingWait=0;
  double LastPingAt=-10;
+ double LastThrowAt=-10;
  double LastServerShot=-1;
  int32 SentKit=-1;
  UPROPERTY() TObjectPtr<UStaticMeshComponent> StandIn;  // remote body when the mannequin isn't installed
@@ -199,6 +235,6 @@ private:
  float LowerPose=0;
  FVector2D HandSway=FVector2D::ZeroVector;
  // Stand-in guns: draw on swap (1 -> 0), inspect on Y (0..1, <0 idle), airborne float (0..1).
- float HandEquip=0, HandInspect=-1, HandAir=0;
+ float HandEquip=0, HandInspect=-1, HandAir=0, HandAim=0;
  int32 HandWeapon=-1;
 };

@@ -21,8 +21,38 @@ UE Python scripts. The person does not want to open Blender or Unreal themselves
 
 - Anything you could measure with a ruler (guns, cover, crates, doors, walls, map kit): pure code.
 - Anything you'd sculpt (characters, creatures, faces, hands): do NOT build in code (it comes out
-  as a toy robot). Use a generator (Meshy is reachable from the cloud: api.meshy.ai) or a free
-  asset (Poly Haven, UE templates, see `/docs/CREDITS.md`), then clean, rig and export in Blender.
+  as a toy robot). Use a generator (Hunyuan3D first, see below; Meshy's API needs a paid plan)
+  or a free asset (Poly Haven, UE templates, see `/docs/CREDITS.md`), then clean, rig and export
+  in Blender.
+- Guns and other hard-surface pieces may use a Hunyuan3D mesh only as a **shape reference** for
+  the code build (silhouette, proportions). Generated meshes are soft and lumpy on crisp edges,
+  text and thin lines, so they never ship as a first-person gun.
+
+## Hunyuan3D (image -> 3D, `Tools/Hunyuan3D/`)
+
+Tencent's open-source image-to-3D model, version 2.1 (shape + PBR texture). Licence: Tencent
+Hunyuan Community Licence (free; not licensed in the EU, UK or South Korea).
+
+- **Hosted route (default, the only one on the person's PC):** `gen3d.py` calls the free Hugging
+  Face demos (`tencent/Hunyuan3D-2` first, then `-2.1`) with `gradio_client`. No GPU needed.
+  huggingface.co is blocked from cloud sessions, so run it on the Windows PC.
+  Tested 2026-12-17: 2.0 shape-only gave a usable Gold Striker in ~8 s; 2.1 gave a flat slab.
+  Texture (`--texture`) is refused for anonymous users (needs ~270 s of GPU, over the free limit);
+  a free HF token in `HF_TOKEN` may get it through, HF PRO certainly does.
+- **Local route:** needs an NVIDIA (CUDA) GPU with 10 GB VRAM (shape) or 21 GB (texture). The
+  person's PC has an AMD Radeon RX 9070, so it can't run locally. Kept for other machines:
+  clone to `D:\Hunyuan3D-2.1` and pass `--backend local --repo D:\Hunyuan3D-2.1`.
+- Everything installs on D: (person's rule): work folder `D:\hy3d`, tools in `D:\Tools`.
+- Steps on the PC:
+  1. `Tools\Hunyuan3D\setup_hunyuan3d.cmd` once.
+  2. `Tools\Hunyuan3D\gen3d.cmd <image> --name <Asset> --out Tools\<Asset>\Generated --texture`
+  3. `Tools\Blender\run_blender.cmd Tools\Hunyuan3D\clean_generated.py -- in.glb out.glb
+     --length-cm <real length> --tris <budget>` (orients, scales, decimates, prints size + tris).
+  4. Render it next to the reference and show the person. `Generated/` folders are review only:
+     nothing goes into `Content/` until the person says so.
+- Best input: one object, side or 3/4 view, plain background, nothing cropped. A clean
+  orthographic side view (build loop step 1) beats a busy concept render. No editor gizmos or
+  UI drawn over the object (they get modelled in).
 - Character looks and animations wait for the person's direction.
 
 ## Conventions (Unreal-ready)
@@ -80,4 +110,5 @@ numbers -> export FBX.
 
 When the person corrects a model, add the lesson here as one line with a number in it.
 
-- (none yet)
+- 2026-12-17: a Hunyuan3D Gold Striker (30k-tri AI mesh, design painted on as textures) was
+  rejected as "garbage". Never offer a generated mesh as a gun; at most use it as a shape reference.

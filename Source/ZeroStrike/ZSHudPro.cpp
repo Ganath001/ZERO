@@ -9,6 +9,7 @@
 #include "ZSSplit.h"
 #include "ZSNet.h"
 #include "ZSNetMatch.h"
+#include "ZSLobby.h"
 #include "ZSArena.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -428,6 +429,7 @@ void AZSHudPro::DrawHUD(){
  SplitOf=A->Split.Get();
  SyncMenu(M);
  SyncBuy(M);
+ SyncLobby(M);
  SyncViewportInput();
  if(V.MenuOpen) return;  // the Slate menu covers the screen
  // Keep the standings above the combat HUD without changing input or pausing.
@@ -1042,9 +1044,20 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  const float Gap=FMath::RoundToFloat(ReadAimGap()*S+(ReadAimDynamic()?Bloom:0.f)), Len=FMath::Max(1.f,FMath::RoundToFloat(ReadAimLength()*S)), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
  const FLinearColor Out(0,0,0,.7f);
  auto Bar=[&](float BX,float BY,float BW,float BH){if(ReadAimOutline()) DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
- Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
- Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
- if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
+ // Aiming down sights (any gun): the crosshair lines give way to a single glowing centre dot,
+ // the red dot (purple on the Gold Striker, like its optic) that marks where the shot goes.
+ const APlayerController* PC=GetOwningPlayerController();
+ const bool bAds=PC&&PC->IsInputKeyDown(EKeys::RightMouseButton)&&V.Loading<=0;
+ if(bAds){
+  const FLinearColor DotC=V.Slot==4?FLinearColor(.85f,.35f,1.f,1):FLinearColor(1,.18f,.15f,1);
+  const float R=FMath::Max(2.f,2.4f*S);
+  Ring(X,Y,0,R+1.2f*S,0,1,FLinearColor(0,0,0,.55f),16);   // dark outline keeps it visible on bright walls
+  Ring(X,Y,0,R,0,1,DotC,16);
+ }else{
+  Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
+  Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
+  if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
+ }
 
  if(V.HitFlash>0){
   const float A=FMath::Clamp(V.HitFlash/.14f,0.f,1.f); const bool Kill=V.bHitKill;
@@ -1226,7 +1239,7 @@ void AZSHudPro::SyncViewportInput(){
   ActiveInput=-1;
   return;
  }
- const int32 Desired=Menu.IsValid()?1:Buy.IsValid()?2:0;
+ const int32 Desired=Menu.IsValid()?1:Buy.IsValid()?2:Lobby.IsValid()?3:0;
  const FIntPoint Size=VP->Viewport->GetSizeXY();
  const double Now=FPlatformTime::Seconds();
  const bool Changed=ActiveInput!=Desired||InputSize!=Size||InputWindowMode!=int32(VP->Viewport->GetWindowMode());
@@ -1240,7 +1253,8 @@ void AZSHudPro::SyncViewportInput(){
  if(Desired){
   FInputModeUIOnly UI;
   if(Desired==1) UI.SetWidgetToFocus(Menu);
-  else UI.SetWidgetToFocus(Buy);
+  else if(Desired==2) UI.SetWidgetToFocus(Buy);
+  else UI.SetWidgetToFocus(Lobby);
   UI.SetLockMouseToViewportBehavior(Standalone?EMouseLockMode::LockAlways:EMouseLockMode::DoNotLock);
   PC->SetInputMode(UI);
  }else{
@@ -1304,6 +1318,36 @@ void AZSHudPro::SyncBuy(AZSMode* M){
  }else if(!Want&&Buy.IsValid()){
   VP->RemoveViewportWidgetContent(BuyHost.ToSharedRef());
   Buy.Reset(); BuyHost.Reset();
+ }
+}
+
+void AZSHudPro::SyncLobby(AZSMode* M){
+ APlayerController* PC=GetOwningPlayerController();
+ UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+ if(!PC||!VP) return;
+ const AZSNetMatch* Match=M&&M->IsOnline()?AZSNetMatch::Get(M):nullptr;
+ const bool Want=Match&&Match->bLobby&&M->Player&&!M->bMenuOpen&&!M->bBuyOpen;
+ if(Want&&!Lobby.IsValid()){
+  TWeakObjectPtr<AZSMode> WeakMode(M);
+  Lobby=SNew(SZSLobby,WeakMode,[WeakMode](int32 Action){
+    AZSMode* Mode=WeakMode.Get();
+    AZSRunner* Me=Mode?Mode->Player.Get():nullptr;
+    if(!Mode||!Me) return;
+    switch(Action){
+     case 20: Me->ServerPickTeam(1); break;
+     case 21: Me->ServerPickTeam(0); break;
+     case 22: Me->ServerSetReady(!Me->bReady); break;
+     case 23: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Invite(); break;
+     case 24: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Leave(); break;
+     case 31: Mode->OpenMenu(); break;
+     default: if(Action>=25&&Action<=30) Me->ServerLobby(uint8(Action)); break;
+    }
+   });
+  LobbyHost=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1920.f).HeightOverride(1080.f)[Lobby.ToSharedRef()]];
+  VP->AddViewportWidgetContent(LobbyHost.ToSharedRef(),80);
+ }else if(!Want&&Lobby.IsValid()){
+  VP->RemoveViewportWidgetContent(LobbyHost.ToSharedRef());
+  Lobby.Reset(); LobbyHost.Reset();
  }
 }
 
