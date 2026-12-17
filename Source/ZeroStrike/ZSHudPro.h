@@ -117,12 +117,16 @@ private:
  void SyncMenu(AZSMode* M);
  void CloseMenuWidget();
  void SyncBuy(AZSMode* M);
+ // Online lobby (ZSLobby.h), while AZSNetMatch::bLobby and no menu is open.
+ void SyncLobby(AZSMode* M);
  void SyncViewportInput();
  int32 ActiveInput=-1, InputWindowMode=-1;
  FIntPoint InputSize=FIntPoint::ZeroValue;
  double NextCaptureRetry=0;
  TSharedPtr<SZSBuyMenu> Buy;
  TSharedPtr<SWidget> BuyHost;
+ TSharedPtr<class SZSLobby> Lobby;
+ TSharedPtr<SWidget> LobbyHost;
  TSharedPtr<SZSMenu> Menu;
  TSharedPtr<SWidget> MenuHost;
 

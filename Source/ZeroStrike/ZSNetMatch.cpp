@@ -14,6 +14,7 @@
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/GameStateBase.h"
 #include "ZSTactics.h"
+#include "HAL/IConsoleManager.h"
 
 AZSNetMatch::AZSNetMatch(){
  PrimaryActorTick.bCanEverTick=true;
@@ -32,6 +33,8 @@ void AZSNetMatch::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
  DOREPLIFETIME(AZSNetMatch,Winner);
  DOREPLIFETIME(AZSNetMatch,Bots);
  DOREPLIFETIME(AZSNetMatch,bComp);
+ DOREPLIFETIME(AZSNetMatch,bLobby);
+ DOREPLIFETIME(AZSNetMatch,BotLevel);
  DOREPLIFETIME(AZSNetMatch,Phase);
  DOREPLIFETIME(AZSNetMatch,PhaseEnd);
  DOREPLIFETIME(AZSNetMatch,Round);
@@ -60,7 +63,7 @@ AZSNetMatch* AZSNetMatch::Create(UWorld* World,bool bTeams,bool bInComp){
  if(!World||World->GetNetMode()==NM_Client) return nullptr;
  if(AZSNetMatch* M=Get(World)) return M;
  AZSNetMatch* M=World->SpawnActor<AZSNetMatch>();
- if(M){M->bTeams=bTeams||bInComp; M->bComp=bInComp;}
+ if(M){M->bTeams=bTeams||bInComp; M->bComp=bInComp; M->bLobby=M->bTeams; M->HostLobby(28);}  // normal bots
  return M;
 }
 
@@ -155,7 +158,7 @@ void AZSNetMatch::HostTick(float Dt){
 
  // Match won: banner, then everyone starts over.
  if(OverFor>0&&(OverFor-=Dt)<=0){OverFor=0; RestartMatch();}
- if(bComp) CompTick(Dt);
+ if(bComp&&!bLobby) CompTick(Dt);
 
  // Bots play the slots friends don't: Red has up to 5 sentinels, Blue up to 4 teammates
  // (the fifth Blue slot is always a person, the host or a friend).
@@ -477,4 +480,25 @@ void AZSNetMatch::CompTick(float Dt){
   if(Alive[Def]==0){EndRound(Atk,uint8(EZSEnd::Eliminated)); return;}
   if(Now>=PhaseEnd){EndRound(Def,uint8(EZSEnd::TimeUp)); return;}
  }else if(Alive[Def]==0){EndRound(Atk,uint8(EZSEnd::Eliminated)); return;}
+}
+
+void AZSNetMatch::HostLobby(uint8 Action){
+ if(!HasAuthority()) return;
+ switch(Action){
+ case 25: if(bLobby){bComp=true; bTeams=true;} break;
+ case 26: if(bLobby){bComp=false; bTeams=true;} break;
+ case 27: case 28: case 29:{
+  BotLevel=uint8(Action-27);
+  // Bot skill (ZSTactics zs.ai.Skill) applies as each bot resets: at the start, and every spawn.
+  static const float Skill[]={.35f,.65f,.92f};
+  if(IConsoleVariable* V=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ai.Skill"))) V->Set(Skill[BotLevel],ECVF_SetByCode);
+  break;}
+ case 30:
+  if(!bLobby) break;
+  bLobby=false;
+  for(TActorIterator<AZSRunner> It(GetWorld());It;++It) It->bReady=false;
+  MulticastFeed(bComp?TEXT("MATCH STARTED   -   COMPETITIVE"):TEXT("MATCH STARTED   -   TEAMS"));
+  RestartMatch();  // fresh scores, money and spawns; Competitive then starts round 1
+  break;
+ }
 }

@@ -64,6 +64,12 @@ public:
  // Competitive (bComp). Score holds round wins there.
  static constexpr uint8 PhaseBuy=0, PhaseLive=1, PhaseOver=2;
  UPROPERTY(Replicated) bool bComp=false;
+ // Lobby (Competitive and Teams): before the match, everyone waits in their spawn room, picks a
+ // side and readies up; the host picks the mode and bot difficulty and starts (SZSLobby).
+ UPROPERTY(Replicated) bool bLobby=false;
+ UPROPERTY(Replicated) uint8 BotLevel=1;        // 0 easy, 1 normal, 2 hard (zs.ai.Skill)
+ // Host: a lobby pick by the host (SZSLobby actions 25-30).
+ void HostLobby(uint8 Action);
  UPROPERTY(Replicated) uint8 Phase=PhaseBuy;
  UPROPERTY(Replicated) float PhaseEnd=0;        // host clock (GetServerWorldTimeSeconds on guests)
  UPROPERTY(Replicated) int32 Round=0;
@@ -84,7 +90,7 @@ public:
  int32 AttackTeam() const {return Round<=FZSEconomy::HalfRounds?1:0;}
  // Seconds left in this phase, on any machine.
  float PhaseLeft() const;
- bool IsLive() const {return !bComp||Phase==PhaseLive;}
+ bool IsLive() const {return !bLobby&&(!bComp||Phase==PhaseLive);}
  bool IsCarrier(const AZSRunner* R) const {return bComp&&R&&BombState==uint8(EZSBomb::Carried)&&BombRunner.Get()==R;}
  // Money for a kill, the cap, and the consolation for dying, by mode.
  int32 KillMoney(bool bHead) const {return bComp?FZSEconomy::Kill:KillReward+(bHead?HeadBonus:0);}

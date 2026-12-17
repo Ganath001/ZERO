@@ -14,7 +14,11 @@ anything and nobody needs a VPN. Without Steam running the game finds games on t
 2. Friends: press **JOIN A FRIEND'S GAME**. It finds a Zero Strike game and joins it. Or, in the
    Steam friends list, right-click the host and **Join game**, or accept an invite the host sends
    with **INVITE FRIENDS** in the menu (or Shift+Tab).
-3. **SWITCH TEAM** changes sides. **LEAVE** (or picking a solo mode) goes back to a solo game.
+3. Competitive and Teams games open in the **lobby**: everyone picks **JOIN BLUE** or **JOIN
+   RED** and presses **READY**; the host can switch the mode (Competitive / Teams) and the bots'
+   difficulty (Easy / Normal / Hard), then presses **START MATCH** (it doesn't have to wait for
+   everyone to be ready). Free-for-all starts straight away.
+4. **SWITCH TEAM** changes sides. **LEAVE** (or picking a solo mode) goes back to a solo game.
    If the host quits, everyone lands back in a solo game with a message.
 
 LAN or direct: open the console (~) and type `open 192.168.1.20` (the host's address, port 7777).

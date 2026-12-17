@@ -42,6 +42,7 @@ const FLinearColor RivalTint(.32f,.05f,.05f); // other players' armour
 
 void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
  Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+ DOREPLIFETIME(AZSRunner,bReady);
  DOREPLIFETIME(AZSRunner,HP);
  DOREPLIFETIME(AZSRunner,Shield);
  DOREPLIFETIME(AZSRunner,Kills);
@@ -254,6 +255,7 @@ void AZSRunner::ServerDash_Implementation(FVector_NetQuantizeNormal Dir){
 
 void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,int16 BotIndex,FVector_NetQuantize HitPoint,uint8 WeaponId){
  if(HP<=0||WeaponId>=ZSWeapons::Count) return;
+ if(const AZSNetMatch* L=AZSNetMatch::Get(this)) if(L->bLobby) return;  // no damage in the lobby
  // Teams mode: only the guns the host gave you.
  if(const AZSNetMatch* M=AZSNetMatch::Get(this)) if(M->bTeams&&WeaponId!=Gear[0]&&WeaponId!=Gear[1]) WeaponId=uint8(Gear[0]);
  const FZSWeapon& W=ZSWeapons::List[WeaponId];
@@ -492,4 +494,24 @@ void AZSRunner::MulticastPing_Implementation(FVector_NetQuantize At,uint8 Kind,u
  const AZSRunner* Viewer=PC?Cast<AZSRunner>(PC->GetPawn()):nullptr;
  if(!Viewer||Viewer->Team!=FromTeam) return;
  if(UZSNet* Net=UZSNet::Get(this)) Net->AddPing(At,Kind,Who);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lobby
+
+void AZSRunner::ServerSetReady_Implementation(bool bInReady){bReady=bInReady;}
+
+void AZSRunner::ServerPickTeam_Implementation(uint8 InTeam){
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ if(!Match||!Match->bTeams||InTeam>1||InTeam==Team) return;
+ Team=InTeam;
+ if(Match->bComp&&!Match->bLobby&&Match->Phase!=AZSNetMatch::PhaseBuy) HostSitOut();
+ else HostRespawn(true);
+}
+
+void AZSRunner::ServerLobby_Implementation(uint8 Action){
+ // Only the host's own body speaks for the host.
+ const APlayerController* PC=Cast<APlayerController>(Controller);
+ if(!PC||!PC->IsLocalController()) return;
+ if(AZSNetMatch* Match=AZSNetMatch::Get(this)) Match->HostLobby(Action);
 }

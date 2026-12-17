@@ -614,7 +614,7 @@ void AZSMode::SyncOnline(float Dt){
  const AZSNetMatch* Match=AZSNetMatch::Get(this);
  const bool bComp=Match&&Match->bComp;
  // Barriers up only in a Competitive buy phase.
- const int32 WantBarrier=bComp&&Match->Phase==AZSNetMatch::PhaseBuy?1:0;
+ const int32 WantBarrier=Match&&(Match->bLobby||(bComp&&Match->Phase==AZSNetMatch::PhaseBuy))?1:0;
  if(WantBarrier!=NetBarrier){NetBarrier=WantBarrier; SetBarrier(WantBarrier==1);}
  if(!bComp) return;
  // Mirror the host's bomb into ours: TickBomb blinks the light from it.

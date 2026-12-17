@@ -120,6 +120,11 @@ public:
  void HostKill(const FString& By);
  // Competitive bomb: E held (sent to the host when it changes), and G to drop it.
  bool bUseHeld=false;
+ // Online lobby (SZSLobby): ready mark, side pick, and the host's settings and start.
+ UPROPERTY(Replicated) bool bReady=false;
+ UFUNCTION(Server,Reliable) void ServerSetReady(bool bInReady);
+ UFUNCTION(Server,Reliable) void ServerPickTeam(uint8 InTeam);
+ UFUNCTION(Server,Reliable) void ServerLobby(uint8 Action);
  UFUNCTION(Server,Reliable) void ServerSetUse(bool bHeld);
  UFUNCTION(Server,Reliable) void ServerDropBomb();
  // Team pings: middle mouse marks ENEMY HERE where you aim; hold Z and move the mouse toward a
