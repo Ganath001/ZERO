@@ -93,7 +93,9 @@ void AZSMode::StartOnline(){
   const UZSNet* Net=UZSNet::Get(this);
   // -ZSComp / -ZSFfa on a "?listen" command line pick the online mode without the menu (testing).
   const bool bCmdComp=FParse::Param(FCommandLine::Get(),TEXT("ZSComp")), bCmdFfa=FParse::Param(FCommandLine::Get(),TEXT("ZSFfa"));
-  AZSNetMatch::Create(GetWorld(),bCmdFfa?false:(bCmdComp||(Net?Net->bHostTeams:true)),bCmdComp||(Net&&Net->bHostComp));
+  AZSNetMatch* Made=AZSNetMatch::Create(GetWorld(),bCmdFfa?false:(bCmdComp||(Net?Net->bHostTeams:true)),bCmdComp||(Net&&Net->bHostComp));
+  // -ZSStart skips the lobby (testing).
+  if(Made&&FParse::Param(FCommandLine::Get(),TEXT("ZSStart"))) Made->bLobby=false;
  }
  Play=EZSPlay::Online;
  Warmup=false; Finish=0; Left=0; Clock=0;
@@ -614,7 +616,7 @@ void AZSMode::SyncOnline(float Dt){
  const AZSNetMatch* Match=AZSNetMatch::Get(this);
  const bool bComp=Match&&Match->bComp;
  // Barriers up only in a Competitive buy phase.
- const int32 WantBarrier=bComp&&Match->Phase==AZSNetMatch::PhaseBuy?1:0;
+ const int32 WantBarrier=Match&&(Match->bLobby||(bComp&&Match->Phase==AZSNetMatch::PhaseBuy))?1:0;
  if(WantBarrier!=NetBarrier){NetBarrier=WantBarrier; SetBarrier(WantBarrier==1);}
  if(!bComp) return;
  // Mirror the host's bomb into ours: TickBomb blinks the light from it.

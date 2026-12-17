@@ -131,7 +131,7 @@ void AZSRunner::BeginPlay(){
 
  const bool bNet=UZSNet::IsOnline(this);
  // Body swap and grenades are solo-only for now: their actors aren't networked yet.
- if(!bNet) Split=UZSSplit::Attach(this);
+ Split=UZSSplit::Attach(this);  // online too: everyone's body 2 shows on every machine (OnRep_NetEcho)
  if(bNet){
   // Online, shots trace the Visibility channel against other players' capsules.
   GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
@@ -253,6 +253,7 @@ void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot,AActor* From){
   Shield-=Soaked;
   const int32 Before=HP;
   HP=FMath::Max(0,HP-(Damage-Soaked));
+  if(HP<=0&&HostEscapeDeath()) return;  // into body 2
   if(IsLocallyControlled()) OnRep_HP(Before);
   if(HP<=0){
    const AZSSentinel* Bot=Cast<AZSSentinel>(From);
@@ -410,7 +411,10 @@ void AZSRunner::Tick(float Dt){
 
  // Utility: 4 throws a smoke, 5 a flashbang (not while planting or in the buy phase).
  UtilityWait=FMath::Max(0.f,UtilityWait-Dt);
- if(!bPlanting&&!Mode->InBuyPhase()&&!Mode->IsOnline()&&UtilityWait<=0){
+ // Online: not in the lobby, nor outside a live Competitive round.
+ const AZSNetMatch* UtilMatch=Mode->IsOnline()?AZSNetMatch::Get(this):nullptr;
+ const bool bUtilBlocked=UtilMatch&&!UtilMatch->IsLive();
+ if(!bPlanting&&!Mode->InBuyPhase()&&!bUtilBlocked&&UtilityWait<=0){
   if(Tap(EKeys::Four)) ThrowUtility(true);
   else if(Tap(EKeys::Five)) ThrowUtility(false);
  }
@@ -488,8 +492,12 @@ void AZSRunner::Tick(float Dt){
     Mode->Impact.Hit(0,Bot->Index+1,bDown);
     if(bDown){Bot->Tags.AddUnique(FName(TEXT("ZS.LocalElimination"))); Mode->OnSentinelDown();}
    }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
-    // A sentinel's second body: it can be shot down (yours only blocks the shot).
-    if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
+    // A sentinel's second body: it can be shot down (yours only blocks the shot). Online, an
+    // enemy player's body 2: the host applies it (ServerFire with BotIndex -2).
+    const AZSRunner* EchoOwner=Cast<AZSRunner>(Echo->GetOwner());
+    if(Mode->IsOnline()){
+     if(EchoOwner&&EchoOwner!=this&&!IsTeamMate(EchoOwner)&&Echo->IsUp()){Mode->Contacts++; HitFlash=.14f; bHitHead=bHitKill=false;}
+    }else if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
      Mode->Contacts++; HitFlash=.14f;
      const bool bGone=Echo->TakeShot(Held.Damage,H.ImpactPoint);
      bHitHead=bHitKill=false;
@@ -500,7 +508,10 @@ void AZSRunner::Tick(float Dt){
   if(Mode->IsOnline()){
    AZSRunner* Foe=bHit?Cast<AZSRunner>(H.GetActor()):nullptr;
    const AZSSentinel* HitBot=bHit?Cast<AZSSentinel>(H.GetActor()):nullptr;
-   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
+   const AZSEcho* HitEcho=bHit?Cast<AZSEcho>(H.GetActor()):nullptr;
+   AZSRunner* EchoOf=HitEcho?Cast<AZSRunner>(HitEcho->GetOwner()):nullptr;
+   if(EchoOf) ServerFire(Eye,Aimed,EchoOf,int16(-2),FVector(H.ImpactPoint),uint8(Weapon()));
+   else ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
   }
  }
 }
@@ -632,15 +643,20 @@ void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
 // aim, carrying your own speed. In Competitive each costs a charge; elsewhere they recharge.
 void AZSRunner::ThrowUtility(bool bSmoke){
  auto* Mode=AZSMode::Find(this);
- if(Mode&&Mode->IsOnline()) return;
- const bool bFree=Mode&&Mode->Play!=EZSPlay::Competitive;
+ const bool bOnline=Mode&&Mode->IsOnline();
+ // Online Competitive counts them like offline Competitive (refilled each round); other online
+ // modes recharge like Free Roam.
+ const AZSNetMatch* Match=bOnline?AZSNetMatch::Get(this):nullptr;
+ const bool bFree=bOnline?!(Match&&Match->bComp):(Mode&&Mode->Play!=EZSPlay::Competitive);
  int32& Left=bSmoke?Smokes:Flashes;
  if(!bFree&&Left<=0) return;
  const FRotator R=GetControlRotation().GetNormalized();
  const FVector Fwd=R.Vector(), Side=FRotationMatrix(R).GetScaledAxis(EAxis::Y);
  const FVector From=EyeLocation()+Fwd*35+Side*14-FVector(0,0,12);
  const FVector Toss=FRotator(FMath::Min(R.Pitch+8.,80.),R.Yaw,0).Vector()*1450+GetVelocity()*.8f;
- if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
+ // Online the host passes the throw to everyone (MulticastThrow), this machine included.
+ if(bOnline) ServerThrow(bSmoke,From,Toss);
+ else if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
  if(!bFree) --Left;
  if(Mode&&Mode->IsRoundLive())Mode->Impact.Use(0);
  UtilityWait=bFree?ZSVfxRules::FUtility::FreeRecharge:.6f;

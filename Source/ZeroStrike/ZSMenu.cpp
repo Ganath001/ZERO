@@ -227,9 +227,9 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   }else{
    // Competitive: rounds with the bomb. Teams: deathmatch to 40. Bots fill every empty slot
    // in both. Free-for-all: friends only.
-   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostComp","HOST COMPETITIVE"),EIcon::Crest,&ResumeStyle,[this]{return Pick(12);},250)];
-   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},180)];
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},150)];
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostComp","HOST COMPETITIVE"),EIcon::Crest,&ResumeStyle,[this]{return Pick(12);},306)];
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},196)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},166)];
   }
   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[Net];
   if(!InArgs._Online){
