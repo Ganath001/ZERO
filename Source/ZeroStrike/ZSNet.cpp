@@ -60,6 +60,7 @@ FString UZSNet::ServiceName() const {
 
 void UZSNet::AddFeed(const FString& Line){
  const UWorld* W=GetWorld();
+ UE_LOG(LogTemp,Display,TEXT("ZSFeed: %s"),*Line);  // kill feed and match events, for testing from the log
  FeedLines.Add({Line,W?W->GetTimeSeconds():0});
  if(FeedLines.Num()>6) FeedLines.RemoveAt(0);
 }

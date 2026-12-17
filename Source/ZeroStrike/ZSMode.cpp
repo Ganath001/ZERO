@@ -91,7 +91,9 @@ void AZSMode::StartOnline(){
  for(AZSSentinel* Bot:Allies) if(Bot){Bot->bNetActive=false; Bot->NetDeactivate();}
  if(GetNetMode()!=NM_Client){
   const UZSNet* Net=UZSNet::Get(this);
-  AZSNetMatch::Create(GetWorld(),Net?Net->bHostTeams:true,Net&&Net->bHostComp);
+  // -ZSComp / -ZSFfa on a "?listen" command line pick the online mode without the menu (testing).
+  const bool bCmdComp=FParse::Param(FCommandLine::Get(),TEXT("ZSComp")), bCmdFfa=FParse::Param(FCommandLine::Get(),TEXT("ZSFfa"));
+  AZSNetMatch::Create(GetWorld(),bCmdFfa?false:(bCmdComp||(Net?Net->bHostTeams:true)),bCmdComp||(Net&&Net->bHostComp));
  }
  Play=EZSPlay::Online;
  Warmup=false; Finish=0; Left=0; Clock=0;
