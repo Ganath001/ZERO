@@ -12,8 +12,14 @@
 namespace {
  IAssetRegistry& Registry(){
   IAssetRegistry& R=FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-  // Editor: make sure the first scan has finished (it's instant once done).
-  if(R.IsLoadingAssets()) R.SearchAllAssets(true);
+  // Editor builds (-game) start with the registry still scanning. Waiting for the whole scan
+  // (engine and plugin content too) froze the first frame for over a minute; everything picked
+  // here lives under /Game (OfClass keeps only /Game), so scan just that, once.
+  static bool bScanned=false;
+  if(!bScanned&&R.IsLoadingAssets()){
+   bScanned=true;
+   R.ScanPathsSynchronous({TEXT("/Game/")},false);
+  }
   return R;
  }
 
