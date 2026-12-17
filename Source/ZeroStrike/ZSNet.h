@@ -33,8 +33,9 @@ public:
 
  // Creates a session, then reopens the map as a listen server. bTeams: Blue against Red with
  // bots filling empty slots, and money (ZSNetMatch.h); otherwise free-for-all.
- void Host(bool bTeams=true);
+ void Host(bool bTeams=true,bool bComp=false);
  bool bHostTeams=true;
+ bool bHostComp=false;  // Competitive rounds (ZSNetMatch::bComp)
  // Opens Steam's invite-a-friend window (Shift+Tab overlay) for the current game.
  void Invite();
  // Looks for a Zero Strike game (Steam lobbies or LAN) and joins the first one with room.

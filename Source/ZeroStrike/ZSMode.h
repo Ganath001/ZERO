@@ -159,5 +159,10 @@ private:
  void BuildBarrierWalls();
  void SetBarrier(bool bUp);
  void StartOnline();
+ // Online Competitive on every machine: the bomb model, light, beeps and blast from the host's
+ // match (ZSNetMatch), and the spawn barriers during the buy phase.
+ void SyncOnline(float Dt);
+ uint8 NetBombShown=255;
+ int32 NetBarrier=-1;
  bool bBuilt=false;
 };

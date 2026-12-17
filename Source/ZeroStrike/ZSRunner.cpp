@@ -310,8 +310,18 @@ void AZSRunner::Tick(float Dt){
  // Bomb (AZSMode::UpdateUse, ZSBomb.h): hold E inside site A or B to plant it when attacking,
  // or at the planted bomb to defuse it when defending. Meanwhile you can't move, jump, dash or
  // shoot; letting go starts a plant over (a defuse keeps its half-way checkpoint). G drops it.
- bPlanting=Mode->UpdateUse(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
- if(Tap(EKeys::G)) Mode->DropBomb();
+ if(Mode->IsOnline()){
+  // Online Competitive (ZSNetMatch): the host runs the bomb; we tell it when E changes, and
+  // stand still while it says we're the one planting or defusing.
+  const bool bHeld=Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround();
+  if(bHeld!=bSentUse){bSentUse=bHeld; ServerSetUse(bHeld);}
+  const AZSNetMatch* Match=AZSNetMatch::Get(this);
+  bPlanting=bHeld&&Match&&Match->bComp&&Match->UsingRunner.Get()==this;
+  if(Tap(EKeys::G)&&Match&&Match->IsCarrier(this)) ServerDropBomb();
+ }else{
+  bPlanting=Mode->UpdateUse(Dt,Down(EKeys::E)&&GetCharacterMovement()->IsMovingOnGround());
+  if(Tap(EKeys::G)) Mode->DropBomb();
+ }
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);

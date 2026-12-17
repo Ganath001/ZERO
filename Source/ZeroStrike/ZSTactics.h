@@ -120,6 +120,7 @@ private:
  bool FindFoe(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,FZSFoe& Out) const;
  void Hear(const TArray<TObjectPtr<AZSSentinel>>& Team,const FVector& At,float Range);
  bool RunAlly(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt);
+ bool RunOnlineBomb(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,bool Sees,float Dt);
  bool Go(AZSSentinel* Bot,FZSBotRun& B,const FZSNavPoint& Goal,float Speed,float Dt,const FVector* LookAt=nullptr);
  FZSNavPoint OpenNear(const FZSNavPoint& P,const FZSNavPoint& Fallback) const;
  // Body swap (ZSSplit.h): places the bot's body 2 at the start of the round, and warps when the

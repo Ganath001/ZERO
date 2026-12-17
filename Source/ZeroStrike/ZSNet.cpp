@@ -74,8 +74,9 @@ void UZSNet::Invite(){
   SetStatus(TEXT("Steam's invite window isn't available. Friends can still join from your Steam profile or with JOIN FRIEND."));
 }
 
-void UZSNet::Host(bool bTeams){
- bHostTeams=bTeams;
+void UZSNet::Host(bool bTeams,bool bComp){
+ bHostTeams=bTeams||bComp;
+ bHostComp=bComp;
  IOnlineSessionPtr S=Sessions();
  if(!S){SetStatus(TEXT("Online play isn't available (no online subsystem).")); return;}
  if(bBusy) return;

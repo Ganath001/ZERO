@@ -225,12 +225,21 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
    if(InArgs._Teams) Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("Switch","SWITCH TEAM"),EIcon::Undo,&QuietStyle,[this]{return Pick(11);},206)];
    Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},140)];
   }else{
-   // Teams: you and friends against bots (or each other); bots fill every empty slot.
-   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&ResumeStyle,[this]{return Pick(6);},196)];
-   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},166)];
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN FRIEND"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},206)];
+   // Competitive: rounds with the bomb. Teams: deathmatch to 40. Bots fill every empty slot
+   // in both. Free-for-all: friends only.
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostComp","HOST COMPETITIVE"),EIcon::Crest,&ResumeStyle,[this]{return Pick(12);},250)];
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},180)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},150)];
   }
   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[Net];
+  if(!InArgs._Online){
+   // Join sits on its own line under the host buttons, lined up with them.
+   TSharedRef<SHorizontalBox> JoinRow=SNew(SHorizontalBox);
+   JoinRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,18,0)
+   [SNew(STextBlock).Text(LOCTEXT("OnlineSpacer","PLAY ONLINE")).Font(Font(16,"Bold",120)).ColorAndOpacity(FLinearColor::Transparent)];
+   JoinRow->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN A FRIEND'S GAME"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},250)];
+   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[JoinRow];
+  }
   Modes->AddSlot().AutoHeight().Padding(8,0,0,18)
   [SNew(STextBlock).Text(InArgs._NetStatus).Font(Font(12,"Regular",40)).ColorAndOpacity(Teal).AutoWrapText(true)];
  }

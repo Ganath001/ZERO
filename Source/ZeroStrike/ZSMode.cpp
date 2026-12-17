@@ -91,7 +91,7 @@ void AZSMode::StartOnline(){
  for(AZSSentinel* Bot:Allies) if(Bot){Bot->bNetActive=false; Bot->NetDeactivate();}
  if(GetNetMode()!=NM_Client){
   const UZSNet* Net=UZSNet::Get(this);
-  AZSNetMatch::Create(GetWorld(),Net?Net->bHostTeams:true);
+  AZSNetMatch::Create(GetWorld(),Net?Net->bHostTeams:true,Net&&Net->bHostComp);
  }
  Play=EZSPlay::Online;
  Warmup=false; Finish=0; Left=0; Clock=0;
@@ -327,6 +327,7 @@ void AZSMode::Tick(float Dt){
   // Online: nothing pauses; players and bots respawn themselves. The buy menu shows your own
   // money (Teams mode) and closes when the buy time runs out.
   if(Player&&IsTeamOnline()){Econ.Credits=Player->Credits; if(bBuyOpen&&!CanBuy()) CloseBuy();}
+  SyncOnline(Dt);
   return;
  }
  if(bMenuOpen) return;  // paused while the menu is up
@@ -605,4 +606,46 @@ void AZSMode::Detonate(){
  for(AZSSentinel* Bot:Allies)
   if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
    if(Bot->TakeShot(1000,Bot->GetActorLocation(),false)) Impact.Hit(-1,Bot->Index+1,true);
+}
+
+void AZSMode::SyncOnline(float Dt){
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ const bool bComp=Match&&Match->bComp;
+ // Barriers up only in a Competitive buy phase.
+ const int32 WantBarrier=bComp&&Match->Phase==AZSNetMatch::PhaseBuy?1:0;
+ if(WantBarrier!=NetBarrier){NetBarrier=WantBarrier; SetBarrier(WantBarrier==1);}
+ if(!bComp) return;
+ // Mirror the host's bomb into ours: TickBomb blinks the light from it.
+ const EZSBomb State=EZSBomb(Match->BombState);
+ const FVector At=Match->BombPos;
+ Bomb.State=State; Bomb.Fuse=Match->BombFuse; Bomb.Defuse=Match->BombDefuse; Bomb.Site=Match->BombSite;
+ if(uint8(State)!=NetBombShown){
+  const uint8 Was=NetBombShown;
+  NetBombShown=uint8(State);
+  switch(State){
+  case EZSBomb::Dropped: ShowBomb(At); break;
+  case EZSBomb::Planted: ShowBomb(At); BeepIn=0; if(Was!=255) ZSAudio::BombPlanted(this); break;
+  case EZSBomb::Defused: if(Was==uint8(EZSBomb::Planted)) ZSAudio::BombDefused(this); break;
+  case EZSBomb::Exploded:
+   if(Was==uint8(EZSBomb::Planted)){
+    Bomb.X=At.X; Bomb.Y=At.Y; Bomb.Z=At.Z;
+    ZSAudio::BombBlast(this,At);
+    Blast=1;
+    if(BombActor){
+     TArray<UStaticMeshComponent*> Parts; BombActor->GetComponents<UStaticMeshComponent>(Parts);
+     for(UStaticMeshComponent* C:Parts) C->SetVisibility(false);
+    }
+   }
+   break;
+  default: if(BombActor&&Blast<=0) BombActor->SetActorHiddenInGame(true); break;  // carried
+  }
+ }
+ // A dropped bomb that was picked up again and dropped elsewhere moves with the host's copy.
+ if((State==EZSBomb::Dropped||State==EZSBomb::Planted)&&BombActor&&FVector::Dist(BombActor->GetActorLocation(),At)>5) ShowBomb(At);
+ // Beeps, faster as the fuse runs down.
+ if(State==EZSBomb::Planted&&(BeepIn-=Dt)<=0){
+  BeepIn=Bomb.BeepInterval();
+  Blink=1;
+  ZSAudio::BombBeep(this,At);
+ }
 }

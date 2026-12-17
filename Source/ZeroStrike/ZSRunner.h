@@ -114,6 +114,14 @@ public:
  // Host: back to full health at a fresh spawn (death, a team switch, a new match).
  void HostRespawn(bool bStrip);
  void HostRestart();
+ // Host: down for the rest of a Competitive round (joined mid-round, or the bomb went off).
+ void HostSitOut();
+ // Host: killed by something that isn't a player (the bomb).
+ void HostKill(const FString& By);
+ // Competitive bomb: E held (sent to the host when it changes), and G to drop it.
+ bool bUseHeld=false;
+ UFUNCTION(Server,Reliable) void ServerSetUse(bool bHeld);
+ UFUNCTION(Server,Reliable) void ServerDropBomb();
  // Player name from Steam (or the PC name on LAN).
  FString NetName() const;
  static constexpr float RespawnSeconds=3;
@@ -157,6 +165,7 @@ private:
  uint8 ShownTeam=255;
  FLinearColor LookTint() const;
  float DeadTime=0;
+ bool bSentUse=false;
  double LastServerShot=-1;
  int32 SentKit=-1;
  UPROPERTY() TObjectPtr<UStaticMeshComponent> StandIn;  // remote body when the mannequin isn't installed

@@ -204,7 +204,31 @@ void AZSRunner::ServerSwitchTeam_Implementation(){
  const AZSNetMatch* Match=AZSNetMatch::Get(this);
  if(!Match||!Match->bTeams) return;
  Team=Team==1?0:1;
- HostRespawn(true);
+ // Competitive: mid-round you sit out until the next round on your new side.
+ if(Match->bComp&&Match->Phase!=AZSNetMatch::PhaseBuy) HostSitOut();
+ else HostRespawn(true);
+}
+
+void AZSRunner::ServerSetUse_Implementation(bool bHeld){bUseHeld=bHeld;}
+
+void AZSRunner::ServerDropBomb_Implementation(){
+ if(AZSNetMatch* Match=AZSNetMatch::Get(this)) Match->HostDropBomb(this);
+}
+
+void AZSRunner::HostSitOut(){
+ HP=0; Shield=0; DeadTime=0; bUseHeld=false;
+ SetActorHiddenInGame(true);
+ SetActorEnableCollision(false);
+ GetCharacterMovement()->StopMovementImmediately();
+ if(IsLocallyControlled()) OnRep_HP(100);
+}
+
+void AZSRunner::HostKill(const FString& By){
+ if(HP<=0) return;
+ const int32 Before=HP;
+ HP=0;
+ if(IsLocallyControlled()) OnRep_HP(Before);
+ ServerDie(By,255,false);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -282,7 +306,7 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
   ClientHitConfirm(bHead,bDown);
   if(bDown){
    ++Kills;
-   Credits=FMath::Min(AZSNetMatch::MaxCredits,Credits+Bonus*(AZSNetMatch::KillReward+(bHead?AZSNetMatch::HeadBonus:0)));
+   if(Match) Credits=FMath::Min(Match->MoneyCap(),Credits+Bonus*Match->KillMoney(bHead));
    if(Match) Match->NoteKill(Team);
    if(UZSNet* Net=UZSNet::Get(this)) Net->AddFeed(FString::Printf(TEXT("%s  %s  %s"),*NetName(),bHead?TEXT("[HEADSHOT]"):TEXT("killed"),*AZSNetMatch::BotName(Bot)));
    MulticastBotKill(NetName(),AZSNetMatch::BotName(Bot),bHead);
@@ -301,7 +325,7 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
  ClientHitConfirm(bHead,bKill);
  if(bKill){
   ++Kills;
-  Credits=FMath::Min(AZSNetMatch::MaxCredits,Credits+Bonus*(AZSNetMatch::KillReward+(bHead?AZSNetMatch::HeadBonus:0)));
+  if(Match) Credits=FMath::Min(Match->MoneyCap(),Credits+Bonus*Match->KillMoney(bHead));
   Victim->ServerDie(NetName(),Team,bHead);
  }
 }
@@ -317,7 +341,7 @@ void AZSRunner::ServerDie(const FString& Killer,int32 KillerTeam,bool bHead){
  Shield=0;
  // Teams mode: a little money for dying, so the next life can buy something.
  if(const AZSNetMatch* Match=AZSNetMatch::Get(this)) if(Match->bTeams){
-  Credits=FMath::Min(AZSNetMatch::MaxCredits,Credits+AZSNetMatch::DeathBonus);
+  Credits=FMath::Min(Match->MoneyCap(),Credits+Match->DeathMoney());
   if(KillerTeam!=Team) if(AZSNetMatch* M=AZSNetMatch::Get(this)) M->NoteKill(KillerTeam);
  }
  // Hidden and not solid until the respawn (both replicate to everyone).
@@ -338,10 +362,13 @@ void AZSRunner::ServerTick(float Dt){
    if(!PC->IsLocalController()&&PC->AcknowledgedPawn!=this) return;
   Team=uint8(Match->PickTeam());
   Credits=AZSNetMatch::StartCredits;
-  HostRespawn(true);
+  // Competitive: joining mid-round, you watch until the next round starts.
+  if(Match->bComp&&Match->Phase!=AZSNetMatch::PhaseBuy) HostSitOut();
+  else HostRespawn(true);
   return;
  }
  if(HP>0) return;
+ if(Match&&Match->bComp) return;  // Competitive: no respawns inside a round (StartRound)
  if(Match&&Match->OverFor>0) return;  // the match-over banner: everyone waits for the restart
  if((DeadTime+=Dt)<RespawnSeconds) return;
  HostRespawn(Match&&Match->bTeams);
