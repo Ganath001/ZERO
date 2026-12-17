@@ -9,6 +9,7 @@
 #include "ZSSplit.h"
 #include "ZSNet.h"
 #include "ZSNetMatch.h"
+#include "ZSLobby.h"
 #include "ZSArena.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -428,6 +429,7 @@ void AZSHudPro::DrawHUD(){
  SplitOf=A->Split.Get();
  SyncMenu(M);
  SyncBuy(M);
+ SyncLobby(M);
  SyncViewportInput();
  if(V.MenuOpen) return;  // the Slate menu covers the screen
  // Keep the standings above the combat HUD without changing input or pausing.
@@ -1226,7 +1228,7 @@ void AZSHudPro::SyncViewportInput(){
   ActiveInput=-1;
   return;
  }
- const int32 Desired=Menu.IsValid()?1:Buy.IsValid()?2:0;
+ const int32 Desired=Menu.IsValid()?1:Buy.IsValid()?2:Lobby.IsValid()?3:0;
  const FIntPoint Size=VP->Viewport->GetSizeXY();
  const double Now=FPlatformTime::Seconds();
  const bool Changed=ActiveInput!=Desired||InputSize!=Size||InputWindowMode!=int32(VP->Viewport->GetWindowMode());
@@ -1240,7 +1242,8 @@ void AZSHudPro::SyncViewportInput(){
  if(Desired){
   FInputModeUIOnly UI;
   if(Desired==1) UI.SetWidgetToFocus(Menu);
-  else UI.SetWidgetToFocus(Buy);
+  else if(Desired==2) UI.SetWidgetToFocus(Buy);
+  else UI.SetWidgetToFocus(Lobby);
   UI.SetLockMouseToViewportBehavior(Standalone?EMouseLockMode::LockAlways:EMouseLockMode::DoNotLock);
   PC->SetInputMode(UI);
  }else{
@@ -1304,6 +1307,36 @@ void AZSHudPro::SyncBuy(AZSMode* M){
  }else if(!Want&&Buy.IsValid()){
   VP->RemoveViewportWidgetContent(BuyHost.ToSharedRef());
   Buy.Reset(); BuyHost.Reset();
+ }
+}
+
+void AZSHudPro::SyncLobby(AZSMode* M){
+ APlayerController* PC=GetOwningPlayerController();
+ UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr;
+ if(!PC||!VP) return;
+ const AZSNetMatch* Match=M&&M->IsOnline()?AZSNetMatch::Get(M):nullptr;
+ const bool Want=Match&&Match->bLobby&&M->Player&&!M->bMenuOpen&&!M->bBuyOpen;
+ if(Want&&!Lobby.IsValid()){
+  TWeakObjectPtr<AZSMode> WeakMode(M);
+  Lobby=SNew(SZSLobby,WeakMode,[WeakMode](int32 Action){
+    AZSMode* Mode=WeakMode.Get();
+    AZSRunner* Me=Mode?Mode->Player.Get():nullptr;
+    if(!Mode||!Me) return;
+    switch(Action){
+     case 20: Me->ServerPickTeam(1); break;
+     case 21: Me->ServerPickTeam(0); break;
+     case 22: Me->ServerSetReady(!Me->bReady); break;
+     case 23: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Invite(); break;
+     case 24: if(UZSNet* Net=UZSNet::Get(Mode)) Net->Leave(); break;
+     case 31: Mode->OpenMenu(); break;
+     default: if(Action>=25&&Action<=30) Me->ServerLobby(uint8(Action)); break;
+    }
+   });
+  LobbyHost=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1920.f).HeightOverride(1080.f)[Lobby.ToSharedRef()]];
+  VP->AddViewportWidgetContent(LobbyHost.ToSharedRef(),80);
+ }else if(!Want&&Lobby.IsValid()){
+  VP->RemoveViewportWidgetContent(LobbyHost.ToSharedRef());
+  Lobby.Reset(); LobbyHost.Reset();
  }
 }
 
