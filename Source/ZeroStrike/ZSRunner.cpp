@@ -22,6 +22,10 @@
 #include "ZSEcho.h"
 #include "Components/CapsuleComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "ZSNet.h"
+#include "Net/UnrealNetwork.h"
+#include "GameFramework/PlayerState.h"
+#include "EngineUtils.h"
 
 static TAutoConsoleVariable<float> CVarBob(TEXT("zs.move.Bob"),1.f,
  TEXT("Camera step bob, strafe lean and landing dip strength. 0 turns them off, 1 is the default."));
@@ -124,8 +128,17 @@ void AZSRunner::BeginPlay(){
   }
  }
 
- Split=UZSSplit::Attach(this);
- if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()) Mode->BeginSession(this);
+ const bool bNet=UZSNet::IsOnline(this);
+ // Body swap and grenades are solo-only for now: their actors aren't networked yet.
+ if(!bNet) Split=UZSSplit::Attach(this);
+ if(bNet){
+  // Online, shots trace the Visibility channel against other players' capsules.
+  GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+  // Build the level here as soon as any body appears, so nobody stands on nothing.
+  if(auto* Mode=AZSMode::Find(this)) Mode->BuildWorld();
+ }else if(auto* Mode=AZSMode::Find(this)) Mode->BeginSession(this);
+ // (Online, the player you control starts the session from Tick, once the game knows it's
+ // yours: on the host every player's body begins play before it is handed to its owner.)
 }
 
 // Placeholder view models for every gun that has no real model yet (all but the AK-9, whose
@@ -248,8 +261,14 @@ FVector AZSRunner::EyeLocation() const {
 
 void AZSRunner::Tick(float Dt){
  Super::Tick(Dt);
+ if(UZSNet::IsOnline(this)){
+  if(HasAuthority()) ServerTick(Dt);
+  if(!IsLocallyControlled()){RemoteTick(Dt); return;}
+ }
  auto* P=Cast<APlayerController>(Controller);
- auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>();
+ auto* Mode=AZSMode::Find(this);
+ if(P&&Mode&&Mode->Player!=this&&IsLocallyControlled()) Mode->BeginSession(this);
+ if(Mode&&Mode->IsOnline()) SendKit();
  if(!P||!Mode||Mode->IsShowingResult()) return;
  auto Down=[P](FKey K){return P->IsInputKeyDown(K);};
  auto Tap=[P](FKey K){return P->WasInputKeyJustPressed(K);};
@@ -301,8 +320,9 @@ void AZSRunner::Tick(float Dt){
  const bool bCrouchKey=Down(EKeys::LeftControl)||Down(EKeys::C);
  if(bCrouchKey&&!bIsCrouched) Crouch();
  else if(!bCrouchKey&&bIsCrouched) UnCrouch();  // waits for headroom on its own
- Move->MaxWalkSpeed=(bWalk?WalkSpeed:RunSpeed)*(Aim?AimSpeedScale:1.f);
- Move->MaxWalkSpeedCrouched=CrouchSpeed*(Aim?AimSpeedScale:1.f);
+ // UZSMovement turns these into the top speed (and sends them to the host online).
+ if(auto* ZMove=Cast<UZSMovement>(Move)){ZMove->bWantsWalk=bWalk; ZMove->bWantsAim=Aim;}
+ else{Move->MaxWalkSpeed=(bWalk?WalkSpeed:RunSpeed)*(Aim?AimSpeedScale:1.f); Move->MaxWalkSpeedCrouched=CrouchSpeed*(Aim?AimSpeedScale:1.f);}
  FRotator Flat(0,R.Yaw,0);
  const float Free=bPlanting?0.f:1.f;  // input only: planting holds you still
  AddMovementInput(Flat.Vector(),Free*(Down(EKeys::W)-Down(EKeys::S)));
@@ -315,7 +335,8 @@ void AZSRunner::Tick(float Dt){
  else if(bWasFalling){
   ZSAudio::Land(this,FallSpeed);
   DipVel-=FMath::Clamp(FallSpeed*.16f,0.f,150.f);
-  if(FallSpeed>380){Move->Velocity.X*=.8f; Move->Velocity.Y*=.8f;}
+  // (Offline only: online the host would undo a change it can't see.)
+  if(FallSpeed>380&&!Mode->IsOnline()){Move->Velocity.X*=.8f; Move->Velocity.Y*=.8f;}
   FallSpeed=0;
  }
  bWasFalling=bFalling;
@@ -336,12 +357,13 @@ void AZSRunner::Tick(float Dt){
   if(Direction.IsNearlyZero()) Direction=Flat.Vector();
   LaunchCharacter(Direction*1550+FVector(0,0,115),true,true);
   if(Mode->IsRoundLive())Mode->Impact.Use(0);
+  if(Mode->IsOnline()&&!HasAuthority()) ServerDash(Direction);  // the host dashes you too
   DashWait=DashCooldown;
  }
 
  // Utility: 4 throws a smoke, 5 a flashbang (not while planting or in the buy phase).
  UtilityWait=FMath::Max(0.f,UtilityWait-Dt);
- if(!bPlanting&&!Mode->InBuyPhase()&&UtilityWait<=0){
+ if(!bPlanting&&!Mode->InBuyPhase()&&!Mode->IsOnline()&&UtilityWait<=0){
   if(Tap(EKeys::Four)) ThrowUtility(true);
   else if(Tap(EKeys::Five)) ThrowUtility(false);
  }
@@ -403,7 +425,8 @@ void AZSRunner::Tick(float Dt){
   }
   if(bHit){
    if(!Fx||!Fx->HasSprites()) ShowTracer(Muzzle,H.ImpactPoint);  // the old rod, until the effect materials exist
-   if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
+   if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())||Cast<AZSRunner>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
+   if(auto* Foe=Cast<AZSRunner>(H.GetActor())) if(Foe->HP>0){Mode->Contacts++; bHitHead=bHitKill=false; HitFlash=.14f;}  // online: the host confirms
    if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly&&!Bot->IsDown()){  // teammates: no friendly fire, the bullet just stops
     Mode->Contacts++; HitFlash=.14f;
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup,Aimed);
@@ -422,6 +445,10 @@ void AZSRunner::Tick(float Dt){
      ZSAudio::Hit(this,false,bGone);
     }
    }
+  }
+  if(Mode->IsOnline()){
+   AZSRunner* Foe=bHit?Cast<AZSRunner>(H.GetActor()):nullptr;
+   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
   }
  }
 }
@@ -552,7 +579,8 @@ void AZSRunner::ShowTracer(const FVector& From,const FVector& To){
 // Throws a smoke (true) or flashbang from just below and right of the eyes, a little above the
 // aim, carrying your own speed. In Competitive each costs a charge; elsewhere they recharge.
 void AZSRunner::ThrowUtility(bool bSmoke){
- auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>();
+ auto* Mode=AZSMode::Find(this);
+ if(Mode&&Mode->IsOnline()) return;
  const bool bFree=Mode&&Mode->Play!=EZSPlay::Competitive;
  int32& Left=bSmoke?Smokes:Flashes;
  if(!bFree&&Left<=0) return;

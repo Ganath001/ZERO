@@ -212,6 +212,22 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
  Modes->AddSlot().AutoHeight().Padding(0,0,0,22)
  [ModeButton(3,LOCTEXT("Range","RANGE"),LOCTEXT("RangeSub","TRAIN  \u2022  TEST  \u2022  TARGETS 10 TO 40 M"),Gold,EIcon::Crosshair,EIcon::Bullet,FText::GetEmpty(),InArgs._Current)];
 
+
+ // Play online with friends (ZSNet.h): HOST starts a game they can join, JOIN finds one.
+ {
+  TSharedRef<SHorizontalBox> Net=SNew(SHorizontalBox);
+  Net->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,18,0)
+  [SNew(STextBlock).Text(LOCTEXT("Online","PLAY ONLINE")).Font(Font(16,"Bold",120)).ColorAndOpacity(Dim)];
+  if(InArgs._Online){
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE GAME"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},220)];
+  }else{
+   Net->AddSlot().AutoWidth().Padding(0,0,12,0)[SmallButton(LOCTEXT("Host","HOST"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},170)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN FRIEND"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},220)];
+  }
+  Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[Net];
+  Modes->AddSlot().AutoHeight().Padding(8,0,0,18)
+  [SNew(STextBlock).Text(InArgs._NetStatus).Font(Font(12,"Regular",40)).ColorAndOpacity(Teal).AutoWrapText(true)];
+ }
  TSharedRef<SHorizontalBox> Row=SNew(SHorizontalBox);
  if(InArgs._CanResume){
   Row->AddSlot().AutoWidth().Padding(0,0,12,0)

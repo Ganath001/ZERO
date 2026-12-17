@@ -28,6 +28,7 @@ public:
  virtual void OnEndCrouch(float HalfHeightAdjust,float ScaledHalfHeightAdjust) override;
  // Allows jumping while crouched (crouch-jumps reach higher ledges).
  virtual bool CanJumpInternal_Implementation() const override;
+ virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
  // Back to the spawn point with full health and full magazines. Weapons and shield stay
  // (whatever you bought or kept from the last round).
@@ -67,11 +68,12 @@ public:
  void ThrowUtility(bool bSmoke);
 
  FVector Spawn=ZSArena::PlayerStart;  // where ResetForRound puts the player (the Range moves it)
- int32 HP=100;
+ // Online the host owns health, shield and the score; they replicate to every machine.
+ UPROPERTY(ReplicatedUsing=OnRep_HP) int32 HP=100;
  int32 Gear[2]={ZSWeapons::Sidewinder,ZSWeapons::Vermillion};  // weapon ids carried
  int32 Slot=1;           // 0 sidearm, 1 primary
  int32 Rounds[2]={};     // ammo left in each slot's magazine
- int32 Shield=0;         // up to ZSWeapons::MaxShield
+ UPROPERTY(Replicated) int32 Shield=0;         // up to ZSWeapons::MaxShield
  float Cool=0;      // seconds until the current weapon can fire again
  float Loading=0;   // seconds of reload left, 0 when not reloading
  float DashWait=0;  // seconds until Q dash is ready
@@ -93,7 +95,42 @@ public:
  // Movement above this speed makes footsteps that you and the sentinels hear.
  static constexpr float LoudSpeed=WalkSpeed+60;
 
+
+ // ---- Online free-for-all (ZSNet.h, EZSPlay::Online) ----
+ UPROPERTY(Replicated) int32 Kills=0;
+ UPROPERTY(Replicated) int32 Deaths=0;
+ UPROPERTY(Replicated) uint8 HeldWeapon=0;  // weapon id in hand, for the others' shot sounds
+ // Player name from Steam (or the PC name on LAN).
+ FString NetName() const;
+ static constexpr float RespawnSeconds=3;
+ // Damage on a headshot is doubled; the head is the top HeadDepth cm of the capsule.
+ static constexpr float HeadDepth=30;
+
+ // Your shot, sent to the host: where it started, where it went, and who it hit on your screen.
+ // The host checks it (fire rate, distance, a wall in the way) and applies the damage.
+ UFUNCTION(Server,Reliable) void ServerFire(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,FVector_NetQuantize HitPoint,uint8 WeaponId);
+ // Everyone else sees the muzzle flash and tracer and hears the shot.
+ UFUNCTION(NetMulticast,Unreliable) void MulticastShot(FVector_NetQuantize From,FVector_NetQuantize To,uint8 Sound);
+ UFUNCTION(Server,Reliable) void ServerDash(FVector_NetQuantizeNormal Dir);
+ // Your loadout and shield after buying or switching guns.
+ UFUNCTION(Server,Reliable) void ServerKit(uint8 Sidearm,int8 Primary,uint8 InShield,uint8 InHeld);
+ UFUNCTION(Client,Reliable) void ClientHitConfirm(bool bHead,bool bKill);
+ UFUNCTION(Client,Reliable) void ClientRespawned(FVector_NetQuantize At,float Yaw);
+ UFUNCTION(NetMulticast,Reliable) void MulticastKill(AZSRunner* Killer,bool bHead);
+ UFUNCTION() void OnRep_HP(int32 OldHP);
+
 private:
+ void ServerTick(float Dt);
+ void RemoteTick(float Dt);
+ void BecomeRemote();
+ void SendKit();
+ void ServerDie(AZSRunner* Killer,bool bHead);
+ FVector PickRespawn() const;
+ bool bRemoteLook=false;
+ float DeadTime=0;
+ double LastServerShot=-1;
+ int32 SentKit=-1;
+ UPROPERTY() TObjectPtr<UStaticMeshComponent> StandIn;  // remote body when the mannequin isn't installed
  void SetupLegs();
  void UpdateLegs(float Dt,const FRotator& Look);
  UPROPERTY() TArray<TObjectPtr<UAnimSequence>> GaitClips;

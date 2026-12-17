@@ -20,6 +20,8 @@
 #include "GameFramework/PlayerStart.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ZSNet.h"
+#include "Kismet/GameplayStatics.h"
 
 AZSMode::AZSMode(){
  PrimaryActorTick.bCanEverTick=true;
@@ -30,17 +32,70 @@ AZSMode::AZSMode(){
 void AZSMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage){
  Super::InitGame(MapName,Options,ErrorMessage);
  GetWorld()->SpawnActor<APlayerStart>(ZSArena::PlayerStart,FRotator::ZeroRotator);
+ // Hosting an online game: more starts around the map, so friends joining don't all appear on
+ // the same spot (the engine picks a free one at random).
+ if(UGameplayStatics::HasOption(Options,TEXT("listen"))){
+  GetWorld()->SpawnActor<APlayerStart>(DefenderSpawn(),FRotator::ZeroRotator);
+  for(int32 I=0;I<ZSArena::SentinelCount;++I)
+   GetWorld()->SpawnActor<APlayerStart>(ZSArena::SentinelStart(I)+FVector(0,0,20),FRotator::ZeroRotator);
+ }
 }
 
-void AZSMode::BeginSession(AZSRunner* InPlayer){
- Player=InPlayer;
+AZSMode* AZSMode::Find(const UObject* Ctx){
+ UWorld* W=Ctx?Ctx->GetWorld():nullptr;
+ if(!W) return nullptr;
+ if(AZSMode* M=W->GetAuthGameMode<AZSMode>()) return M;
+ if(W->GetNetMode()!=NM_Client) return nullptr;
+ for(TActorIterator<AZSMode> It(W);It;++It) return *It;
+ // Guest in an online game: make the local copy once.
+ FActorSpawnParameters P;
+ P.ObjectFlags|=RF_Transient;
+ P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ return W->SpawnActor<AZSMode>(AZSMode::StaticClass(),FTransform::Identity,P);
+}
+
+void AZSMode::PreInitializeComponents(){
+ // A game mode normally spawns the game state here. A guest already has the host's (it
+ // replicates), so the local copy must not make a second one.
+ if(GetWorld()&&GetWorld()->GetNetMode()==NM_Client){AActor::PreInitializeComponents(); return;}
+ Super::PreInitializeComponents();
+}
+
+// Called by the player on this machine (AZSRunner::Tick, once it knows it is the one you
+// control). Online, every machine builds the same level for itself: it isn't replicated.
+void AZSMode::BuildWorld(){
+ if(bBuilt) return;
+ bBuilt=true;
  ZSArena::Build(GetWorld(),Sentinels,&Allies);
  ZSRange::Build(GetWorld());
  BuildBarrierWalls();
  BuildBomb();
  GConfig->GetInt(TEXT("ZeroStrike"),TEXT("Rating"),RP,GGameUserSettingsIni);
+}
+
+void AZSMode::BeginSession(AZSRunner* InPlayer){
+ Player=InPlayer;
+ BuildWorld();
+ if(UZSNet::IsOnline(this)){StartOnline(); return;}
  ResetRound();
  ZSCapture::Begin(this);  // -ZSPlay / -ZSShots command-line options (ZSCapture.h)
+}
+
+// Online free-for-all: the bots aren't part of it (they only exist on one machine), the spawn
+// barriers stay open, and everyone starts with the rifle. Respawns are the host's job
+// (AZSRunner::ServerTick).
+void AZSMode::StartOnline(){
+ for(AZSSentinel* Bot:Sentinels) if(Bot) Bot->Destroy();
+ for(AZSSentinel* Bot:Allies) if(Bot) Bot->Destroy();
+ Sentinels.Reset(); Allies.Reset();
+ Play=EZSPlay::Online;
+ Warmup=false; Finish=0; Left=0; Clock=0;
+ bMenuOpen=false; ModeAge=0;
+ CloseBuy();
+ Econ.NewMatch();
+ SetBarrier(false);
+ if(BombActor) BombActor->SetActorHiddenInGame(true);
+ if(Player) Player->SetLoadout(true);
 }
 
 void AZSMode::StartMatch(){
@@ -62,7 +117,9 @@ void AZSMode::CloseMenu(){
 }
 
 void AZSMode::ChooseMode(EZSPlay NewPlay){
- if(NewPlay==EZSPlay::None) return;
+ if(NewPlay==EZSPlay::None||NewPlay==EZSPlay::Online) return;
+ // Picking a solo mode during an online game leaves it first (back to a solo game).
+ if(UZSNet::IsOnline(this)){if(UZSNet* Net=UZSNet::Get(this)) Net->Leave(); return;}
  Play=NewPlay;
  Warmup=false;
  bMenuOpen=false; ModeAge=0;
@@ -177,6 +234,7 @@ bool AZSMode::Purchase(int32 Item){
 }
 
 bool AZSMode::CanSentinelsAct() const {
+ if(Play==EZSPlay::Online) return false;
  return IsRoundLive()||(Play==EZSPlay::FreeRoam&&!bMenuOpen&&!bBuyOpen&&Player&&Player->HP>0);
 }
 
@@ -238,6 +296,7 @@ void AZSMode::Tick(float Dt){
  ZSCapture::Tick(this,Dt);
  MenuAge+=Dt; ModeAge+=Dt; BuyAge+=Dt;
  TickBomb(Dt);  // beep light and blast flash, also on the result screen
+ if(Play==EZSPlay::Online) return;  // online: nothing pauses, and players respawn themselves
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam){
   if(Player->HP<=0){
