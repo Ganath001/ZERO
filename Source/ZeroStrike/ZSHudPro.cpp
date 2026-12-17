@@ -397,6 +397,7 @@ void AZSHudPro::DrawHUD(){
  DrawVignettes(V);
  DrawSplitScreen(V,A);
  DrawSplitWorld(V,A);
+ DrawAllies(V,M);
  DrawMinimap(V,M);
  DrawTopStrip(V);
  DrawKillFeed(V);
@@ -686,6 +687,14 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   Ring(Q.X,Q.Y,0,4.5f*S,0,1,Alpha(Red,A),16);
  }
 
+ // Teammates: teal dots.
+ for(const AZSSentinel* Ally:M->Allies){
+  if(!Ally||Ally->IsDown()) continue;
+  const FVector2D Q=PV(WorldToPx(Ally->GetActorLocation()));
+  Ring(Q.X,Q.Y,0,5.5f*S,0,1,Alpha(Black,.7f),16);
+  Ring(Q.X,Q.Y,0,4*S,0,1,Teal,16);
+ }
+
  // Dropped bomb (your side's): amber. Planted bomb: a blinking red marker.
  if(V.Dropped&&V.Attack){
   const FVector2D Q=PV(WorldToPx(M->BombLocation()));
@@ -709,6 +718,19 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
  Quad(Tip,BR,Notch,BL,Black,Black,Black,Black);
  const FVector2D Tip2=Me+Dir(Yaw)*8*S, BL2=Me+Dir(Yaw+2.5f)*5.5f*S, BR2=Me+Dir(Yaw-2.5f)*5.5f*S;
  Quad(Tip2,BR2,Notch,BL2,FLinearColor::White,FLinearColor::White,FLinearColor::White,FLinearColor::White);
+}
+
+void AZSHudPro::DrawAllies(const FView& V,const AZSMode* M){
+ const float S=V.S;
+ for(const AZSSentinel* Ally:M->Allies){
+  if(!Ally||Ally->IsDown()) continue;
+  FVector2D Q;
+  if(!ToScreen(Ally->GetActorLocation()+FVector(0,0,125),Q)) continue;
+  const float D=(float)FVector::Dist(Ally->GetActorLocation(),V.Loc);
+  const float R=FMath::Lerp(6.f,3.5f,FMath::Clamp(D/3000.f,0.f,1.f))*S;
+  Diamond(Q.X,Q.Y,R+1.5f*S,Alpha(Black,.6f));
+  Diamond(Q.X,Q.Y,R,Alpha(Teal,.95f));
+ }
 }
 
 // ---------------------------------------------------------------------------------------------

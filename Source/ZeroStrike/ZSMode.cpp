@@ -18,6 +18,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 
 AZSMode::AZSMode(){
@@ -33,7 +34,7 @@ void AZSMode::InitGame(const FString& MapName, const FString& Options, FString& 
 
 void AZSMode::BeginSession(AZSRunner* InPlayer){
  Player=InPlayer;
- ZSArena::Build(GetWorld(),Sentinels);
+ ZSArena::Build(GetWorld(),Sentinels,&Allies);
  ZSRange::Build(GetWorld());
  BuildBarrierWalls();
  BuildBomb();
@@ -86,6 +87,7 @@ void AZSMode::ResetRound(){
  }
  if(Player) Player->ResetForRound();
  for(AZSSentinel* Bot:Sentinels) Bot->ResetForRound();
+ for(AZSSentinel* Bot:Allies) if(Bot) Bot->ResetForRound();
  Left=Sentinels.Num(); Clock=RoundSeconds; Finish=0; Attempts=Contacts=0;
  PlaceForMode();
  // The bomb: the player carries it when attacking, otherwise a random sentinel does and the
@@ -196,6 +198,29 @@ void AZSMode::PlaceForMode(){
   }
  }
  if(Play==EZSPlay::FreeRoam) Left=Sentinels.IsValidIndex(0)&&Sentinels[0]?1:0;
+
+ // Teammates: Competitive only, in the spawn room beside the player (four corners of the room,
+ // the player in the middle). The defender room is the attacker room turned round.
+ static constexpr ZSStillpointLayout::FPx Corner[]={{-28,-40},{27,-40},{-28,30},{27,30}};
+ const bool bAtk=PlayerAttacks();
+ const ZSStillpointLayout::FPx Home=bAtk?ZSStillpointLayout::SpawnAttack:ZSStillpointLayout::SpawnDefend;
+ const IConsoleVariable* AllyVar=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ai.Allies"));  // ZSTactics.cpp
+ const int32 Playing=FMath::Clamp(AllyVar?AllyVar->GetInt():4,0,Allies.Num());
+ for(int32 I=0;I<Allies.Num();++I){
+  AZSSentinel* Bot=Allies[I];
+  if(!Bot) continue;
+  if(Play!=EZSPlay::Competitive||I>=Playing){
+   Bot->Life=0;
+   Bot->SetActorEnableCollision(false);
+   Bot->GetRootComponent()->SetVisibility(false,true);
+   continue;
+  }
+  const ZSStillpointLayout::FPx C=Corner[I%UE_ARRAY_COUNT(Corner)];
+  const ZSStillpointLayout::FPx At=bAtk?ZSStillpointLayout::FPx{Home.X+C.X,Home.Y+C.Y}:ZSStillpointLayout::FPx{Home.X-C.X,Home.Y-C.Y};
+  float X,Y; FZSBomb::PxToWorld(At,X,Y);
+  Bot->SetActorLocation(FVector(X,Y,Bot->GetActorLocation().Z));
+  Bot->SetActorRotation(FRotator::ZeroRotator);
+ }
 }
 
 void AZSMode::OnSentinelDown(){
@@ -440,6 +465,13 @@ void AZSMode::NoteBotPlanting(AZSSentinel* Bot){
   PlantSeenAt=GetWorld()->GetTimeSeconds();
 }
 
+void AZSMode::NoteAllyDefusing(AZSSentinel* Ally){
+ if(!Ally||!Ally->bAlly||Ally->IsDown()||!Bomb.IsPlanted()||PlayerAttacks()) return;
+ if(FVector::Dist2D(Ally->GetActorLocation(),BombLocation())>FZSBomb::DefuseReach) return;
+ Defuser=Ally; bPlayerDefusing=false;
+ DefuseSeenAt=GetWorld()->GetTimeSeconds();
+}
+
 bool AZSMode::IsDefusing() const {
  if(!Bomb.IsPlanted()||GetWorld()->GetTimeSeconds()-DefuseSeenAt>=.15) return false;
  return bPlayerDefusing?(Player&&Player->HP>0):(Defuser&&!Defuser->IsDown());
@@ -472,6 +504,9 @@ void AZSMode::Detonate(){
  }
  if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius) Player->HP=0;
  for(AZSSentinel* Bot:Sentinels)
+  if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
+   Bot->TakeShot(1000,Bot->GetActorLocation(),false);
+ for(AZSSentinel* Bot:Allies)
   if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
    Bot->TakeShot(1000,Bot->GetActorLocation(),false);
 }

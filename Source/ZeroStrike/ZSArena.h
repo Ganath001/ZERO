@@ -19,7 +19,9 @@ namespace ZSArena {
 
  // Builds walls, cover, lights, the light rig and markings, and spawns the sentinels.
  // Also spawns floor markers tagged ZS.SiteA and ZS.SiteB at the two site centres.
- void Build(UWorld* World, TArray<TObjectPtr<AZSSentinel>>& OutSentinels);
+ // OutAllies (optional): AllyCount teammate bots for the player, built the same way.
+ void Build(UWorld* World, TArray<TObjectPtr<AZSSentinel>>& OutSentinels, TArray<TObjectPtr<AZSSentinel>>* OutAllies=nullptr);
+ inline constexpr int32 AllyCount=4;
 
  // Walking route from From to To around walls and cover, as world points (Z kept from From).
  // The last point is To. Returns false if there is no route. Costs about a millisecond:

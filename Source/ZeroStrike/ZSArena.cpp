@@ -572,7 +572,7 @@ bool ZSArena::IsWalkableLine(const FVector& From, const FVector& To){
  return FZSNav::Clear(ToPixel(From),ToPixel(To));
 }
 
-void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
+void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels, TArray<TObjectPtr<AZSSentinel>>* OutAllies){
  using namespace ZSStillpointLayout; using namespace ZSStillpoint;
  FBuilder B;
  B.W=W;
@@ -860,6 +860,16 @@ void ZSArena::Build(UWorld* W, TArray<TObjectPtr<AZSSentinel>>& OutSentinels){
   Bot->Index=I;
   OutSentinels.Add(Bot);
   auto* V=B.Box(TEXT("Visor"),FVector(-28,0,148),FVector(8,65,22),0,0xffbf37,false);
+  V->AttachToActor(Bot,FAttachmentTransformRules::KeepWorldTransform);
+  if(!Bot->HasActorBegunPlay()) Bot->DispatchBeginPlay();
+ }
+ // Teammates: the same body with a teal visor. AZSMode::PlaceForMode puts them beside the player.
+ if(OutAllies) for(int32 I=0;I<AllyCount;I++){
+  auto* Bot=B.Box<AZSSentinel>(TEXT("Ally"),FVector(0,0,85),FVector(55,75,170),0,0x2a8f84);
+  Bot->Index=SentinelCount+I;
+  Bot->bAlly=true;
+  OutAllies->Add(Bot);
+  auto* V=B.Box(TEXT("Visor"),FVector(-28,0,148),FVector(8,65,22),0,0x35f2d2,false);
   V->AttachToActor(Bot,FAttachmentTransformRules::KeepWorldTransform);
   if(!Bot->HasActorBegunPlay()) Bot->DispatchBeginPlay();
  }

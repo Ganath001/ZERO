@@ -79,6 +79,8 @@ public:
  // carries the bomb on a site).
  void NoteDefusing(AZSSentinel* Bot);
  void NoteBotPlanting(AZSSentinel* Bot);
+ // Called every frame by one of the player's teammates defusing the sentinels' bomb.
+ void NoteAllyDefusing(AZSSentinel* Ally);
  bool IsDefusing() const;
  bool IsPlayerDefusing() const {return IsDefusing()&&bPlayerDefusing;}
  bool PlayerCarries() const {return Bomb.State==EZSBomb::Carried&&Bomb.Carrier<0&&PlayerAttacks();}
@@ -94,6 +96,8 @@ public:
 
  UPROPERTY() TObjectPtr<AZSRunner> Player;
  UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Sentinels;
+ // The player's teammates (Competitive only; zs.ai.Allies sets how many play, 0 for none).
+ UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Allies;
  // Invisible walls along the spawn barriers, solid only during the buy phase.
  UPROPERTY() TArray<TObjectPtr<AActor>> BarrierWalls;
 

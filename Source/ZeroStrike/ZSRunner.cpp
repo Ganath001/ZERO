@@ -400,7 +400,7 @@ void AZSRunner::Tick(float Dt){
   if(bHit){
    if(!Fx||!Fx->HasSprites()) ShowTracer(Muzzle,H.ImpactPoint);  // the old rod, until the effect materials exist
    if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
-   if(auto* Bot=Cast<AZSSentinel>(H.GetActor())){
+   if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly){  // teammates: no friendly fire, the bullet just stops
     Mode->Contacts++; HitFlash=.14f;
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup,Aimed);
     ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);

@@ -302,13 +302,14 @@ void AZSSentinel::Tick(float Dt){
  if(!bBodyTried){
   bBodyTried=true;
   BuildBody();
-  UZSSplit::Attach(this);
+  if(!bAlly) UZSSplit::Attach(this);  // teammates don't body swap
   // Free Roam can hide a slot before its visual components exist.
   // Reapply visibility to the newly attached meshes on this first tick.
   if(IsDown()) GetRootComponent()->SetVisibility(false,true);
  }
  AnimateBody(Dt);
  if(UZSTactics::Drive(this,Dt)) return;  // advanced AI (ZSTactics); zs.ai.Advanced 0 falls through to the basic bot below
+ if(bAlly) return;  // teammates need the advanced AI
  UWorld* W=GetWorld();
  auto* Mode=W->GetAuthGameMode<AZSMode>();
  if(!Mode||!Mode->CanSentinelsAct()||!Mode->Player||IsDown()) return;

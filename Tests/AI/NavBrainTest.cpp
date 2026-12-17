@@ -122,6 +122,17 @@ static int BrainTests(){
  float Snap=FZSBotMind::HitChance(500,0,0,0,.5f,false), Flinch=FZSBotMind::HitChance(500,0,0,1,.5f,true);
  CHECK(Near>Far&&Near>Moving&&Near>Running&&Near>Snap&&Near>Flinch);
  CHECK(FZSBotMind::HitChance(1e6f,1e6f,1e6f,0,0,true)>=.03f&&FZSBotMind::HitChance(0,0,0,9,1,false)<=.95f);
+ // Bursts: rounds a rifle-rate gap apart, then a longer pause; longer bursts up close.
+ FZSBotMind Bu; Bu.Reset(EZSBotRole::Anchor,11);
+ for(int I=0;I<20;I++) Bu.Tick(.05f,true);
+ CHECK(Bu.TryFire(500)); CHECK(Bu.BurstLeft>=3); CHECK(Bu.FireWait<.12f); CHECK(Bu.Settling());
+ int Rounds=1; while(Bu.BurstLeft>0){Bu.Tick(Bu.FireWait,true); CHECK(Bu.TryFire(500)); Rounds++;}
+ CHECK(Rounds>=4&&Bu.ShotInBurst==Rounds-1&&Bu.FireWait>.15f);
+ // Aim model: head odds fall with range and recoil; a hit anywhere is likely up close once settled.
+ FZSShotOdds O5=FZSBotMind::ShotOdds(500,0,0,1,.65f,false,0,true), O25=FZSBotMind::ShotOdds(2500,0,0,1,.65f,false,0,true);
+ FZSShotOdds Kick=FZSBotMind::ShotOdds(1000,0,0,1,.65f,false,5,true), Calm=FZSBotMind::ShotOdds(1000,0,0,1,.65f,false,0,true);
+ CHECK(O5.Hit()>.85f&&O5.Head>O25.Head&&O5.Hit()>O25.Hit()&&Kick.Hit()<Calm.Hit());
+ std::printf("Bot rounds land: %.0f%% (%.0f%% head) at 5 m, %.0f%% (%.0f%% head) at 25 m, settled\n",O5.Hit()*100,O5.Head*100,O25.Hit()*100,O25.Head*100);
  // Higher skill reacts faster.
  FZSBotTuning Lo,Hi; Lo.Skill=0; Hi.Skill=1; CHECK(Hi.Reaction(.5f)<Lo.Reaction(.5f));
  std::printf("Typical hit chance: %.0f%% at 5 m, %.0f%% at 25 m, %.0f%% at 5 m on a sprinting target\n",Near*100,Far*100,Moving*100);

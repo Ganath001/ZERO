@@ -97,6 +97,8 @@ private:
  void DrawVignettes(const FView& V);
  void DrawTopStrip(const FView& V);
  void DrawMinimap(const FView& V, const AZSMode* M);
+ // Teammates: a teal diamond over each one's head (in view) and a teal dot on the minimap.
+ void DrawAllies(const FView& V, const AZSMode* M);
  void DrawKillFeed(const FView& V);
  void DrawVitals(const FView& V);
  void DrawAbilities(const FView& V);
