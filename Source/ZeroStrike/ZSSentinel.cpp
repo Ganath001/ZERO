@@ -169,6 +169,8 @@ bool AZSSentinel::BuildSkeletal(){
  Soldier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  Soldier->SetAnimationMode(EAnimationMode::AnimationSingleNode);
  Soldier->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+ // Far or small on screen: animate at a lower rate (the engine's update rate optimisation).
+ Soldier->bEnableUpdateRateOptimizations=true;
  // Size: mannequins are about 180 cm, but scale from the mesh so any soldier fits.
  const FBoxSphereBounds B=Model->GetBounds();
  const float H=FMath::Max(1.f,(float)B.BoxExtent.Z*2);
@@ -286,6 +288,7 @@ void AZSSentinel::AnimateBody(float Dt){
  else GaitVelocity+=((Displacement/FMath::Max(Dt,.001f))-GaitVelocity)*(1.f-FMath::Exp(-18.f*Dt));
  LastPos=Pos;
  if(Soldier){AnimateSkeletal(Dt,Speed); return;}
+ if(IsDown()) return;  // hidden until the next round: nothing to pose
  AnimTime+=Dt;
  Stride=FMath::FInterpTo(Stride,FMath::Clamp(Speed/300.f,0.f,1.f),Dt,6.f);
  Phase+=Dt*Speed*.035f;

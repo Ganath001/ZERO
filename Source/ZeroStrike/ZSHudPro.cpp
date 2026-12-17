@@ -35,6 +35,8 @@
 #include "ZSBuyMenu.h"
 #include "ZSRender.h"
 #include "Misc/App.h"
+#include "RenderCore.h"
+#include "RHI.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -43,6 +45,8 @@
 #include "UnrealClient.h"
 #include "GameFramework/GameUserSettings.h"
 
+// HUD size on top of the resolution scaling (1 = default). Console: zs.ui.HudScale 0.8
+static TAutoConsoleVariable<float> CVarHudScale(TEXT("zs.ui.HudScale"),1.f,TEXT("HUD size, 0.6-1.4 (1 = default)."),ECVF_Default);
 static int32 ReadAimCrosshair(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.Crosshair")); return Var->GetInt();}
 static int32 ReadAimLength(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairLength")); return Var->GetInt();}
 static int32 ReadAimGap(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairGap")); return Var->GetInt();}
@@ -403,7 +407,7 @@ void AZSHudPro::DrawHUD(){
 
  FView V;
  V.W=Canvas->ClipX; V.H=Canvas->ClipY; V.CX=V.W/2; V.CY=V.H/2;
- V.S=FMath::Clamp(FMath::Min(V.W/1920.f,V.H/1080.f)*.82f,.3f,4.f);
+ V.S=FMath::Clamp(FMath::Min(V.W/1920.f,V.H/1080.f)*.82f*FMath::Clamp(CVarHudScale.GetValueOnGameThread(),.6f,1.4f),.3f,4.f);
  V.Dt=FMath::Min(GetWorld()->GetDeltaSeconds(),.1f); V.T=GetWorld()->GetTimeSeconds();
  V.Warmup=M->Warmup; V.Live=M->IsRoundLive(); V.Result=M->IsShowingResult();
  V.Clock=M->Clock; V.Left=M->Left; V.Total=M->Sentinels.Num(); V.RP=M->RP;
@@ -487,9 +491,29 @@ void AZSHudPro::DrawFps(const FView& V){
  const UZSGraphics* G=GetGameInstance()?GetGameInstance()->GetSubsystem<UZSGraphics>():nullptr;
  if(!G||!G->GetShowFps()) return;
  FpsTime+=FApp::GetDeltaTime(); ++FpsFrames;
- if(FpsTime>=.5f){FpsShown=FpsFrames/FpsTime; MsShown=1000.f*FpsTime/FpsFrames; FpsTime=0; FpsFrames=0;}
+ // Where the frame goes, the same numbers as "stat unit": game thread (gameplay, bots, HUD),
+ // render thread (draw calls) and GPU. The slowest of the three sets the frame rate.
+ GameMsSum+=FPlatformTime::ToMilliseconds(GGameThreadTime);
+ DrawMsSum+=FPlatformTime::ToMilliseconds(GRenderThreadTime);
+ GpuMsSum+=FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+ if(FpsTime>=.5f){
+  FpsShown=FpsFrames/FpsTime; MsShown=1000.f*FpsTime/FpsFrames;
+  GameMs=GameMsSum/FpsFrames; DrawMs=DrawMsSum/FpsFrames; GpuMs=GpuMsSum/FpsFrames;
+  FpsTime=0; FpsFrames=0; GameMsSum=DrawMsSum=GpuMsSum=0;
+ }
  const FLinearColor C=FpsShown>=110?Teal:FpsShown>=55?Bone:Red;
- Text(FString::Printf(TEXT("%d FPS   %.1f MS"),FMath::RoundToInt(FpsShown),MsShown),40*V.S,368*V.S,13*V.S,C,EAlign::Left,true);
+ const float X=40*V.S, Y=368*V.S;
+ Text(FString::Printf(TEXT("%d FPS   %.1f MS"),FMath::RoundToInt(FpsShown),MsShown),X,Y,13*V.S,C,EAlign::Left,true);
+ // Second line: the three timings, the one holding the frame rate back in amber.
+ const float Worst=FMath::Max3(GameMs,DrawMs,GpuMs);
+ auto Part=[&](const TCHAR* Label,float Ms,float At){
+  const bool Limit=Ms>0&&Ms>=Worst&&MsShown>7.f;  // only worth flagging below ~140 fps
+  return float(At+Text(FString::Printf(TEXT("%s %.1f"),Label,Ms),At,Y+17*V.S,11*V.S,Limit?Amber:Alpha(Bone,.7f),EAlign::Left,true).X+12*V.S);
+ };
+ float At=X;
+ At=Part(TEXT("CPU"),GameMs,At);
+ At=Part(TEXT("DRAW"),DrawMs,At);
+ if(GpuMs>0) Part(TEXT("GPU"),GpuMs,At);
 }
 
 void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
