@@ -1,4 +1,5 @@
 #include "ZSBuyMenu.h"
+#include "ZSMenu.h"
 #include "ZSMode.h"
 #include "ZSRunner.h"
 #include "ZSWeapons.h"
@@ -21,8 +22,8 @@
 
 namespace {
 const FLinearColor Bone(.93f,.91f,.87f,1), Dim(.93f,.91f,.87f,.55f), Faint(.93f,.91f,.87f,.3f);
-const FLinearColor Red(1,.27f,.33f,1), Teal(.2f,.95f,.78f,1), Gold(1,.62f,.2f,1), ShieldBlue(.45f,.75f,1,1);
-const FLinearColor Ink(.02f,.035f,.05f,1);
+const FLinearColor Red(1,.25f,.27f,1), Teal(.22f,.92f,.8f,1), Gold(1,.76f,.26f,1), ShieldBlue(.45f,.75f,1,1);
+const FLinearColor Ink(.035f,.04f,.05f,1);
 
 FSlateFontInfo BuyFont(int32 Size,const ANSICHAR* Face="Bold",int32 Spacing=0){
  FSlateFontInfo F=FCoreStyle::GetDefaultFontStyle(Face,Size);
@@ -118,16 +119,17 @@ private:
 
 void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMode){
  Mode=InMode;
- CardStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.04f),6,FLinearColor(1,1,1,.09f),1.f));
- CardStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.1f),6,FLinearColor(Gold.R,Gold.G,Gold.B,.85f),1.5f));
- CardStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(Gold.R,Gold.G,Gold.B,.22f),6,FLinearColor(Gold.R,Gold.G,Gold.B,.9f),1.5f));
- CardStyle.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.02f),6,FLinearColor(1,1,1,.05f),1.f));
+ CardStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor(.06f,.065f,.075f,.78f),12,FLinearColor(1,1,1,.1f),1.f));
+ CardStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(.2f,.15f,.05f,.82f),12,FLinearColor(Gold.R,Gold.G,Gold.B,.9f),1.5f));
+ CardStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(.28f,.21f,.07f,.88f),12,FLinearColor(Gold.R,Gold.G,Gold.B,1),1.5f));
+ CardStyle.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(.04f,.045f,.05f,.6f),12,FLinearColor(1,1,1,.05f),1.f));
  CardStyle.SetNormalPadding(FMargin(0)); CardStyle.SetPressedPadding(FMargin(0,1,0,0));
  CardStyle.SetNormalForeground(FSlateColor(Bone)); CardStyle.SetHoveredForeground(FSlateColor(FLinearColor::White));
  CardStyle.SetPressedForeground(FSlateColor(FLinearColor::White)); CardStyle.SetDisabledForeground(FSlateColor(Faint));
  CloseStyle=CardStyle;
- CloseStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.1f),6,FLinearColor(1,1,1,.5f),1.5f));
- CloseStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.16f),6,FLinearColor(1,1,1,.5f),1.5f));
+ CloseStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor(.06f,.065f,.075f,.85f),24,FLinearColor(1,1,1,.14f),1.f));
+ CloseStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(.12f,.125f,.135f,.9f),24,FLinearColor(1,1,1,.5f),1.5f));
+ CloseStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(.16f,.165f,.175f,.92f),24,FLinearColor(1,1,1,.5f),1.5f));
 
  // Header: title, phase and timer on the left; credits on the right.
  TSharedRef<SWidget> Header=SNew(SHorizontalBox)
@@ -148,13 +150,15 @@ void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMo
    ]
   ]
   +SHorizontalBox::Slot().FillWidth(1)[SNew(SSpacer)]
-  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0,0,28,0)
+  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,20,0)
   [
-   SNew(SVerticalBox)
-   +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[SNew(STextBlock).Text(LOCTEXT("Credits","CREDITS")).Font(BuyFont(10,"Bold",300)).ColorAndOpacity(Dim)]
-   +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+   SNew(SBorder).BorderImage(ZSUi::Round(FLinearColor(Gold.R,Gold.G,Gold.B,.12f),30,FLinearColor(Gold.R,Gold.G,Gold.B,.7f),1.f)).Padding(FMargin(26,6,30,6))
    [
-    SNew(STextBlock).Font(BuyFont(36,"Bold",40)).ColorAndOpacity(Gold)
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,16,0)[SNew(STextBlock).Text(LOCTEXT("Credits","CREDITS")).Font(BuyFont(11,"Bold",250)).ColorAndOpacity(Dim)]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+   [
+    SNew(STextBlock).Font(BuyFont(30,"Bold",40)).ColorAndOpacity(Gold)
     .Text_Lambda([this]{
       const AZSMode* M=Mode.Get();
       if(!M) return FText::GetEmpty();
@@ -166,14 +170,15 @@ void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMo
       return Money(FMath::RoundToInt(ShownCredits));
      })
    ]
+   ]
   ]
-  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
+  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
   [
    SNew(SBox).WidthOverride(48).HeightOverride(48)
    [
     SNew(SButton).ButtonStyle(&CloseStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
     .OnClicked_Lambda([this]{return Close();})
-    [SNew(STextBlock).Text(LOCTEXT("X","X")).Font(BuyFont(16,"Bold")).ColorAndOpacity(FSlateColor::UseForeground())]
+    [ZSUi::Icon(ZSUi::EIcon::Close,FSlateColor::UseForeground(),22,2.5f)]
    ]
   ];
 
@@ -198,9 +203,12 @@ void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMo
     SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBorder")).Padding(0)
     .ColorAndOpacity_Lambda([this]{return FLinearColor(1,1,1,EaseOut(Intro.GetSequenceTime()/.22f));})
     [
-     SNew(SBackgroundBlur).BlurStrength(14).Padding(FMargin(0))
+     SNew(SBackgroundBlur).BlurStrength(14).CornerRadius(FVector4(18,18,18,18)).Padding(FMargin(0))
      [
-      SNew(SBorder).BorderImage(&White).BorderBackgroundColor(FLinearColor(Ink.R,Ink.G,Ink.B,.86f)).Padding(FMargin(48,40,48,32))
+      SNew(SOverlay)
+      +SOverlay::Slot()
+      [
+      SNew(SBorder).BorderImage(ZSUi::Round(FLinearColor(Ink.R,Ink.G,Ink.B,.86f),18,FLinearColor(1,1,1,.1f),1.f)).Padding(FMargin(48,40,48,32))
       [
        SNew(SVerticalBox)
        +SVerticalBox::Slot().AutoHeight()[Header]
@@ -216,9 +224,11 @@ void SZSBuyMenu::Construct(const FArguments& InArgs,TWeakObjectPtr<AZSMode> InMo
        +SVerticalBox::Slot().AutoHeight().Padding(0,26,0,0)
        [
         SNew(STextBlock).Font(BuyFont(10,"Regular",150)).ColorAndOpacity(FLinearColor(1,1,1,.4f))
-        .Text(LOCTEXT("Keys","CLICK TO BUY   -   B / ESC CLOSE   -   F READY UP   -   DIE AND YOU LOSE WHAT YOU BOUGHT"))
+        .Text(LOCTEXT("Keys","CLICK TO BUY   \u2022   B / ESC CLOSE   \u2022   F READY UP   \u2022   DIE AND YOU LOSE WHAT YOU BOUGHT"))
        ]
       ]
+      ]
+      +SOverlay::Slot()[ZSUi::Shine(18)]
      ]
     ]
    ]
@@ -236,7 +246,12 @@ float SZSBuyMenu::CardIn(int32 Order) const{
 
 TSharedRef<SWidget> SZSBuyMenu::Column(const FText& Title,std::initializer_list<int32> Items){
  TSharedRef<SVerticalBox> Box=SNew(SVerticalBox)
-  +SVerticalBox::Slot().AutoHeight().Padding(2,0,0,12)[SNew(STextBlock).Text(Title).Font(BuyFont(11,"Bold",300)).ColorAndOpacity(Dim)];
+  +SVerticalBox::Slot().AutoHeight().Padding(2,0,0,12)
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(18).HeightOverride(2)[SNew(SImage).Image(ZSUi::Round(Gold,1))]]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10,0,0,0)[SNew(STextBlock).Text(Title).Font(BuyFont(12,"Bold",300)).ColorAndOpacity(Dim)]
+  ];
  for(int32 Item:Items) Box->AddSlot().AutoHeight().Padding(0,0,0,12)[Card(Item)];
  return Box;
 }
@@ -266,9 +281,9 @@ TSharedRef<SWidget> SZSBuyMenu::Card(int32 Item){
      return FReply::Handled();
     })
    [
-    SNew(SHorizontalBox)
-    +SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(4)[SNew(SImage).Image(&White).ColorAndOpacity(Accent)]]
-    +SHorizontalBox::Slot().FillWidth(1).Padding(18,12,16,14)
+    SNew(SVerticalBox)
+    +SVerticalBox::Slot().AutoHeight().Padding(18,1,18,0)[SNew(SBox).HeightOverride(2)[SNew(SImage).Image(ZSUi::Round(FLinearColor(Accent.R,Accent.G,Accent.B,.7f),1))]]
+    +SVerticalBox::Slot().FillHeight(1).Padding(18,10,16,12)
     [
      SNew(SVerticalBox)
      +SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
@@ -293,9 +308,17 @@ TSharedRef<SWidget> SZSBuyMenu::Card(int32 Item){
       SNew(STextBlock).Text(Detail(Item)).Font(BuyFont(9,"Regular",60)).ColorAndOpacity(Dim)
      ]
      +SVerticalBox::Slot().FillHeight(1)[SNew(SSpacer)]
-     +SVerticalBox::Slot().AutoHeight()
+     +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
      [
-      SNew(STextBlock).Font(BuyFont(15,"Bold",40))
+      SNew(SBorder).Padding(FMargin(14,3,14,3))
+      .BorderImage_Lambda([this,Item,Owned]{
+        const AZSMode* M=Mode.Get();
+        if(Owned()) return ZSUi::Round(FLinearColor(Teal.R,Teal.G,Teal.B,.14f),14,FLinearColor(Teal.R,Teal.G,Teal.B,.6f),1.f);
+        return M&&M->CanAfford(Item)?ZSUi::Round(FLinearColor(Gold.R,Gold.G,Gold.B,.12f),14,FLinearColor(Gold.R,Gold.G,Gold.B,.6f),1.f)
+                                    :ZSUi::Round(FLinearColor(Red.R,Red.G,Red.B,.12f),14,FLinearColor(Red.R,Red.G,Red.B,.55f),1.f);
+       })
+      [
+      SNew(STextBlock).Font(BuyFont(14,"Bold",40))
       .Text_Lambda([this,Item,Owned]{
         const AZSMode* M=Mode.Get();
         if(Owned()) return LOCTEXT("Owned","OWNED");
@@ -307,10 +330,12 @@ TSharedRef<SWidget> SZSBuyMenu::Card(int32 Item){
         if(Owned()) return FSlateColor(Teal);
         return FSlateColor(M&&M->CanAfford(Item)?Gold:Red);
        })
+      ]
      ]
     ]
    ]
   ]
+  +SOverlay::Slot()[ZSUi::Shine(12)]
   // Purchase flash: a teal glow that fades out over half a second.
   +SOverlay::Slot()
   [

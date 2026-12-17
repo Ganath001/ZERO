@@ -3,11 +3,12 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateTypes.h"
 #include "Brushes/SlateColorBrush.h"
+#include "ZSMenu.h"
 
 class SVerticalBox;
 
-// Settings page, opened from the main menu (SZSMenu, SETTINGS). Same clean Slate look as the
-// main and buy menus: everything takes the mouse, nothing is angled.
+// Settings page, opened from the main menu (SZSMenu, SETTINGS). Glass look shared with the main
+// and buy menus (ZSUi in ZSMenu.h): GRAPHICS and CONTROLS panels side by side, all mouse-driven.
 //
 // GRAPHICS: window mode, resolution (every mode the monitor reports, up to 4K and beyond),
 //  frame rate limit (30 to 360 or unlimited), VSync, FPS counter, quality preset
@@ -54,14 +55,15 @@ public:
  virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
- // One row: label and hint on the left, "<  value  >" stepper on the right. Clicking the
- // value steps forward too. Step(+1/-1) changes the pending state.
- TSharedRef<SWidget> StepRow(const FText& Label, const FText& Hint, TFunction<FText()> Value, TFunction<void(int32)> Step, TFunction<bool()> Enabled=nullptr);
- TSharedRef<SWidget> SliderRow(const FText& Label, const FText& Hint, float Min, float Max, float StepSize, TFunction<float()> Get, TFunction<void(float)> Set, TFunction<FText()> Value);
- TSharedRef<SWidget> Section(const FText& Title);
- TSharedRef<SWidget> TabButton(int32 Index, const FText& Label);
- TSharedRef<SWidget> GraphicsTab();
- TSharedRef<SWidget> ControlsTab();
+ // Layout pieces (see ZSSettings.cpp). A value box steps forward when clicked and has small
+ // left / right arrows; Step(+1/-1) changes the pending state.
+ TSharedRef<SWidget> PanelHeader(ZSUi::EIcon Glyph, const FText& Title);
+ TSharedRef<SWidget> Row(const FText& Label, TSharedRef<SWidget> Control, float ControlWidth=320);
+ TSharedRef<SWidget> ValueBox(TFunction<FText()> Value, TFunction<void(int32)> Step, TFunction<bool()> Enabled=nullptr,
+                              TFunction<FSlateColor()> Color=nullptr, TSharedPtr<SWidget> Lead=nullptr, float Height=50);
+ TSharedRef<SWidget> Slider(float Min, float Max, float StepSize, TFunction<float()> Get, TFunction<void(float)> Set, TFunction<FText()> Value, float ValueWidth);
+ TSharedRef<SWidget> GraphicsPanel();
+ TSharedRef<SWidget> ControlsPanel();
  void FindResolutions();
  void StepResolution(int32 Dir);
  void SetPreset(int32 P);
@@ -73,9 +75,8 @@ private:
  TFunction<void()> OnBack;
  FZSSettingsState Pending, Saved;
  TArray<FIntPoint> Resolutions;
- int32 Tab=0;
 
- FButtonStyle ArrowStyle, ValueStyle, PrimaryStyle, QuietStyle, TabStyle;
+ FButtonStyle ArrowStyle, ValueStyle, PrimaryStyle, BackStyle, QuietStyle;
  FSliderStyle SliderStyle;
  FSlateColorBrush White=FSlateColorBrush(FLinearColor::White);
 };

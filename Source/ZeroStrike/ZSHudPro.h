@@ -69,7 +69,22 @@ private:
  FVector2D Measure(const FString& Str, const FSlateFontInfo& F) const;
  FVector2D Text(const FString& Str, float X, float Y, float Size, const FLinearColor& C, EAlign Align=EAlign::Left, bool Bold=true, float Shadow=.55f);
  void Quad(FVector2D A, FVector2D B, FVector2D C, FVector2D D, FLinearColor CA, FLinearColor CB, FLinearColor CC, FLinearColor CD);
- void Panel(float X, float Y, float W, float H, float Skew, FLinearColor Top, FLinearColor Bottom);
+ // Glass kit (see ZSHudPro.cpp): rounded or chamfered panels with a soft top highlight and a
+ // thin edge, pills, pill bars, gun silhouettes and badges. Radii run clockwise from top-left;
+ // a negative radius cuts that corner at 45 degrees.
+ struct FRadii {float TL=0,TR=0,BR=0,BL=0;};
+ void Shape(TArray<FVector2D>& Out, float X, float Y, float W, float H, FRadii R) const;
+ void FillShape(const TArray<FVector2D>& P, float Y, float H, FLinearColor Top, FLinearColor Bottom, float Shine);
+ void StrokeShape(const TArray<FVector2D>& Outer, const TArray<FVector2D>& Inner, float Y, float H, FLinearColor C, float BottomFade);
+ void Panel(float X, float Y, float W, float H, FRadii R, FLinearColor Fill, FLinearColor Edge, float Shine=.07f);
+ void Panel(float X, float Y, float W, float H, float R, FLinearColor Fill, FLinearColor Edge, float Shine=.07f);
+ void Pill(float X, float Y, float W, float H, FLinearColor Fill, FLinearColor Edge, float Shine=.07f);
+ void PillBar(float X, float Y, float W, float H, float Frac, FLinearColor Back, FLinearColor Front);
+ void Poly(const TArray<FVector2D>& P, FLinearColor C);
+ void GunGlyph(int32 Id, float X, float Y, float W, float H, FLinearColor C);
+ void TeamMark(float X, float Y, float R, float T, FLinearColor C);
+ void Crest(float X, float Y, float R, FLinearColor Fill, FLinearColor Edge);
+ float Px=1;  // UI scale (1 at 1080p), for edge thickness
  void HGrad(float X, float Y, float W, float H, FLinearColor L, FLinearColor R);
  void Diamond(float X, float Y, float R, FLinearColor C);
  void Ring(float X, float Y, float R0, float R1, float From, float Frac, FLinearColor C, int32 Segments=48);
@@ -112,7 +127,7 @@ private:
  float KillPulse=0, StreakTimer=0; int32 Streak=0, RoundKills=0;
  TArray<bool> WasDown;
  TArray<float> Spotted;  // seconds left showing each sentinel on the minimap
- struct FFeed {FString Victim; FString Weapon; float Age=0;};
+ struct FFeed {FString Victim; FString Weapon; int32 WeaponId=0; float Age=0;};
  TArray<FFeed> Feed;
  bool PrevLive=false, PrevResult=false, bDark=false;
  float RoundAge=99, ResultAge=99;
