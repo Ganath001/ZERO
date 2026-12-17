@@ -22,8 +22,8 @@ AZSNetMatch::AZSNetMatch(){
  RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
-void AZSNetMatch::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const {
- Super::GetLifetimeReplicatedProps(Out);
+void AZSNetMatch::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
+ Super::GetLifetimeReplicatedProps(OutLifetimeProps);
  DOREPLIFETIME(AZSNetMatch,bTeams);
  DOREPLIFETIME(AZSNetMatch,Score);
  DOREPLIFETIME(AZSNetMatch,OverFor);

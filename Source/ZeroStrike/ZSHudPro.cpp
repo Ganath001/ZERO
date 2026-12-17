@@ -37,10 +37,18 @@
 #include "Misc/App.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
-#include "Widgets/SWeakWidget.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Engine/Console.h"
+#include "UnrealClient.h"
+#include "GameFramework/GameUserSettings.h"
 
-static TAutoConsoleVariable<int32> CVarCrosshair(TEXT("zs.ui.Crosshair"),0,
- TEXT("Crosshair colour: 0 white, 1 cyan, 2 yellow, 3 red."));
+static int32 ReadAimCrosshair(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.Crosshair")); return Var->GetInt();}
+static int32 ReadAimLength(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairLength")); return Var->GetInt();}
+static int32 ReadAimGap(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairGap")); return Var->GetInt();}
+static int32 ReadAimOutline(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairOutline")); return Var->GetInt();}
+static int32 ReadAimDynamic(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairDynamic")); return Var->GetInt();}
+static int32 ReadAimDot(){static auto* Var=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ui.CrosshairDot")); return Var->GetInt();}
 
 namespace {
 // Palette. Ink panels, bone text, teal for you, red for them, the game's own gold for the
@@ -115,6 +123,24 @@ const TCHAR* SiteName(int32 Zone){return Zone==1?TEXT("A"):Zone==2?TEXT("B"):TEX
 
 void AZSHudPro::BeginPlay(){
  Super::BeginPlay();
+ // Repair old saved display sizes once in standalone, preserving explicit launch overrides.
+ if(GetWorld()->WorldType==EWorldType::Game && GEngine &&
+    !FParse::Param(FCommandLine::Get(),TEXT("windowed")) &&
+    !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")) &&
+    !FCString::Stristr(FCommandLine::Get(),TEXT("ResX="))){
+  if(UGameUserSettings* Settings=GEngine->GetGameUserSettings()){
+   const FIntPoint Desktop=Settings->GetDesktopResolution();
+   const FIntPoint Saved=Settings->GetScreenResolution();
+   const bool Windowed=Settings->GetFullscreenMode()==EWindowMode::Windowed;
+   if(Desktop.X>0 && Desktop.Y>0 && (Windowed ? (Saved.X<1024||Saved.Y<576) : Saved!=Desktop)){
+    if(Windowed) Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+    Settings->SetScreenResolution(Desktop);
+    Settings->ApplyResolutionSettings(false);
+    Settings->ConfirmVideoMode();
+    Settings->SaveSettings();
+   }
+  }
+ }
  // The runtime Roboto composite font (UMG's default) draws crisp at any size, unlike the
  // engine's small cached bitmap fonts. Falls back to the large engine font if missing.
  Roboto=LoadObject<UFont>(nullptr,TEXT("/Engine/EngineFonts/Roboto.Roboto"));
@@ -377,9 +403,7 @@ void AZSHudPro::DrawHUD(){
 
  FView V;
  V.W=Canvas->ClipX; V.H=Canvas->ClipY; V.CX=V.W/2; V.CY=V.H/2;
- // Everything was a size too big on a 1080p screen (health bar, weapon panel): 82% of the
- // original layout, still scaling with the screen height.
- V.S=FMath::Clamp(V.H/1080.f,.6f,2.5f)*.82f;
+ V.S=FMath::Clamp(FMath::Min(V.W/1920.f,V.H/1080.f)*.82f,.3f,4.f);
  V.Dt=FMath::Min(GetWorld()->GetDeltaSeconds(),.1f); V.T=GetWorld()->GetTimeSeconds();
  V.Warmup=M->Warmup; V.Live=M->IsRoundLive(); V.Result=M->IsShowingResult();
  V.Clock=M->Clock; V.Left=M->Left; V.Total=M->Sentinels.Num(); V.RP=M->RP;
@@ -387,7 +411,7 @@ void AZSHudPro::DrawHUD(){
  V.HP=A->HP; V.Slot=FMath::Clamp(A->Weapon(),0,ZSWeapons::Count-1);  // weapon id in hand
  V.Mag=A->Rounds[FMath::Clamp(A->Slot,0,1)]; V.Capacity=FMath::Max(1,ZSWeapons::List[V.Slot].Capacity);
  V.Smokes=A->Smokes; V.Flashes=A->Flashes; V.UtilityWait=A->UtilityWait; V.FreeUtility=M->Play!=EZSPlay::Competitive;
- V.Loading=A->Loading; V.DashWait=A->DashWait; V.Cool=A->Cool; V.HitFlash=A->HitFlash; V.HurtFlash=A->HurtFlash;
+ V.Loading=A->Loading; V.DashWait=A->DashWait; V.Cool=A->Cool; V.HitFlash=A->HitFlash; V.bHitHead=A->bHitHead; V.bHitKill=A->bHitKill; V.HurtFlash=A->HurtFlash;
  V.Speed=A->GetVelocity().Size2D(); V.Spread=A->Spread; V.Loc=A->GetActorLocation();
  if(APlayerController* PC=GetOwningPlayerController()) V.Yaw=PC->GetControlRotation().Yaw;
  ReadEconomy(V,M,A);
@@ -400,7 +424,46 @@ void AZSHudPro::DrawHUD(){
  SplitOf=A->Split.Get();
  SyncMenu(M);
  SyncBuy(M);
+ SyncViewportInput();
  if(V.MenuOpen) return;  // the Slate menu covers the screen
+ // Keep the standings above the combat HUD without changing input or pausing.
+ if(M->Play==EZSPlay::Competitive&&!M->bBuyOpen&&PlayerOwner&&PlayerOwner->IsInputKeyDown(EKeys::Tab)){
+  const float Unit=FMath::Min(V.W/1380.f,V.H/810.f);
+  const float X0=V.CX-620*Unit,Y0=V.CY-315*Unit;
+  auto Box=[&](float X,float Y,float W,float H,FLinearColor TableTint){DrawRect(TableTint,X0+X*Unit,Y0+Y*Unit,W*Unit,H*Unit);};
+  const FLinearColor Mint(.17f,.95f,.82f),Rose(1.f,.36f,.34f),Pale(.67f,.79f,.86f);
+  auto Label=[&](const FString& T0,float X,float Y,float Height,FLinearColor TableTint,EAlign Align){
+   Text(T0,X0+X*Unit,Y0+Y*Unit,Height*Unit,TableTint,Align);
+  };
+  Box(0,0,1240,630,FLinearColor(.007f,.014f,.025f,.96f));
+  Box(0,0,1240,4,Mint);
+  Label(TEXT("ROUND IMPACT"),30,46,36,Bone,EAlign::Left);
+  Label(TEXT("COMPETITIVE   /   MATCH TOTALS"),1208,46,22,Pale,EAlign::Right);
+  const TCHAR* Head[]={TEXT("K"),TEXT("A"),TEXT("D"),TEXT("FIRST K"),TEXT("FIRST D"),TEXT("UTIL"),TEXT("PLANT"),TEXT("DEFUSE"),TEXT("SCORE")};
+  Label(TEXT("OPERATOR"),30,101,21,Pale,EAlign::Left);
+  auto Col=[](int J){return 340.f+J*99.f;};
+  for(int J=0;J<9;++J)Label(Head[J],Col(J),101,20,Pale,EAlign::Centre);
+  TArray<int32> Order;
+  for(int I=0;I<FZSImpact::Seats;++I)Order.Add(I);
+  const FZSImpact& Table=M->Impact;
+  Order.StableSort([&](int L,int R){return Table.Rows[L].Score>Table.Rows[R].Score;});
+  for(int Rank=0;Rank<Order.Num();++Rank){
+   const int Id=Order[Rank];
+   const auto& Row=Table.Rows[Id];
+   const float Y0Row=129.f+Rank*38.f;
+   const FLinearColor TableTint=FZSImpact::Friendly(Id)?Mint:Rose;
+   Box(18,Y0Row,1204,35,Alpha(TableTint,Id==0?.16f:.055f));
+   Box(18,Y0Row,4,35,TableTint);
+   FString Who=Id==0?TEXT("YOU"):Id>=6?FString::Printf(TEXT("ALLY %02d"),Id-5):Id==1?TEXT("VEIL"):FString::Printf(TEXT("SENTINEL %02d"),Id);
+   Label(Who,36,Y0Row+17,25,TableTint,EAlign::Left);
+   const int Stats[]={Row.Kills,Row.Assists,Row.Deaths,Row.FirstKills,Row.FirstDeaths,Row.Utility,Row.Plants,Row.Defuses,Row.Score};
+   for(int J=0;J<9;++J)Label(FString::FromInt(Stats[J]),Col(J),Y0Row+17,J==8?31:25,J==8?TableTint:Bone,EAlign::Centre);
+  }
+  Label(TEXT("Kill +100    Assist +50    Death -30    First kill +25    First death -15    Utility +5 (3 max)    Plant / defuse +40"),30,540,21,Pale,EAlign::Left);
+  Label(TEXT("Win +20    Loss -5    Last-alive kills only score on a round win."),30,589,23,Bone,EAlign::Left);
+  Label(FString::Printf(TEXT("YOU   +%d PENDING"),Table.Rows[0].Pending),1206,589,22,Mint,EAlign::Right);
+  return;
+ }
  DrawVignettes(V);
  DrawSplitScreen(V,A);
  DrawSplitWorld(V,A);
@@ -464,7 +527,7 @@ void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
   const AZSSentinel* S=M->Sentinels[I];
   if(!S) continue;
   const bool Down=S->IsDown();
-  if(Down&&!WasDown[I]&&V.Play!=2){  // Free Roam hides the bots, which isn't a kill
+  if(Down&&!WasDown[I]&&V.Play!=2&&S->ActorHasTag(FName(TEXT("ZS.LocalElimination")))){  // Free Roam hides the bots, which isn't a kill
    FFeed F; F.Victim=V.Play==3?FString::Printf(TEXT("TARGET %02d"),I+1):FString::Printf(TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name; F.WeaponId=V.Slot;
    Feed.Insert(F,0); if(Feed.Num()>5) Feed.SetNum(5);
    Streak=StreakTimer>0?Streak+1:1; StreakTimer=4; KillPulse=1; ++RoundKills;
@@ -947,21 +1010,22 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  if(V.HP<=0) return;
  const float S=V.S,X=V.CX,Y=V.CY;
  static const FLinearColor Palette[]={FLinearColor(1,1,1,1),FLinearColor(.2f,1,.95f,1),FLinearColor(1,.95f,.2f,1),FLinearColor(1,.25f,.3f,1)};
- const FLinearColor C=Palette[FMath::Clamp(CVarCrosshair.GetValueOnGameThread(),0,3)];
+ const FLinearColor C=Palette[FMath::Clamp(ReadAimCrosshair(),0,3)];
  const FZSWeapon& Gun=ZSWeapons::List[V.Slot];
  // Opens with movement inaccuracy (tight again the moment you stop) and right after a shot,
  // closes as the weapon recovers.
  const float Bloom=FMath::Min(V.Spread*3.f,22.f)*S+FMath::Clamp(V.Cool/FMath::Max(Gun.Interval,.01f),0.f,1.f)*5*S;
- const float Gap=FMath::RoundToFloat(4*S+Bloom), Len=FMath::RoundToFloat(7*S), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
+ const float Gap=FMath::RoundToFloat(ReadAimGap()*S+(ReadAimDynamic()?Bloom:0.f)), Len=FMath::Max(1.f,FMath::RoundToFloat(ReadAimLength()*S)), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
  const FLinearColor Out(0,0,0,.7f);
- auto Bar=[&](float BX,float BY,float BW,float BH){DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
+ auto Bar=[&](float BX,float BY,float BW,float BH){if(ReadAimOutline()) DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
  Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
  Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
- Bar(X-T/2,Y-T/2,T,T);  // centre dot
+ if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
 
  if(V.HitFlash>0){
-  const float A=FMath::Clamp(V.HitFlash/.14f,0.f,1.f); const bool Kill=KillPulse>.75f;
-  const FLinearColor HC=Kill?Red:Bone;
+  const float A=FMath::Clamp(V.HitFlash/.14f,0.f,1.f); const bool Kill=V.bHitKill;
+  const FLinearColor HC=V.bHitHead?FLinearColor(1,.66f,.09f):Kill?Red:Bone;
+  if(V.bHitHead) Ring(X,Y,21*S,23*S,0,1,Alpha(HC,A),36);
   const float R0=(10+(1-A)*3)*S, R1=R0+(Kill?11:8)*S;
   for(int32 I:{-1,1}) for(int32 J:{-1,1}) Line(X+I*R0*.7f,Y+J*R0*.7f,X+I*R1*.7f,Y+J*R1*.7f,(Kill?3:2)*S,Alpha(HC,A));
  }
@@ -1127,6 +1191,46 @@ void AZSHudPro::DrawBanners(const FView& V){
 // ---------------------------------------------------------------------------------------------
 // Main menu: a Slate widget (ZSMenu.h) shown while AZSMode::bMenuOpen is true
 
+void AZSHudPro::SyncViewportInput(){
+ UGameViewportClient* VP=GetWorld()->GetGameViewport();
+ APlayerController* PC=GetOwningPlayerController();
+ if(!VP||!VP->Viewport||!PC||!PC->IsLocalController()||!FSlateApplication::IsInitialized()) return;
+ auto& Slate=FSlateApplication::Get();
+ const bool Standalone=GetWorld()->WorldType==EWorldType::Game;
+ if(!Slate.IsActive() || (Standalone&&!VP->Viewport->IsForegroundWindow()) ||
+    (VP->ViewportConsole&&VP->ViewportConsole->ConsoleActive())){
+  ActiveInput=-1;
+  return;
+ }
+ const int32 Desired=Menu.IsValid()?1:Buy.IsValid()?2:0;
+ const FIntPoint Size=VP->Viewport->GetSizeXY();
+ const double Now=FPlatformTime::Seconds();
+ const bool Changed=ActiveInput!=Desired||InputSize!=Size||InputWindowMode!=int32(VP->Viewport->GetWindowMode());
+ if(!Changed&&(!Standalone||Desired!=0||Now<NextCaptureRetry||VP->Viewport->HasMouseCapture())) return;
+ ActiveInput=Desired;
+ InputSize=Size;
+ InputWindowMode=int32(VP->Viewport->GetWindowMode());
+ NextCaptureRetry=Now+.35;
+ if(Changed) UE_LOG(LogTemp,Display,TEXT("Zero viewport %dx%d mode=%d input=%d"),Size.X,Size.Y,InputWindowMode,Desired);
+ PC->bShowMouseCursor=Desired!=0;
+ if(Desired){
+  FInputModeUIOnly UI;
+  if(Desired==1) UI.SetWidgetToFocus(Menu);
+  else UI.SetWidgetToFocus(Buy);
+  UI.SetLockMouseToViewportBehavior(Standalone?EMouseLockMode::LockAlways:EMouseLockMode::DoNotLock);
+  PC->SetInputMode(UI);
+ }else{
+  FInputModeGameOnly GameInput;
+  GameInput.SetConsumeCaptureMouseDown(false);
+  PC->SetInputMode(GameInput);
+  if(Standalone){
+   VP->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+   VP->SetMouseLockMode(EMouseLockMode::LockAlways);
+  }
+  Slate.SetAllUserFocusToGameViewport();
+ }
+}
+
 void AZSHudPro::SyncMenu(AZSMode* M){
  APlayerController* PC=GetOwningPlayerController();
  UGameViewportClient* VP=GetWorld()?GetWorld()->GetGameViewport():nullptr;
@@ -1155,14 +1259,8 @@ void AZSHudPro::SyncMenu(AZSMode* M){
    .CanResume(M->Play!=EZSPlay::None).RP(M->RP).Current(int32(M->Play))
    .Online(UZSNet::IsOnline(M)).Teams(M->IsTeamOnline())
    .NetStatus_Lambda([WeakNet=TWeakObjectPtr<UZSNet>(UZSNet::Get(M))]{return WeakNet.IsValid()?WeakNet->StatusText():FText::GetEmpty();});
-  MenuHost=SNew(SWeakWidget).PossiblyNullContent(Menu);
+  MenuHost=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1920.f).HeightOverride(1080.f)[Menu.ToSharedRef()]];
   VP->AddViewportWidgetContent(MenuHost.ToSharedRef(),100);
-  // UI-only input with the cursor showing: Slate gets every click and hover.
-  FInputModeUIOnly In;
-  In.SetWidgetToFocus(Menu);
-  In.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-  PC->SetInputMode(In);
-  PC->bShowMouseCursor=true;
  }else if(!Want&&Menu.IsValid()){
   CloseMenuWidget();
  }
@@ -1176,21 +1274,11 @@ void AZSHudPro::SyncBuy(AZSMode* M){
  const bool Want=M&&M->bBuyOpen&&!M->bMenuOpen;
  if(Want&&!Buy.IsValid()){
   Buy=SNew(SZSBuyMenu,TWeakObjectPtr<AZSMode>(M));
-  BuyHost=SNew(SWeakWidget).PossiblyNullContent(Buy);
+  BuyHost=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1920.f).HeightOverride(1080.f)[Buy.ToSharedRef()]];
   VP->AddViewportWidgetContent(BuyHost.ToSharedRef(),90);
-  FInputModeUIOnly In;
-  In.SetWidgetToFocus(Buy);
-  In.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-  PC->SetInputMode(In);
-  PC->bShowMouseCursor=true;
  }else if(!Want&&Buy.IsValid()){
   VP->RemoveViewportWidgetContent(BuyHost.ToSharedRef());
   Buy.Reset(); BuyHost.Reset();
-  if(!Menu.IsValid()){
-   PC->bShowMouseCursor=false;
-   PC->SetInputMode(FInputModeGameOnly());
-   if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
-  }
  }
 }
 
@@ -1199,12 +1287,6 @@ void AZSHudPro::CloseMenuWidget(){
   if(MenuHost.IsValid()) VP->RemoveViewportWidgetContent(MenuHost.ToSharedRef());
  }
  Menu.Reset(); MenuHost.Reset();
- // Give the game the mouse back: hidden cursor, captured for looking, game keys live.
- if(APlayerController* PC=GetOwningPlayerController()){
-  PC->bShowMouseCursor=false;
-  PC->SetInputMode(FInputModeGameOnly());
- }
- if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
 }
 
 void AZSHudPro::EndPlay(const EEndPlayReason::Type Reason){

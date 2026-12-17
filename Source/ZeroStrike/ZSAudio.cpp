@@ -107,6 +107,13 @@ void ZSAudio::Hit(const UObject* Ctx,bool bHeadshot,bool bKill){
  if(bKill) Play(Ctx,ESfx::Kill,.6f,false);
 }
 
+void ZSAudio::BotStep(const UObject* Ctx,const FVector& At,float Speed){
+ Play(Ctx,ESfx::Step,FMath::Clamp(Speed*.0014f,.22f,.72f),true,&At);
+}
+void ZSAudio::BotReload(const UObject* Ctx,const FVector& At){
+ Play(Ctx,ESfx::ReloadRifle,.58f,false,&At);
+}
+
 void ZSAudio::EnemyShot(const UObject* Ctx,const FVector& At){
  Play(Ctx,ESfx::ShotEnemy,1.f,true,&At);
 }

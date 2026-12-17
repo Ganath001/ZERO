@@ -36,6 +36,7 @@ AZSSentinel::AZSSentinel(const FObjectInitializer& ObjectInitializer):Super(Obje
 }
 
 void AZSSentinel::ResetForRound(){
+ Tags.Remove(FName(TEXT("ZS.LocalElimination")));
  Life=100; Attack=1+Index*.3f;
  EndRagdoll();
  DeadFor=-1; OneShot=0; Playing=nullptr;
@@ -369,7 +370,7 @@ void AZSSentinel::Tick(float Dt){
   FVector Origin=GetActorLocation()+FVector(0,0,60);
   ZSAudio::EnemyShot(this,Origin);
   OnFired();
-  Player->ReceiveHit(ShotDamage);
+  Player->ReceiveHit(ShotDamage,Index+1);
   if(AZSVfx* Fx=AZSVfx::Get(this)) Fx->EnemyShot(this,-GetActorForwardVector(),Eye-FVector(0,0,25),true);
  }
 }

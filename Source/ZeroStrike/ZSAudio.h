@@ -24,6 +24,8 @@ namespace ZSAudio {
  // One footstep of the player's run, quiet and in the head (2D). Volume 0..1.
  void Footstep(const UObject* Ctx,float Volume);
  // A sentinel's shot at a world position: 3D, falls off with distance, muffled behind walls.
+ void BotStep(const UObject* Ctx,const FVector& At,float Speed);
+ void BotReload(const UObject* Ctx,const FVector& At);
  void EnemyShot(const UObject* Ctx,const FVector& At);
  // Bomb (ZSBomb.h): the planted bomb's beep and its blast are placed in the world; the armed,
  // defused and defuse-started cues are 2D.

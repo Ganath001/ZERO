@@ -3,6 +3,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "ZSEconomy.h"
 #include "ZSBomb.h"
+#include "ZSImpact.h"
 #include "ZSMode.generated.h"
 
 class AZSRunner;
@@ -43,6 +44,7 @@ public:
  // Leaves practice and starts the first real round.
  void StartMatch();
  void ResetRound();
+ FZSImpact Impact;
  void OnSentinelDown();
 
  // Main menu. The game opens on it; Esc (or M, for the editor) opens it again mid-game,
