@@ -4,6 +4,17 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-17: Performance pass (lights, background cap, frame timings)
+
+Branch `claude/project-thread-as1vdi`. **Not compiled or played yet.**
+
+- Map light budget per preset (`UZSGraphics::ApplyFixtureShadows`, `ZSRender.cpp`): every map light (point/rect/spot light actors) fades out past a draw distance: Low 40 m, Medium 50 m, High 70 m, Ultra never. Haze (volumetric) shadows from lights only on Ultra. Gun flashes, bomb lamp and body-swap glows are untouched.
+- Background frame cap (`zs.gfx.BackgroundFps`, default 30, 0 = off): when the window loses focus (alt-tab) the game drops to 30 fps, and back to your own cap when it returns. Hosting an online game keeps at least 60 so friends aren't affected.
+- FPS counter (settings page) now has a second line: CPU / DRAW / GPU milliseconds, the slowest in amber when under ~140 fps. Tells us which part to optimise next.
+- Bots: enemy skeletal meshes use the engine's update rate optimisation (far bots animate less often); downed bots skip the procedural body animation.
+- HUD size: `zs.ui.HudScale` (0.6-1.4, default 1) on top of resolution scaling.
+- Touched shared files: `ZSHudPro.cpp/.h` (DrawFps, HUD scale only), `ZSSentinel.cpp` (two lines), `ZeroStrike.Build.cs` (RHI module).
+
 ## 2026-12-17: Smarter, deadlier bots and AI teammates
 
 Branch `claude/project-thread-joqp1h`. **Not compiled or played yet.** Aim and burst rules checked with g++ (`Tests/AI`).

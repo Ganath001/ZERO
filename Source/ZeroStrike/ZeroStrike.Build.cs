@@ -4,7 +4,7 @@ public class ZeroStrike : ModuleRules {
   PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
   // Each .cpp keeps its own file-local helpers (colours, button styles), so build them one by one.
   bUseUnity = false;
-  PublicDependencyModuleNames.AddRange(new string[]{"Core","CoreUObject","Engine","InputCore","Slate","SlateCore","RenderCore","ProceduralMeshComponent","AssetRegistry","PhysicsCore","NetCore","OnlineSubsystem","OnlineSubsystemUtils"});
+  PublicDependencyModuleNames.AddRange(new string[]{"Core","CoreUObject","Engine","InputCore","Slate","SlateCore","RenderCore","RHI","ProceduralMeshComponent","AssetRegistry","PhysicsCore","NetCore","OnlineSubsystem","OnlineSubsystemUtils"});
   // Online play with friends (ZSNet.h): Steam when it is running, LAN otherwise.
   DynamicallyLoadedModuleNames.AddRange(new string[]{"OnlineSubsystemSteam","OnlineSubsystemNull"});
  }
