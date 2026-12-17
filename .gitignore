@@ -23,3 +23,6 @@ Plugins/**/Intermediate/
 /Content/ZSModels/SK_Veil.uasset
 /Content/ZSModels/M_Azure.uasset
 /Content/ZSModels/M_VeilLit.uasset
+
+# Hunyuan3D output is review-only (Tools/Blender/CLAUDE.md)
+Tools/*/Generated/

@@ -21,8 +21,34 @@ UE Python scripts. The person does not want to open Blender or Unreal themselves
 
 - Anything you could measure with a ruler (guns, cover, crates, doors, walls, map kit): pure code.
 - Anything you'd sculpt (characters, creatures, faces, hands): do NOT build in code (it comes out
-  as a toy robot). Use a generator (Meshy is reachable from the cloud: api.meshy.ai) or a free
-  asset (Poly Haven, UE templates, see `/docs/CREDITS.md`), then clean, rig and export in Blender.
+  as a toy robot). Use a generator (Hunyuan3D first, see below; Meshy's API needs a paid plan)
+  or a free asset (Poly Haven, UE templates, see `/docs/CREDITS.md`), then clean, rig and export
+  in Blender.
+- Guns and other hard-surface pieces may use a Hunyuan3D mesh only as a **shape reference** for
+  the code build (silhouette, proportions). Generated meshes are soft and lumpy on crisp edges,
+  text and thin lines, so they never ship as a first-person gun.
+
+## Hunyuan3D (image -> 3D, `Tools/Hunyuan3D/`)
+
+Tencent's open-source image-to-3D model, version 2.1 (shape + PBR texture). Licence: Tencent
+Hunyuan Community Licence (free; not licensed in the EU, UK or South Korea).
+
+- **Hosted route (default):** `gen3d.py` calls the free Hugging Face demo
+  `tencent/Hunyuan3D-2.1` with `gradio_client`. No GPU needed. Shared ZeroGPU quota: a few runs a
+  day anonymously, more with a free HF token in `HF_TOKEN`. huggingface.co is blocked from cloud
+  sessions, so run it on the Windows PC.
+- **Local route:** needs an NVIDIA GPU with 10 GB VRAM (shape) or 21 GB (shape + texture).
+  `setup_hunyuan3d.cmd local` prints the GPU and the install steps; clone to `D:\Hunyuan3D-2.1`
+  (outside the repo, the weights are large) and pass `--backend local --repo D:\Hunyuan3D-2.1`.
+- Steps on the PC:
+  1. `Tools\Hunyuan3D\setup_hunyuan3d.cmd` once.
+  2. `Tools\Hunyuan3D\gen3d.cmd <image> --name <Asset> --out Tools\<Asset>\Generated --texture`
+  3. `Tools\Blender\run_blender.cmd Tools\Hunyuan3D\clean_generated.py -- in.glb out.glb
+     --length-cm <real length> --tris <budget>` (orients, scales, decimates, prints size + tris).
+  4. Render it next to the reference and show the person. `Generated/` folders are review only:
+     nothing goes into `Content/` until the person says so.
+- Best input: one object, side or 3/4 view, plain background, nothing cropped. A clean
+  orthographic side view (build loop step 1) beats a busy concept render.
 - Character looks and animations wait for the person's direction.
 
 ## Conventions (Unreal-ready)
