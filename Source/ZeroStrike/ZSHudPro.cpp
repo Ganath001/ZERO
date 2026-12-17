@@ -46,7 +46,7 @@ const FLinearColor Bone(.93f,.91f,.87f,1);
 const FLinearColor Dim(.93f,.91f,.87f,.45f);
 const FLinearColor Red(1,.27f,.33f,1);
 const FLinearColor Teal(.2f,.95f,.78f,1);
-const FLinearColor Gold(1,.48f,.09f,1);
+const FLinearColor Gold(1,.76f,.26f,1);
 const FLinearColor Amber(1,.62f,.12f,1);
 const FLinearColor Black(0,0,0,1);
 
@@ -148,12 +148,6 @@ void AZSHudPro::Quad(FVector2D A,FVector2D B,FVector2D C,FVector2D D,FLinearColo
  Canvas->DrawItem(Item);
 }
 
-void AZSHudPro::Panel(float X,float Y,float W,float H,float Skew,FLinearColor Top,FLinearColor Bottom){
- // Parallelogram: the top edge is shifted right by Skew (negative leans the other way).
- Quad(FVector2D(X+FMath::Max(Skew,0.f),Y),FVector2D(X+W+FMath::Max(Skew,0.f),Y),
-      FVector2D(X+W+FMath::Max(-Skew,0.f),Y+H),FVector2D(X+FMath::Max(-Skew,0.f),Y+H),Top,Top,Bottom,Bottom);
-}
-
 void AZSHudPro::HGrad(float X,float Y,float W,float H,FLinearColor L,FLinearColor R){
  Quad(FVector2D(X,Y),FVector2D(X+W,Y),FVector2D(X+W,Y+H),FVector2D(X,Y+H),L,R,R,L);
 }
@@ -186,18 +180,172 @@ void AZSHudPro::Frame(float X,float Y,float W,float H,float T,FLinearColor C){
 
 float AZSHudPro::KeyCap(const FString& Key,float X,float Y,float Size,bool Lit){
  // X, Y is the cap's centre. Wider caps for words like SHIFT.
- const FSlateFontInfo F=Font(Size*.55f);
- const float W=FMath::Max(Size,(float)Measure(Key,F).X+Size*.5f);
- DrawRect(Alpha(Ink,Lit?1:.6f),X-W/2,Y-Size/2,W,Size);
- Frame(X-W/2,Y-Size/2,W,Size,FMath::Max(1.f,Size*.06f),Lit?Alpha(Bone,.85f):Alpha(Bone,.3f));
- DrawRect(Lit?Alpha(Bone,.25f):Alpha(Bone,.08f),X-W/2,Y+Size/2-Size*.12f,W,Size*.12f);
- Text(Key,X,Y-Size*.04f,Size*.55f,Lit?Bone:Dim,EAlign::Centre,true,0);
+ const FSlateFontInfo F=Font(Size*.58f);
+ const float W=FMath::Max(Size,(float)Measure(Key,F).X+Size*.6f);
+ Panel(X-W/2,Y-Size/2,W,Size,Size*.2f,Alpha(FLinearColor(.06f,.07f,.08f,1),Lit?.92f:.6f),Alpha(Bone,Lit?.5f:.2f),.08f);
+ Text(Key,X,Y-Size*.02f,Size*.58f,Lit?Bone:Dim,EAlign::Centre,true,0);
  return W;
 }
 
 void AZSHudPro::Line(float X0,float Y0,float X1,float Y1,float T,FLinearColor C,bool Outline){
  if(Outline) DrawLine(X0,Y0,X1,Y1,FLinearColor(0,0,0,.55f*C.A),T+2);
  DrawLine(X0,Y0,X1,Y1,C,T);
+}
+
+// Glass kit. Every panel is a rounded (or chamfered) shape filled with a soft vertical gradient,
+// a faint highlight across its top and a thin edge that is brightest along the top. Radii are
+// per corner, clockwise from top-left; a negative radius cuts that corner at 45 degrees instead.
+void AZSHudPro::Shape(TArray<FVector2D>& Out,float X,float Y,float W,float H,FRadii R) const{
+ constexpr int32 Segs=6;
+ Out.Reset();
+ const float Max=FMath::Max(0.f,FMath::Min(W,H)*.5f);
+ const float Rs[4]={R.TL,R.TR,R.BR,R.BL};
+ const FVector2D Corner[4]={FVector2D(X,Y),FVector2D(X+W,Y),FVector2D(X+W,Y+H),FVector2D(X,Y+H)};
+ const FVector2D In[4]={FVector2D(1,1),FVector2D(-1,1),FVector2D(-1,-1),FVector2D(1,-1)};
+ for(int32 C=0;C<4;++C){
+  const float Rad=FMath::Min(FMath::Abs(Rs[C]),Max);
+  if(Rs[C]<0){
+   // Chamfer: one point on the edge coming in, one on the edge going out.
+   const FVector2D V(0,In[C].Y*Rad), Hz(In[C].X*Rad,0);
+   Out.Add(Corner[C]+(C%2==0?V:Hz));
+   Out.Add(Corner[C]+(C%2==0?Hz:V));
+  }else{
+   const FVector2D Centre=Corner[C]+In[C]*Rad;
+   const float A0=PI+C*HALF_PI;  // TL starts pointing left; each corner turns a quarter further
+   for(int32 I=0;I<=Segs;++I){
+    const float A=A0+HALF_PI*I/Segs;
+    Out.Add(Centre+FVector2D(FMath::Cos(A),FMath::Sin(A))*Rad);
+   }
+  }
+ }
+}
+
+void AZSHudPro::FillShape(const TArray<FVector2D>& P,float Y,float H,FLinearColor Top,FLinearColor Bottom,float Shine){
+ if(P.Num()<3||(Top.A<=.001f&&Bottom.A<=.001f&&Shine<=0)) return;
+ FVector2D Mid(0,0); for(const FVector2D& Q:P) Mid+=Q; Mid/=P.Num();
+ auto Col=[&](const FVector2D& Q){
+  const float T=FMath::Clamp(float(Q.Y-Y)/FMath::Max(H,1.f),0.f,1.f);
+  FLinearColor K=FMath::Lerp(Top,Bottom,T);
+  // The highlight: the top third leans toward white.
+  const float Sh=Shine*FMath::Clamp(1-T*2.6f,0.f,1.f);
+  K.R=FMath::Lerp(K.R,1.f,Sh); K.G=FMath::Lerp(K.G,1.f,Sh); K.B=FMath::Lerp(K.B,1.f,Sh);
+  K.A=FMath::Min(1.f,K.A+Sh*.35f*Top.A);
+  return K;
+ };
+ const FLinearColor MidC=Col(Mid);
+ FCanvasTriangleItem Item(FVector2D::ZeroVector,FVector2D::ZeroVector,FVector2D::ZeroVector,GWhiteTexture);
+ for(int32 I=0;I<P.Num();++I){
+  const FVector2D& A=P[I]; const FVector2D& B=P[(I+1)%P.Num()];
+  if(FVector2D::DistSquared(A,B)<.0001f) continue;
+  FCanvasUVTri T; T.V0_Pos=Mid; T.V1_Pos=A; T.V2_Pos=B; T.V0_Color=MidC; T.V1_Color=Col(A); T.V2_Color=Col(B);
+  Item.TriangleList.Add(T);
+ }
+ Item.BlendMode=SE_BLEND_Translucent;
+ Canvas->DrawItem(Item);
+}
+
+void AZSHudPro::StrokeShape(const TArray<FVector2D>& Outer,const TArray<FVector2D>& Inner,float Y,float H,FLinearColor C,float BottomFade){
+ if(C.A<=.001f||Outer.Num()!=Inner.Num()||Outer.Num()<3) return;
+ auto Col=[&](const FVector2D& Q){return Alpha(C,FMath::Lerp(1.f,BottomFade,FMath::Clamp(float(Q.Y-Y)/FMath::Max(H,1.f),0.f,1.f)));};
+ FCanvasTriangleItem Item(FVector2D::ZeroVector,FVector2D::ZeroVector,FVector2D::ZeroVector,GWhiteTexture);
+ for(int32 I=0;I<Outer.Num();++I){
+  const int32 J=(I+1)%Outer.Num();
+  const FLinearColor CI=Col(Outer[I]), CJ=Col(Outer[J]);
+  FCanvasUVTri T0,T1;
+  T0.V0_Pos=Outer[I]; T0.V1_Pos=Outer[J]; T0.V2_Pos=Inner[J]; T0.V0_Color=CI; T0.V1_Color=CJ; T0.V2_Color=CJ;
+  T1.V0_Pos=Outer[I]; T1.V1_Pos=Inner[J]; T1.V2_Pos=Inner[I]; T1.V0_Color=CI; T1.V1_Color=CJ; T1.V2_Color=CI;
+  Item.TriangleList.Add(T0); Item.TriangleList.Add(T1);
+ }
+ Item.BlendMode=SE_BLEND_Translucent;
+ Canvas->DrawItem(Item);
+}
+
+void AZSHudPro::Panel(float X,float Y,float W,float H,FRadii R,FLinearColor Fill,FLinearColor Edge,float Shine){
+ if(W<=0||H<=0) return;
+ TArray<FVector2D> Outer,Inner;
+ Shape(Outer,X,Y,W,H,R);
+ // Bottom of the gradient: the same tint, a little darker and denser.
+ const FLinearColor Bottom(Fill.R*.55f,Fill.G*.55f,Fill.B*.55f,FMath::Min(1.f,Fill.A*1.08f));
+ FillShape(Outer,Y,H,Fill,Bottom,Shine);
+ if(Edge.A>.001f){
+  const float T=FMath::Max(1.f,Px);
+  auto In=[T](float V){return V<0?FMath::Min(V+T*.4f,0.f):FMath::Max(V-T,0.f);};
+  Shape(Inner,X+T,Y+T,W-2*T,H-2*T,FRadii{In(R.TL),In(R.TR),In(R.BR),In(R.BL)});
+  StrokeShape(Outer,Inner,Y,H,Edge,.4f);
+ }
+}
+
+void AZSHudPro::Panel(float X,float Y,float W,float H,float R,FLinearColor Fill,FLinearColor Edge,float Shine){
+ Panel(X,Y,W,H,FRadii{R,R,R,R},Fill,Edge,Shine);
+}
+
+void AZSHudPro::Pill(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor Edge,float Shine){
+ Panel(X,Y,W,H,H*.5f,Fill,Edge,Shine);
+}
+
+void AZSHudPro::PillBar(float X,float Y,float W,float H,float Frac,FLinearColor Back,FLinearColor Front){
+ Pill(X,Y,W,H,Back,FLinearColor(0,0,0,0),0);
+ const float F=W*FMath::Clamp(Frac,0.f,1.f);
+ if(F>.5f){
+  TArray<FVector2D> P; Shape(P,X,Y,F,H,FRadii{H*.5f,H*.5f,H*.5f,H*.5f});
+  FillShape(P,Y,H,Front,FLinearColor(Front.R*.8f,Front.G*.8f,Front.B*.8f,Front.A),.25f);
+ }
+}
+
+void AZSHudPro::Poly(const TArray<FVector2D>& P,FLinearColor C){
+ // Star-shaped polygons (seen whole from their average point): a fan from the middle.
+ if(P.Num()<3||C.A<=.001f) return;
+ FVector2D Mid(0,0); for(const FVector2D& Q:P) Mid+=Q; Mid/=P.Num();
+ FCanvasTriangleItem Item(FVector2D::ZeroVector,FVector2D::ZeroVector,FVector2D::ZeroVector,GWhiteTexture);
+ for(int32 I=0;I<P.Num();++I){
+  FCanvasUVTri T; T.V0_Pos=Mid; T.V1_Pos=P[I]; T.V2_Pos=P[(I+1)%P.Num()]; T.V0_Color=T.V1_Color=T.V2_Color=C;
+  Item.TriangleList.Add(T);
+ }
+ Item.BlendMode=SE_BLEND_Translucent;
+ Canvas->DrawItem(Item);
+}
+
+void AZSHudPro::GunGlyph(int32 Id,float X,float Y,float W,float H,FLinearColor C){
+ // Side view from the gun's placeholder shape (ZSWeapons::Shape), muzzle to the right,
+ // fitted and centred in the box. Dark parts are dimmer so the silhouette keeps some detail.
+ if(Id<0||Id>=ZSWeapons::Count||C.A<=.001f) return;
+ const TArrayView<const FZSGunPart> Parts=ZSWeapons::Shape(Id);
+ FVector2D Lo(1e9,1e9),Hi(-1e9,-1e9);
+ auto Corners=[](const FZSGunPart& P,FVector2D Out[4]){
+  const float R=FMath::DegreesToRadians(P.Pitch);
+  const FVector2D D(FMath::Cos(R),FMath::Sin(R)), N(-FMath::Sin(R),FMath::Cos(R)), Ctr(P.X,P.Z);
+  Out[0]=Ctr-D*(P.L/2)+N*(P.H/2); Out[1]=Ctr+D*(P.L/2)+N*(P.H/2); Out[2]=Ctr+D*(P.L/2)-N*(P.H/2); Out[3]=Ctr-D*(P.L/2)-N*(P.H/2);
+ };
+ for(const FZSGunPart& P:Parts){
+  FVector2D Q[4]; Corners(P,Q);
+  for(const FVector2D& V:Q){Lo.X=FMath::Min(Lo.X,V.X); Lo.Y=FMath::Min(Lo.Y,V.Y); Hi.X=FMath::Max(Hi.X,V.X); Hi.Y=FMath::Max(Hi.Y,V.Y);}
+ }
+ const float K=FMath::Min(W/FMath::Max(Hi.X-Lo.X,1.),H/FMath::Max(Hi.Y-Lo.Y,1.));
+ const FVector2D Off(X+(W-(Hi.X-Lo.X)*K)/2,Y+(H-(Hi.Y-Lo.Y)*K)/2);
+ auto ToScreen=[&](const FVector2D& V){return FVector2D(Off.X+(V.X-Lo.X)*K,Off.Y+(Hi.Y-V.Y)*K);};
+ for(int32 Pass=0;Pass<2;++Pass) for(const FZSGunPart& P:Parts){
+  if((P.Tone==1)!=(Pass==0)) continue;  // dark parts first, body and accents on top
+  FVector2D Q[4]; Corners(P,Q);
+  const FLinearColor PC=P.Tone==1?Alpha(C,.62f):C;
+  Quad(ToScreen(Q[0]),ToScreen(Q[1]),ToScreen(Q[2]),ToScreen(Q[3]),PC,PC,PC,PC);
+ }
+}
+
+void AZSHudPro::TeamMark(float X,float Y,float R,float T,FLinearColor C){
+ // Zero Strike's badge: a downward shield-triangle with a chevron inside.
+ const FVector2D A(X-R,Y-R*.62f),B(X+R,Y-R*.62f),D(X,Y+R);
+ Line(A.X,A.Y,B.X,B.Y,T,C,false); Line(B.X,B.Y,D.X,D.Y,T,C,false); Line(D.X,D.Y,A.X,A.Y,T,C,false);
+ Line(X-R*.5f,Y-R*.3f,X,Y+R*.42f,T,C,false); Line(X,Y+R*.42f,X+R*.5f,Y-R*.3f,T,C,false);
+}
+
+void AZSHudPro::Crest(float X,float Y,float R,FLinearColor Fill,FLinearColor Edge){
+ // Shield crest, pointed at the bottom.
+ auto Pts=[&](float Rad){
+  return TArray<FVector2D>{FVector2D(X,Y-Rad),FVector2D(X+Rad*.85f,Y-Rad*.66f),FVector2D(X+Rad*.82f,Y+Rad*.1f),
+   FVector2D(X+Rad*.45f,Y+Rad*.68f),FVector2D(X,Y+Rad),FVector2D(X-Rad*.45f,Y+Rad*.68f),FVector2D(X-Rad*.82f,Y+Rad*.1f),FVector2D(X-Rad*.85f,Y-Rad*.66f)};
+ };
+ Poly(Pts(R),Edge);
+ Poly(Pts(R-FMath::Max(1.5f,1.5f*Px)),Fill);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -240,6 +388,7 @@ void AZSHudPro::DrawHUD(){
  ReadBomb(V,M);
  V.MenuOpen=M->bMenuOpen; V.Play=uint8(M->Play); V.ModeAge=M->ModeAge; V.MenuAge=M->MenuAge; V.RangeKills=M->RangeKills;
 
+ Px=V.S;
  Track(V,M,A);
  SplitOf=A->Split.Get();
  SyncMenu(M);
@@ -269,7 +418,7 @@ void AZSHudPro::DrawFps(const FView& V){
  FpsTime+=FApp::GetDeltaTime(); ++FpsFrames;
  if(FpsTime>=.5f){FpsShown=FpsFrames/FpsTime; MsShown=1000.f*FpsTime/FpsFrames; FpsTime=0; FpsFrames=0;}
  const FLinearColor C=FpsShown>=110?Teal:FpsShown>=55?Bone:Red;
- Text(FString::Printf(TEXT("%d FPS   %.1f MS"),FMath::RoundToInt(FpsShown),MsShown),22*V.S,248*V.S,12*V.S,C,EAlign::Left,true);
+ Text(FString::Printf(TEXT("%d FPS   %.1f MS"),FMath::RoundToInt(FpsShown),MsShown),40*V.S,368*V.S,13*V.S,C,EAlign::Left,true);
 }
 
 void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
@@ -308,7 +457,7 @@ void AZSHudPro::Track(FView& V,const AZSMode* M,const AZSRunner* A){
   if(!S) continue;
   const bool Down=S->IsDown();
   if(Down&&!WasDown[I]&&V.Play!=2){  // Free Roam hides the bots, which isn't a kill
-   FFeed F; F.Victim=V.Play==3?FString::Printf(TEXT("TARGET %02d"),I+1):FString::Printf(TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name;
+   FFeed F; F.Victim=V.Play==3?FString::Printf(TEXT("TARGET %02d"),I+1):FString::Printf(TEXT("SENTINEL %02d"),I+1); F.Weapon=ZSWeapons::List[V.Slot].Name; F.WeaponId=V.Slot;
    Feed.Insert(F,0); if(Feed.Num()>5) Feed.SetNum(5);
    Streak=StreakTimer>0?Streak+1:1; StreakTimer=4; KillPulse=1; ++RoundKills;
   }
@@ -359,87 +508,98 @@ void AZSHudPro::DrawVignettes(const FView& V){
 }
 
 // ---------------------------------------------------------------------------------------------
-// Top: round clock, score wings, enemy pips, phase line
+// Top: your side's score pill (teal), the round clock, their side's score pill (red)
 
 void AZSHudPro::DrawTopStrip(const FView& V){
- const float S=V.S,X=V.CX,Y=14*S,BoxW=150*S,BoxH=58*S,WingW=200*S,WingH=46*S,WY=Y+4*S;
+ const float S=V.S,X=V.CX,Y=26*S,WingW=324*S,H=82*S,ClockW=180*S,Gap=12*S,BoxW=104*S;
+ const FLinearColor TealInk(.02f,.13f,.12f,.86f), TealBox(.05f,.42f,.36f,.92f);
+ const FLinearColor RedInk(.15f,.03f,.04f,.86f), RedBox(.48f,.07f,.1f,.92f);
 
- // Wings: you (teal) on the left, the sentinels (red) on the right.
- HGrad(X-BoxW/2-WingW-6*S,WY,WingW,WingH,Alpha(Ink,0),Alpha(Ink,.75f));
- HGrad(X-BoxW/2-WingW-6*S,WY+WingH-3*S,WingW,3*S,Alpha(Teal,0),Teal);
- HGrad(X+BoxW/2+6*S,WY,WingW,WingH,Alpha(Ink,.75f),Alpha(Ink,0));
- HGrad(X+BoxW/2+6*S,WY+WingH-3*S,WingW,3*S,Red,Alpha(Red,0));
+ // One wing: an angled outer end, the score box on the inner end, a label and the badge.
+ auto Wing=[&](bool Left,const FString& Label,const FString& Value,FLinearColor Accent,FLinearColor InkC,FLinearColor BoxC){
+  const float WX=Left?X-ClockW/2-Gap-WingW:X+ClockW/2+Gap;
+  const float Cut=-28*S, R=12*S;
+  Panel(WX,Y,WingW,H,Left?FRadii{Cut,R,R,Cut}:FRadii{R,Cut,Cut,R},InkC,Alpha(Accent,.55f),.06f);
+  const float BX=Left?WX+WingW-BoxW:WX;
+  Panel(BX,Y,BoxW,H,Left?FRadii{0,R,R,0}:FRadii{R,0,0,R},BoxC,FLinearColor(0,0,0,0),.12f);
+  DrawRect(Alpha(Accent,.9f),Left?BX:BX+BoxW-2*S,Y+8*S,2*S,H-16*S);
+  const float Num=Value.Len()<=2?60*S:Value.Len()==3?44*S:34*S;
+  Text(Value,BX+BoxW/2,Y+H*.5f,Num,Bone,EAlign::Centre);
+  const float LX=Left?BX-62*S:BX+BoxW+62*S;
+  Text(Label,LX,Y+H*.5f,Label.Len()>4?24*S:34*S,Accent,EAlign::Centre);
+  TeamMark(Left?LX-74*S:LX+74*S,Y+H*.5f,17*S,3*S,Accent);
+ };
 
- const float MidY=WY+WingH/2-1*S;
- const bool Comp=V.Play==1;
+ const bool Comp=V.Play==1&&V.HasDrill;
  if(V.Play==3){
-  Text(TEXT("ELIMS"),X-BoxW/2-34*S,MidY-11*S,11*S,Dim,EAlign::Centre);
-  Text(FString::FromInt(V.RangeKills),X-BoxW/2-34*S,MidY+7*S,24*S,Teal,EAlign::Centre);
-  Text(TEXT("ACCURACY"),X+BoxW/2+44*S,MidY-11*S,11*S,Dim,EAlign::Centre);
-  Text(FString::Printf(TEXT("%d%%"),100*V.Contacts/FMath::Max(V.Attempts,1)),X+BoxW/2+44*S,MidY+7*S,24*S,Gold,EAlign::Centre);
-  Text(TEXT("HITS"),X+BoxW/2+120*S,MidY-11*S,11*S,Dim,EAlign::Centre);
-  Text(FString::Printf(TEXT("%d/%d"),V.Contacts,V.Attempts),X+BoxW/2+120*S,MidY+7*S,18*S,Bone,EAlign::Centre);
+  Wing(true,TEXT("ELIMS"),FString::FromInt(V.RangeKills),Teal,TealInk,TealBox);
+  Wing(false,TEXT("ACC"),FString::Printf(TEXT("%d%%"),100*V.Contacts/FMath::Max(V.Attempts,1)),Gold,FLinearColor(.14f,.08f,.02f,.86f),FLinearColor(.45f,.27f,.04f,.92f));
  }else if(V.Play==2){
-  Text(V.Left>0?TEXT("VEIL"):TEXT("RESPAWNING"),X+BoxW/2+90*S,MidY,15*S,Dim,EAlign::Centre);
- }else if(V.HasDrill){
-  Text(FString::FromInt(V.Wins),X-BoxW/2-30*S,MidY,38*S,Teal,EAlign::Centre);
-  Text(FString::FromInt(V.Losses),X+BoxW/2+30*S,MidY,38*S,Red,EAlign::Centre);
+  Wing(true,TEXT("YOU"),V.HP>0?TEXT("+"):TEXT("-"),Teal,TealInk,TealBox);
+  Wing(false,V.Left>0?TEXT("VEIL"):TEXT("RESPAWN"),FString::FromInt(V.Left),Red,RedInk,RedBox);
+ }else if(Comp){
+  Wing(true,V.Attack?TEXT("ATK"):TEXT("DEF"),FString::FromInt(V.Wins),Teal,TealInk,TealBox);
+  Wing(false,V.Attack?TEXT("DEF"):TEXT("ATK"),FString::FromInt(V.Losses),Red,RedInk,RedBox);
  }else{
-  Text(TEXT("RP"),X-BoxW/2-30*S,MidY-10*S,12*S,Dim,EAlign::Centre);
-  Text(FString::FromInt(V.RP),X-BoxW/2-30*S,MidY+8*S,22*S,Teal,EAlign::Centre);
-  Text(FString::FromInt(V.Left),X+BoxW/2+30*S,MidY,38*S,Red,EAlign::Centre);
- }
- // Your pip, filled by health.
- const float YouX=X-BoxW/2-82*S;
- if(Comp||V.Play==2){
- Diamond(YouX,MidY,13*S,Alpha(Ink,.9f));
- Diamond(YouX,MidY,11*S,Alpha(Teal,V.HP>0?.25f:.08f));
- Diamond(YouX,MidY,11*S*FMath::Sqrt(FMath::Clamp(ShownHP/100.f,0.f,1.f)),V.HP>0?Teal:Alpha(Dim,.3f));
- Text(TEXT("YOU"),YouX-24*S,MidY,13*S,Bone,EAlign::Right);
- }
- // Enemy pips: solid while up, hollow with a slash when down.
- for(int32 I=0;I<(Comp?V.Total:0);++I){
-  const float PX=X+BoxW/2+66*S+I*25*S;
-  const bool Up=I<WasDown.Num()?!WasDown[I]:true;
-  Diamond(PX,MidY,10*S,Alpha(Ink,.9f));
-  if(Up) Diamond(PX,MidY,8*S,Red);
-  else{Diamond(PX,MidY,8*S,Alpha(Red,.15f)); Line(PX-6*S,MidY+6*S,PX+6*S,MidY-6*S,1.5f*S,Alpha(Bone,.6f),false);}
+  Wing(true,TEXT("RP"),FString::FromInt(V.RP),Teal,TealInk,TealBox);
+  Wing(false,TEXT("LEFT"),FString::FromInt(V.Left),Red,RedInk,RedBox);
  }
 
- // Clock box.
- Panel(X-BoxW/2,Y,BoxW,BoxH,0,FLinearColor(.03f,.05f,.075f,.92f),FLinearColor(.01f,.02f,.03f,.92f));
- FString Big,Small; FLinearColor BigC=Bone,Accent=Bone;
- if(V.Play==2){Big=TEXT("FREE ROAM"); Small=TEXT("ESC  MENU"); Accent=Teal;}
- else if(V.Play==3){Big=TEXT("RANGE"); Small=TEXT("ESC  MENU"); Accent=Gold;}
- else if(V.Warmup){Big=TEXT("PRACTICE"); Small=V.MatchDone?(V.Wins>V.Losses?TEXT("MATCH WON"):TEXT("MATCH LOST")):TEXT("WARM UP");}
- else if(V.Buy>0){Big=FString::Printf(TEXT("0:%02d"),FMath::CeilToInt(V.Buy)); Small=TEXT("BUY PHASE"); BigC=Gold; Accent=Gold;}
+ // Enemies still up: small pips under their wing; hollow with a slash once down.
+ if(V.Play==1){
+  const float PY=Y+H+16*S, PX0=X+ClockW/2+Gap+WingW/2-(V.Total-1)*12*S;
+  for(int32 I=0;I<V.Total;++I){
+   const float PX=PX0+I*24*S;
+   const bool Up=I<WasDown.Num()?!WasDown[I]:true;
+   Diamond(PX,PY,8*S,Alpha(Ink,.9f));
+   if(Up) Diamond(PX,PY,6*S,Red);
+   else{Diamond(PX,PY,6*S,Alpha(Red,.15f)); Line(PX-5*S,PY+5*S,PX+5*S,PY-5*S,1.5f*S,Alpha(Bone,.6f),false);}
+  }
+ }
+
+ // Clock.
+ const float CX0=X-ClockW/2;
+ FString Big,Small; FLinearColor BigC=Bone,Accent=Alpha(Bone,.25f),SmallC=Alpha(Bone,.8f);
+ if(V.Play==2){Big=TEXT("ROAM"); Small=TEXT("ESC  MENU"); SmallC=Teal;}
+ else if(V.Play==3){Big=TEXT("RANGE"); Small=TEXT("ESC  MENU"); SmallC=Gold;}
+ else if(V.Warmup){Big=TEXT("WARM UP"); Small=V.MatchDone?(V.Wins>V.Losses?TEXT("MATCH WON"):TEXT("MATCH LOST")):TEXT("PRACTICE");}
+ else if(V.Buy>0){Big=FString::Printf(TEXT("0:%02d"),FMath::CeilToInt(V.Buy)); Small=TEXT("BUY PHASE"); BigC=Gold; SmallC=Gold; Accent=Alpha(Gold,.6f);}
  else if(V.Planted&&!V.Result){
   // The fuse replaces the round clock; it pulses faster as it runs down.
   Big=V.Link>=10?FString::Printf(TEXT("%d"),FMath::CeilToInt(V.Link)):FString::Printf(TEXT("%.1f"),V.Link);
   Small=FString::Printf(TEXT("BOMB  SITE %s"),SiteName(V.Site));
-  const float P=.5f+.5f*FMath::Cos(V.T*(V.Link<10?14:6)); BigC=FMath::Lerp(Red,Bone,P*.3f); Accent=Red;
+  const float P=.5f+.5f*FMath::Cos(V.T*(V.Link<10?14:6)); BigC=FMath::Lerp(Red,Bone,P*.3f); SmallC=Red; Accent=Alpha(Red,.7f);
  }
  else if(V.Result){Big=TEXT("--:--"); Small=TEXT("ROUND OVER");}
  else{
   const int32 C=FMath::CeilToInt(V.Clock);
   Big=FString::Printf(TEXT("%d:%02d"),C/60,C%60);
-  Small=RoundNumber>0?FString::Printf(TEXT("ROUND %d"),V.HasDrill?V.Wins+V.Losses+1:RoundNumber):TEXT("ROUND");
-  if(V.Clock<=10){const float P=.5f+.5f*FMath::Cos(V.T*8); BigC=FMath::Lerp(Red,Bone,P*.35f); Accent=Red;}
+  Small=RoundNumber>0||V.HasDrill?FString::Printf(TEXT("ROUND %d"),V.HasDrill?V.Wins+V.Losses+1:RoundNumber):TEXT("ROUND");
+  if(V.Clock<=10){const float P=.5f+.5f*FMath::Cos(V.T*8); BigC=FMath::Lerp(Red,Bone,P*.35f); Accent=Alpha(Red,.7f);}
  }
- Text(Big,X,Y+BoxH*.42f,(V.Warmup||V.Play==2||V.Play==3)?22*S:32*S,BigC,EAlign::Centre);
- Text(Small,X,Y+BoxH*.82f,11*S,Alpha(Accent,.75f),EAlign::Centre);
- DrawRect(Accent,X-BoxW/2,Y+BoxH-2*S,BoxW,2*S);
- // Spike-style link ring around the clock while the uplink counts down (12 s, FZSDrill).
- if(V.Planted&&!V.Result) Ring(X,Y+BoxH*.42f,33*S,36*S,0,V.Link/FZSBomb::FuseSeconds,Alpha(Red,.8f));
+ Panel(CX0,Y,ClockW,H,22*S,FLinearColor(.045f,.05f,.06f,.9f),Accent,.08f);
+ const bool Word=V.Warmup||V.Play==2||V.Play==3;
+ Text(Big,X,Y+H*.4f,Word?30*S:48*S,BigC,EAlign::Centre);
+ Text(Small,X,Y+H*.78f,15*S,SmallC,EAlign::Centre);
+ if(V.Planted&&!V.Result) PillBar(CX0+24*S,Y+H-7*S,ClockW-48*S,3*S,V.Link/FZSBomb::FuseSeconds,Alpha(Ink,.8f),Red);
+
+ // You: a diamond under the clock, filled by your health.
+ const float YY=Y+H+26*S;
+ if(V.Play==1||V.Play==2){
+  Diamond(X,YY,11*S,Alpha(Bone,.75f)); Diamond(X,YY,9*S,Alpha(Ink,.95f));
+  Diamond(X,YY,6*S*FMath::Sqrt(FMath::Clamp(ShownHP/100.f,0.f,1.f)),V.HP>0?Bone:Alpha(Dim,.3f));
+  Text(TEXT("YOU"),X,YY+26*S,15*S,Alpha(Bone,.85f),EAlign::Centre);
+ }
 
  // Objective line under the strip during a live round.
+ const float GY=Y+H+(V.Play==1?82:24)*S;
  if(V.Live&&!V.Planted){
   const FString Goal=!V.HasDrill?FString(TEXT("ELIMINATE ALL SENTINELS"))
    :!V.Attack?FString(TEXT("DEFEND A AND B   -   STOP THE PLANT OR ELIMINATE THEM"))
    :V.Carrying?FString(TEXT("YOU HAVE THE BOMB   -   PLANT ON A / B   (G DROP)"))
    :V.Dropped?FString(TEXT("BOMB DROPPED   -   WALK OVER IT TO PICK IT UP"))
    :FString(TEXT("PLANT THE BOMB ON A / B   OR   ELIMINATE ALL SENTINELS"));
-  Text(Goal,X,Y+BoxH+16*S,12*S,Alpha(V.Dropped&&V.Attack?Amber:Bone,.75f),EAlign::Centre);
+  Text(Goal,X,GY,13*S,Alpha(V.Dropped&&V.Attack?Amber:Bone,.6f),EAlign::Centre);
  }else if(V.Live&&V.Planted){
   const float P=.6f+.4f*FMath::Sin(V.T*10);
   const FString Goal=!V.Attack
@@ -447,13 +607,12 @@ void AZSHudPro::DrawTopStrip(const FView& V){
      :FString::Printf(TEXT("BOMB PLANTED ON %s   -   DEFUSE IT"),SiteName(V.Site)))
    :V.Defusing?FString::Printf(TEXT("DEFUSING   -   STOP THEM   %.1f / %.0f"),V.Defuse,FZSBomb::DefuseSeconds)
    :FString::Printf(TEXT("BOMB PLANTED ON %s   -   DEFEND IT"),SiteName(V.Site));
-  Text(Goal,X,Y+BoxH+16*S,13*S,Alpha(Red,V.Defusing?P:.9f),EAlign::Centre);
+  Text(Goal,X,GY,14*S,Alpha(Red,V.Defusing?P:.9f),EAlign::Centre);
   // Defuse bar with the half-way checkpoint tick.
   if(V.Defuse>0){
-   const float BW=220*S, BY=Y+BoxH+30*S;
-   DrawRect(Alpha(Ink,.8f),X-BW/2,BY,BW,5*S);
-   DrawRect(Alpha(V.Defusing?Red:Dim,1),X-BW/2,BY,BW*V.Defuse/FZSBomb::DefuseSeconds,5*S);
-   DrawRect(Alpha(Bone,V.HalfDefused?1.f:.5f),X-1*S,BY-3*S,2*S,11*S);
+   const float BW=240*S, BY=GY+14*S;
+   PillBar(X-BW/2,BY,BW,6*S,V.Defuse/FZSBomb::DefuseSeconds,Alpha(Ink,.8f),V.Defusing?Red:Dim);
+   DrawRect(Alpha(Bone,V.HalfDefused?1.f:.5f),X-1*S,BY-3*S,2*S,12*S);
   }
  }
 }
@@ -464,50 +623,58 @@ void AZSHudPro::DrawTopStrip(const FView& V){
 void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
  using namespace ZSStillpointLayout;
  if(V.Play==3) return;  // the Range is off the Stillpoint map
- const float S=V.S,BX=22*S,BY=22*S,BW=270*S,BH=212*S,Pad=10*S;
+ const float S=V.S,BX=36*S,BY=58*S,BW=330*S,BH=290*S,Pad=16*S;
  const float MinX=45,MinY=45,MaxX=1085,MaxY=850;
  const float K=FMath::Min((BW-2*Pad)/(MaxX-MinX),(BH-2*Pad)/(MaxY-MinY));
  const float OX=BX+(BW-(MaxX-MinX)*K)/2-MinX*K, OY=BY+(BH-(MaxY-MinY)*K)/2-MinY*K;
  auto P=[&](FPx Q){return FVector2D(OX+Q.X*K,OY+Q.Y*K);};
  auto PV=[&](const FVector2D& Q){return FVector2D(OX+Q.X*K,OY+Q.Y*K);};
 
- Panel(BX,BY,BW,BH,0,FLinearColor(.02f,.035f,.05f,.78f),FLinearColor(.01f,.02f,.03f,.7f));
- Frame(BX,BY,BW,BH,1*S,Alpha(Bone,.18f));
- DrawRect(Teal,BX,BY,26*S,2*S); DrawRect(Teal,BX,BY,2*S,26*S);
+ // Label above: a location pin and the map's name.
+ const float LY=BY-20*S;
+ Ring(BX+8*S,LY-2*S,0,6*S,0,1,Alpha(Bone,.85f),18);
+ Quad(FVector2D(BX+3*S,LY+1*S),FVector2D(BX+13*S,LY+1*S),FVector2D(BX+8*S,LY+9*S),FVector2D(BX+8*S,LY+9*S),Alpha(Bone,.85f),Alpha(Bone,.85f),Alpha(Bone,.85f),Alpha(Bone,.85f));
+ Ring(BX+8*S,LY-2*S,0,2.2f*S,0,1,Ink,10);
+ Text(TEXT("STILLPOINT"),BX+22*S,LY,16*S,Alpha(Bone,.85f));
+ if(bDark) Text(TEXT("POWER OUT"),BX+BW,LY,13*S,Amber,EAlign::Right);
 
- // Sites: filled octagons (convex, so a fan works) with letters.
+ Panel(BX,BY,BW,BH,14*S,FLinearColor(.06f,.07f,.08f,.74f),Alpha(Bone,.16f),.05f);
+
+ // Sites: soft filled octagons (convex, so a fan works) with teal letter badges.
  auto Site=[&](const FPx* Pts,int32 N,FPx Letter,const TCHAR* L){
   const FVector2D C=P(Letter);
   for(int32 I=0;I<N;++I){
    const FVector2D A0=P(Pts[I]),A1=P(Pts[(I+1)%N]);
-   Quad(C,A0,A1,A1,Alpha(Gold,.16f),Alpha(Gold,.16f),Alpha(Gold,.16f),Alpha(Gold,.16f));
-   DrawLine(A0.X,A0.Y,A1.X,A1.Y,Alpha(Gold,.65f),1.2f*S);
+   Quad(C,A0,A1,A1,Alpha(Bone,.12f),Alpha(Bone,.12f),Alpha(Bone,.12f),Alpha(Bone,.12f));
+   DrawLine(A0.X,A0.Y,A1.X,A1.Y,Alpha(Bone,.3f),1*S);
   }
-  Text(L,C.X,C.Y,16*S,Alpha(Gold,.9f),EAlign::Centre);
+  Ring(C.X,C.Y,0,11*S,0,1,Alpha(Ink,.9f),24);
+  Ring(C.X,C.Y,0,9.5f*S,0,1,Teal,24);
+  Text(L,C.X,C.Y,14*S,FLinearColor(.02f,.08f,.07f,1),EAlign::Centre,true,0);
  };
- Site(SiteA,(int32)UE_ARRAY_COUNT(SiteA),LetterA,TEXT("A"));
- Site(SiteB,(int32)UE_ARRAY_COUNT(SiteB),LetterB,TEXT("B"));
 
  for(const FBlock& B:Blocks){
   const FVector2D A0=P({B.L,B.T}),A1=P({B.R,B.B});
-  DrawRect(Alpha(Bone,B.H>1.5f?.32f:.18f),A0.X,A0.Y,A1.X-A0.X,A1.Y-A0.Y);
+  DrawRect(Alpha(Bone,B.H>1.5f?.3f:.17f),A0.X,A0.Y,A1.X-A0.X,A1.Y-A0.Y);
  }
  for(const FZSPoly& W:Walls){
   for(int32 I=0;I<W.N-(W.Closed?0:1);++I){
    const FVector2D A0=P(W.P[I]),A1=P(W.P[(I+1)%W.N]);
-   DrawLine(A0.X,A0.Y,A1.X,A1.Y,Alpha(Bone,.6f),1.5f*S);
+   DrawLine(A0.X,A0.Y,A1.X,A1.Y,Alpha(Bone,.55f),1.5f*S);
   }
  }
+ Site(SiteA,(int32)UE_ARRAY_COUNT(SiteA),LetterA,TEXT("A"));
+ Site(SiteB,(int32)UE_ARRAY_COUNT(SiteB),LetterB,TEXT("B"));
  for(const auto& Bar:Barriers){
   const FVector2D A0=P(Bar[0]),A1=P(Bar[1]);
-  DrawLine(A0.X,A0.Y,A1.X,A1.Y,FLinearColor(.25f,.6f,1,.8f),1.5f*S);
+  DrawLine(A0.X,A0.Y,A1.X,A1.Y,FLinearColor(.25f,.6f,1,.7f),1.5f*S);
  }
- Text(TEXT("ATK"),P(SpawnAttack).X,P(SpawnAttack).Y,10*S,Alpha(Teal,.7f),EAlign::Centre,true,0);
- Text(TEXT("DEF"),P(SpawnDefend).X,P(SpawnDefend).Y,10*S,Alpha(Red,.7f),EAlign::Centre,true,0);
- // Breakers: gold ticks, brighter when in reach.
+ Text(TEXT("ATK"),P(SpawnAttack).X,P(SpawnAttack).Y,10*S,Alpha(Teal,.75f),EAlign::Centre,true,0);
+ Text(TEXT("DEF"),P(SpawnDefend).X,P(SpawnDefend).Y,10*S,Alpha(Red,.75f),EAlign::Centre,true,0);
+ // Breakers: amber ticks, brighter when in reach.
  for(int32 I=0;I<(int32)UE_ARRAY_COUNT(Breakers);++I){
   const FVector2D Q=P(Breakers[I].At);
-  Diamond(Q.X,Q.Y,(I==NearBreaker?4.5f:3)*S,Alpha(Amber,I==NearBreaker?1:.55f));
+  Diamond(Q.X,Q.Y,(I==NearBreaker?4.5f:3)*S,Alpha(Amber,I==NearBreaker?1:.5f));
  }
 
  // Spotted sentinels.
@@ -515,8 +682,8 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   if(Spotted[I]<=0||!M->Sentinels[I]) continue;
   const FVector2D Q=PV(WorldToPx(M->Sentinels[I]->GetActorLocation()));
   const float A=FMath::Min(1.f,Spotted[I]/.5f);
-  Diamond(Q.X,Q.Y,5.5f*S,Alpha(Black,.7f*A));
-  Diamond(Q.X,Q.Y,4*S,Alpha(Red,A));
+  Ring(Q.X,Q.Y,0,6*S,0,1,Alpha(Black,.7f*A),16);
+  Ring(Q.X,Q.Y,0,4.5f*S,0,1,Alpha(Red,A),16);
  }
 
  // Dropped bomb (your side's): amber. Planted bomb: a blinking red marker.
@@ -532,129 +699,138 @@ void AZSHudPro::DrawMinimap(const FView& V,const AZSMode* M){
   Diamond(Q.X,Q.Y,5.5f*S,Alpha(Red,A));
  }
 
- // You: a view cone and an arrow. World yaw 0 faces +X, which is pixel up.
+ // You: a soft view cone and a white arrow. World yaw 0 faces +X, which is pixel up.
  const FVector2D Me=PV(WorldToPx(V.Loc));
  const float Yaw=FMath::DegreesToRadians(V.Yaw);
  auto Dir=[&](float R){return FVector2D(FMath::Sin(R),-FMath::Cos(R));};
- const FVector2D L=Me+Dir(Yaw-.6f)*34*S, R=Me+Dir(Yaw+.6f)*34*S;
- Quad(Me,L,R,R,Alpha(Teal,.28f),Alpha(Teal,0),Alpha(Teal,0),Alpha(Teal,0));
- const FVector2D Tip=Me+Dir(Yaw)*8*S, BL=Me+Dir(Yaw+2.5f)*6*S, BR=Me+Dir(Yaw-2.5f)*6*S, Notch=Me-Dir(Yaw)*2*S;
- Quad(Tip,BR,Notch,BL,Black,Black,Black,Black);  // shadow pass, slightly fatter below
- const FVector2D Tip2=Me+Dir(Yaw)*6.5f*S, BL2=Me+Dir(Yaw+2.5f)*4.8f*S, BR2=Me+Dir(Yaw-2.5f)*4.8f*S;
- Quad(Tip2,BR2,Notch,BL2,Teal,Teal,Teal,Teal);
-
- Text(TEXT("STILLPOINT"),BX+8*S,BY+BH+11*S,11*S,Alpha(Bone,.55f));
- if(bDark) Text(TEXT("POWER OUT"),BX+BW-8*S,BY+BH+11*S,11*S,Amber,EAlign::Right);
+ const FVector2D L=Me+Dir(Yaw-.6f)*40*S, R=Me+Dir(Yaw+.6f)*40*S;
+ Quad(Me,L,R,R,Alpha(Bone,.22f),Alpha(Bone,0),Alpha(Bone,0),Alpha(Bone,0));
+ const FVector2D Tip=Me+Dir(Yaw)*10*S, BL=Me+Dir(Yaw+2.5f)*7*S, BR=Me+Dir(Yaw-2.5f)*7*S, Notch=Me-Dir(Yaw)*2*S;
+ Quad(Tip,BR,Notch,BL,Black,Black,Black,Black);
+ const FVector2D Tip2=Me+Dir(Yaw)*8*S, BL2=Me+Dir(Yaw+2.5f)*5.5f*S, BR2=Me+Dir(Yaw-2.5f)*5.5f*S;
+ Quad(Tip2,BR2,Notch,BL2,FLinearColor::White,FLinearColor::White,FLinearColor::White,FLinearColor::White);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Kill feed, top right
+// Kill feed, top right: killer, the gun's silhouette, victim, victim badge
 
 void AZSHudPro::DrawKillFeed(const FView& V){
- const float S=V.S,Right=V.W-22*S,RowH=30*S;
+ const float S=V.S,Right=V.W-28*S,RowH=40*S,GunW=80*S,Badge=30*S;
  for(int32 I=0;I<Feed.Num();++I){
   const FFeed& F=Feed[I];
   const float In=Ease(F.Age/.18f), Out=1-FMath::Clamp((F.Age-5.4f)/.6f,0.f,1.f), A=In*Out;
-  const float Y=22*S+I*(RowH+5*S);
-  const FSlateFontInfo FF=Font(14*S);
-  const float WV=Measure(F.Victim,FF).X, WW=Measure(F.Weapon,Font(11*S,false)).X, WY=Measure(TEXT("YOU"),FF).X;
-  const float Wd=WV+WW+WY+70*S, X=Right-Wd+(1-In)*40*S;
-  HGrad(X,Y,Wd,RowH,Alpha(Ink,.15f*A),Alpha(Ink,.85f*A));
-  if(I==0&&F.Age<1.2f) Frame(X,Y,Wd,RowH,1*S,Alpha(Red,(1-F.Age/1.2f)*A));
-  DrawRect(Alpha(Red,A),X+Wd-3*S,Y,3*S,RowH);
-  float CX=X+12*S;
-  CX+=Text(TEXT("YOU"),CX,Y+RowH/2,14*S,Alpha(Teal,A)).X+12*S;
-  // Small weapon glyph: a bar and grip.
-  DrawRect(Alpha(Bone,.8f*A),CX,Y+RowH/2-2*S,16*S,4*S); DrawRect(Alpha(Bone,.8f*A),CX+4*S,Y+RowH/2+2*S,3*S,5*S);
-  CX+=22*S;
-  CX+=Text(F.Weapon,CX,Y+RowH/2,11*S,Alpha(Dim,A),EAlign::Left,false).X+12*S;
-  Text(F.Victim,CX,Y+RowH/2,14*S,Alpha(Red,A));
+  const float Y=108*S+I*(RowH+8*S);
+  const FSlateFontInfo FF=Font(19*S);
+  const float WK=Measure(TEXT("YOU"),FF).X, WV=Measure(F.Victim,FF).X;
+  const float Wd=16*S+WK+16*S+GunW+16*S+WV+12*S+Badge+6*S, X=Right-Wd+(1-In)*40*S, MY=Y+RowH/2;
+  Panel(X,Y,Wd,RowH,6*S,Alpha(FLinearColor(.03f,.12f,.11f,1),.82f*A),Alpha(Teal,(I==0&&F.Age<1.2f?.9f-.5f*F.Age/1.2f:.3f)*A),.06f);
+  float CX=X+16*S;
+  CX+=Text(TEXT("YOU"),CX,MY,19*S,Alpha(Teal,A)).X+16*S;
+  GunGlyph(F.WeaponId,CX,MY-10*S,GunW,20*S,Alpha(Bone,A));
+  CX+=GunW+16*S;
+  CX+=Text(F.Victim,CX,MY,19*S,Alpha(Red,A)).X+12*S;
+  // Victim badge: a sentinel mark in a small red-tinted tile.
+  Panel(CX,MY-Badge/2,Badge,Badge,5*S,Alpha(FLinearColor(.3f,.04f,.06f,1),.9f*A),Alpha(Red,.5f*A),.1f);
+  Diamond(CX+Badge/2,MY-2*S,7*S,Alpha(Red,A)); DrawRect(Alpha(Red,.8f*A),CX+Badge/2-5*S,MY+7*S,10*S,3*S);
  }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bottom left: health and shield
+// Bottom left: shield pill, big health number, health pill
 
 void AZSHudPro::DrawVitals(const FView& V){
- const float S=V.S,X=22*S,Y=V.H-104*S,W=330*S,H=78*S;
- HGrad(X,Y,W,H,Alpha(Ink,.75f),Alpha(Ink,0));
- DrawRect(Teal,X,Y+6*S,3*S,H-12*S);
+ const float S=V.S,X=40*S,B=V.H-46*S;
 
+ // Shield pill with its crest.
+ const float SY=B-190*S, SH=46*S, SX=X+48*S, SW=236*S;
+ const bool HasShield=V.Shield>0;
+ const FLinearColor SC=HasShield?Teal:Alpha(Bone,.4f);
+ Pill(SX,SY,SW,SH,HasShield?FLinearColor(.03f,.17f,.15f,.85f):FLinearColor(.06f,.07f,.08f,.75f),Alpha(SC,.6f));
+ if(HasShield) PillBar(SX+38*S,SY+SH-7*S,SW-62*S,3*S,V.Shield/50.f,Alpha(Ink,.6f),Teal);
+ Text(TEXT("SHIELD"),SX+40*S,SY+SH/2,24*S,SC);
+ Text(FString::FromInt(FMath::Max(0,V.Shield)),SX+SW-22*S,SY+SH/2,32*S,HasShield?Bone:Dim,EAlign::Right);
+ Crest(X+30*S,SY+SH/2,30*S,FLinearColor(.03f,.12f,.11f,.98f),Alpha(SC,.85f));
+ Crest(X+30*S,SY+SH/2+1*S,16*S,Alpha(SC,.95f),Alpha(SC,.95f));
+ // Credits sit above the shield in a Competitive match.
+ if(V.HasDrill) Text(FString::Printf(TEXT("$ %d"),V.Credits),X+4*S,SY-24*S,20*S,Gold);
+
+ // Health: the big number, then a pill that fills with health (pale damage chip behind).
  const bool Low=V.HP<35;
  const FLinearColor HC=V.HP<=0?Dim:Low?Red:Bone;
- Text(FString::FromInt(FMath::Max(0,V.HP)),X+62*S,Y+H*.5f,50*S,HC,EAlign::Centre);
-
- const float BX=X+122*S,BW=190*S;
- // Shield (codex/gameplay buy phase; max 50).
- Text(V.Shield>0?FString::Printf(TEXT("SHIELD  %d"),V.Shield):FString(TEXT("NO SHIELD")),BX,Y+18*S,11*S,V.Shield>0?FLinearColor(.45f,.75f,1,1):Dim);
- DrawRect(Alpha(Bone,.1f),BX,Y+29*S,BW,5*S);
- if(V.Shield>0) HGrad(BX,Y+29*S,BW*FMath::Clamp(V.Shield/50.f,0.f,1.f),5*S,FLinearColor(.3f,.6f,1,1),FLinearColor(.55f,.85f,1,1));
- // Health bar with damage chip and quarter ticks.
- const float HY=Y+42*S,HH=12*S;
- DrawRect(Alpha(Bone,.1f),BX,HY,BW,HH);
- DrawRect(Alpha(Bone,.55f),BX,HY,BW*FMath::Clamp(TrailHP/100.f,0.f,1.f),HH);
- const float Fill=BW*FMath::Clamp(ShownHP/100.f,0.f,1.f);
- if(Low) HGrad(BX,HY,Fill,HH,FLinearColor(.75f,.1f,.15f,1),Red);
- else HGrad(BX,HY,Fill,HH,FLinearColor(.78f,.76f,.72f,1),Bone);
- for(int32 I=1;I<4;++I) DrawRect(Alpha(Ink,1),BX+BW*I/4.f-1*S,HY,2*S,HH);
- Text(TEXT("HEALTH"),BX,Y+H-12*S,11*S,Dim,EAlign::Left,false);
- if(V.HasDrill) Text(FString::Printf(TEXT("$ %d"),V.Credits),BX+BW,Y+H-12*S,12*S,Gold,EAlign::Right);
+ const float HY=B-62*S;
+ const FVector2D Num=Text(FString::FromInt(FMath::Max(0,V.HP)),X+4*S,HY,118*S,HC);
+ const float IX=X+4*S+Num.X+30*S;
+ // Health icon: a syringe-like cross bar.
+ Line(IX-10*S,HY+12*S,IX+10*S,HY-8*S,5*S,Alpha(Bone,.9f),false);
+ Line(IX+4*S,HY-14*S,IX+16*S,HY-2*S,3*S,Alpha(Bone,.9f),false);
+ Ring(IX-11*S,HY+13*S,0,3.5f*S,0,1,Alpha(Bone,.9f),12);
+ const float PX=IX+22*S, PW=170*S, PH=34*S, PY=HY-PH/2+4*S;
+ Pill(PX,PY,PW,PH,FLinearColor(.05f,.06f,.07f,.72f),Alpha(Bone,.38f));
+ const float Inset=3*S;
+ if(TrailHP>ShownHP) PillBar(PX+Inset,PY+Inset,(PW-2*Inset)*FMath::Clamp(TrailHP/100.f,0.f,1.f),PH-2*Inset,1,FLinearColor(0,0,0,0),Alpha(Bone,.16f));
+ PillBar(PX+Inset,PY+Inset,PW-2*Inset,PH-2*Inset,ShownHP/100.f,FLinearColor(0,0,0,0),Low?Alpha(Red,.55f):Alpha(Teal,.22f));
+ Text(TEXT("HEALTH"),PX+PW/2,PY+PH/2,19*S,Alpha(Bone,.92f),EAlign::Centre);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bottom centre: abilities (dash, breaker)
+// Bottom centre: ability cards (Q dash, X body swap, E breaker, 4 smoke, 5 flash)
 
 void AZSHudPro::DrawAbilities(const FView& V){
- const float S=V.S,Size=58*S,Y=V.H-92*S,Gap=12*S;
+ const float S=V.S,W=150*S,H=166*S,Y=V.H-46*S-H,Gap=14*S,Cut=-16*S;
  auto Card=[&](float X,const TCHAR* Key,const TCHAR* Name,float Cooldown,float Total,bool Usable,FLinearColor C,int32 Icon,float Flash=0){
   const bool Ready=Cooldown<=0&&Usable;
-  Panel(X,Y,Size,Size,0,Alpha(Ink,.92f),Alpha(Ink,.7f));
-  Frame(X,Y,Size,Size,1.5f*S,Ready?Alpha(C,.9f):Alpha(Bone,.2f));
+  Panel(X,Y,W,H,FRadii{Cut,Cut,Cut,Cut},FLinearColor(.055f,.062f,.07f,.8f),Flash>0?Alpha(Red,FMath::Max(.3f,Flash)):Alpha(Bone,Ready?.3f:.16f),.06f);
   if(Cooldown>0){
    const float F=FMath::Clamp(Cooldown/Total,0.f,1.f);
-   DrawRect(Alpha(Bone,.12f),X,Y+Size*(1-F),Size,Size*F);
+   Panel(X+2*S,Y+2*S+(H-4*S)*(1-F),W-4*S,(H-4*S)*F,FRadii{0,0,Cut*.85f,Cut*.85f},Alpha(Bone,.08f),FLinearColor(0,0,0,0),0);
   }
-  const float MX=X+Size/2,MY=Y+Size/2;
-  const FLinearColor IC=Ready?C:Alpha(Bone,.35f);
-  if(Icon==0){  // dash: double chevron
-   for(int32 K=0;K<2;++K){
-    const float O=(K*12-6)*S;
-    Line(MX+O-6*S,MY-10*S,MX+O+4*S,MY,3*S,IC,false); Line(MX+O+4*S,MY,MX+O-6*S,MY+10*S,3*S,IC,false);
+  const float MX=X+W/2,MY=Y+H*.44f;
+  const FLinearColor IC=Ready?C:Alpha(Bone,.3f);
+  if(Icon==0){  // dash: two rounded dashes
+   Pill(MX-34*S,MY-6*S,24*S,12*S,IC,FLinearColor(0,0,0,0),.15f);
+   Pill(MX+10*S,MY-6*S,24*S,12*S,IC,FLinearColor(0,0,0,0),.15f);
+  }else if(Icon==2){  // body swap: a "2" tile with arrows out to all four sides
+   Panel(MX-18*S,MY-21*S,36*S,42*S,6*S,IC,FLinearColor(0,0,0,0),.1f);
+   Text(TEXT("2"),MX,MY,36*S,FLinearColor(.05f,.06f,.07f,1),EAlign::Centre,true,0);
+   const float A=8*S, T=3*S;
+   Line(MX-A,MY-30*S,MX,MY-38*S,T,IC,false); Line(MX,MY-38*S,MX+A,MY-30*S,T,IC,false);
+   Line(MX-A,MY+30*S,MX,MY+38*S,T,IC,false); Line(MX,MY+38*S,MX+A,MY+30*S,T,IC,false);
+   Line(MX-28*S,MY-A,MX-36*S,MY,T,IC,false); Line(MX-36*S,MY,MX-28*S,MY+A,T,IC,false);
+   Line(MX+28*S,MY-A,MX+36*S,MY,T,IC,false); Line(MX+36*S,MY,MX+28*S,MY+A,T,IC,false);
+  }else if(Icon==3){  // smoke: a billowing cloud
+   static const float Puffs[6][3]={{-16,4,12},{0,-8,16},{16,2,13},{4,10,12},{-26,10,8},{27,10,8}};
+   for(const auto& P:Puffs) Ring(MX+P[0]*S,MY+P[1]*S,0,P[2]*S,0,1,IC,24);
+   Panel(MX-8*S,MY+14*S,14*S,20*S,4*S,IC,FLinearColor(0,0,0,0),0);
+  }else if(Icon==4){  // flash: a sixteen-point burst
+   TArray<FVector2D> Star;
+   for(int32 K=0;K<32;++K){
+    const float A=K*PI/16, R=(K%2?13.f:(K%4==0?38.f:28.f))*S;
+    Star.Add(FVector2D(MX+FMath::Cos(A)*R,MY+FMath::Sin(A)*R));
    }
-  }else if(Icon==2){  // body 2: two figures, the second one ghosted
-   for(int32 K=0;K<2;++K){
-    const float O=(K?7:-7)*S;
-    const FLinearColor FC=K?IC:Alpha(IC,.45f);
-    Diamond(MX+O,MY-11*S,4.5f*S,FC);
-    DrawRect(FC,MX+O-4*S,MY-5*S,8*S,13*S);
-    DrawRect(FC,MX+O-4*S,MY+9*S,3*S,8*S); DrawRect(FC,MX+O+1*S,MY+9*S,3*S,8*S);
+   Poly(Star,IC);
+   Ring(MX,MY,0,9*S,0,1,Ready?FLinearColor(.05f,.06f,.07f,1):Alpha(Ink,.8f),16);
+  }else{        // breaker: a shattered cross
+   const float R=28*S, T=7*S;
+   Line(MX-R,MY-R,MX+R,MY+R,T,IC,false); Line(MX-R,MY+R,MX+R,MY-R,T,IC,false);
+   for(int32 K=0;K<4;++K){
+    const float A=PI/4+K*HALF_PI, D=20*S;
+    const FVector2D P(MX+FMath::Cos(A)*D,MY+FMath::Sin(A)*D), N(-FMath::Sin(A),FMath::Cos(A));
+    Quad(P+N*9*S,P+FVector2D(FMath::Cos(A),FMath::Sin(A))*12*S,P-N*9*S,P-N*9*S,IC,IC,IC,IC);
    }
-  }else if(Icon==3){  // smoke: a billow of three puffs
-   Ring(MX-7*S,MY+4*S,0,7*S,0,1,IC,20); Ring(MX+7*S,MY+4*S,0,7*S,0,1,IC,20); Ring(MX,MY-5*S,0,9*S,0,1,IC,20);
-  }else if(Icon==4){  // flash: a burst
-   for(int32 K=0;K<8;++K){
-    const float A=K*PI/4, L=(K%2?9.f:15.f)*S;
-    Line(MX+FMath::Cos(A)*4*S,MY+FMath::Sin(A)*4*S,MX+FMath::Cos(A)*L,MY+FMath::Sin(A)*L,2.5f*S,IC,false);
-   }
-   Ring(MX,MY,0,4*S,0,1,IC,16);
-  }else{        // breaker: lightning bolt
-   Line(MX+4*S,MY-14*S,MX-5*S,MY+1*S,3*S,IC,false); Line(MX-5*S,MY+1*S,MX+5*S,MY-1*S,3*S,IC,false);
-   Line(MX+5*S,MY-1*S,MX-4*S,MY+14*S,3*S,IC,false);
+   Ring(MX,MY,0,7*S,0,1,FLinearColor(.05f,.06f,.07f,1),16);
   }
-  if(Cooldown>0) Text(FString::Printf(TEXT("%.1f"),Cooldown),MX,MY,18*S,Bone,EAlign::Centre);
-  if(Ready&&Icon==0) DrawRect(C,X+Size/2-10*S,Y+Size+5*S,20*S,3*S);
-  if(Flash>0) Frame(X,Y,Size,Size,3*S,Alpha(Red,Flash));
-  KeyCap(Key,MX,Y-15*S,20*S,Ready);
-  Text(Name,MX,Y+Size+16*S,10*S,Ready?Alpha(Bone,.8f):Dim,EAlign::Centre);
+  if(Cooldown>0) Text(FString::Printf(TEXT("%.1f"),Cooldown),MX,MY,26*S,Bone,EAlign::Centre);
+  Text(Name,MX,Y+H-28*S,19*S,Ready?(Icon==0?Teal:Bone):Dim,EAlign::Centre);
+  KeyCap(Key,MX,Y-24*S,26*S,Ready);
  };
  const UZSSplit* Sp=SplitOf.Get();
  const bool bSplit=Sp&&Sp->Enabled()&&V.Play!=0;
- const float Left=bSplit?V.CX-Size*1.5f-Gap:V.CX-Size-Gap/2;
- Card(Left,TEXT("Q"),TEXT("DASH"),V.DashWait,AZSRunner::DashCooldown,true,Teal,0);
+ const int32 N=bSplit?5:4;
+ float CX=V.CX-(N*W+(N-1)*Gap)/2;
+ Card(CX,TEXT("Q"),TEXT("DASH"),V.DashWait,AZSRunner::DashCooldown,true,Teal,0); CX+=W+Gap;
  if(bSplit){
   // Body 2 (X): what a tap does right now, with its cooldown and body 2's health.
   const FZSSplitRules& R=Sp->Rules;
-  const FLinearColor Violet(.68f,.42f,1,1);
   const TCHAR* Name=TEXT("THROW"); float Cd=0,Total=1; bool Usable=true;
   switch(R.Echo){
    case EZSEcho::Ready: Cd=R.ThrowWait; Total=FZSSplitRules::RethrowCooldown; break;
@@ -664,69 +840,74 @@ void AZSHudPro::DrawAbilities(const FView& V){
    case EZSEcho::Lost: Name=TEXT("LOST"); Usable=false; break;
   }
   if(R.IsWarping()) Name=TEXT("WARPING");
-  const float X=V.CX-Size/2;
-  Card(X,TEXT("X"),Name,Cd,Total,Usable,Violet,2,FMath::Max(0.f,1-Sp->SinceDenied/.35f));
+  Card(CX,TEXT("X"),Name,Cd,Total,Usable,Bone,2,FMath::Max(0.f,1-Sp->SinceDenied/.35f));
   if(R.Echo==EZSEcho::Standing||R.Echo==EZSEcho::Forming){
    const float F=FMath::Clamp(R.EchoHP/float(FZSSplitRules::BodyHealth),0.f,1.f);
-   DrawRect(Alpha(Bone,.15f),X,Y+Size+26*S,Size,3*S);
-   DrawRect(F>.35f?Violet:Red,X,Y+Size+26*S,Size*F,3*S);
+   PillBar(CX+24*S,Y+H-12*S,W-48*S,4*S,F,Alpha(Bone,.12f),F>.35f?Teal:Red);
   }
+  CX+=W+Gap;
  }
- const float BreakerX=bSplit?V.CX+Size/2+Gap:V.CX+Gap/2;
- Card(BreakerX,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Amber,1);
- // Utility grenades: charges as pips under each card (Free Roam / Range: recharge timer).
- const FLinearColor SmokeC(.35f,.95f,.85f,1), FlashC(1,.92f,.7f,1);
+ Card(CX,TEXT("E"),TEXT("BREAKER"),0,1,NearBreaker>=0,Bone,1); CX+=W+Gap;
+ // Utility grenades: charges as pips in the card's top corner (Free Roam / Range: recharge timer).
  for(int32 K=0;K<2;++K){
-  const float X=BreakerX+(Size+Gap)*(K+1)+Gap;
   const int32 Have=K?V.Flashes:V.Smokes, Max=K?ZSVfxRules::FUtility::Flashes:ZSVfxRules::FUtility::Smokes;
   const bool Usable=V.FreeUtility||Have>0;
-  Card(X,K?TEXT("5"):TEXT("4"),K?TEXT("FLASH"):TEXT("SMOKE"),V.FreeUtility?V.UtilityWait:0,ZSVfxRules::FUtility::FreeRecharge,Usable,K?FlashC:SmokeC,K?4:3);
-  if(!V.FreeUtility) for(int32 I=0;I<Max;++I){
-   const float PW=8*S, PX=X+Size/2-(Max*PW+(Max-1)*3*S)/2+I*(PW+3*S);
-   DrawRect(I<Have?(K?FlashC:SmokeC):Alpha(Bone,.2f),PX,Y+Size+26*S,PW,3*S);
-  }
+  Card(CX,K?TEXT("5"):TEXT("4"),K?TEXT("FLASH"):TEXT("SMOKE"),V.FreeUtility?V.UtilityWait:0,ZSVfxRules::FUtility::FreeRecharge,Usable,Bone,K?4:3);
+  if(!V.FreeUtility) for(int32 I=0;I<Max;++I)
+   Ring(CX+W-22*S-I*12*S,Y+18*S,0,3.5f*S,0,1,I<Have?Bone:Alpha(Bone,.2f),12);
+  CX+=W+Gap;
  }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bottom right: ammo, weapon name, magazine ticks, reload, slots
+// Bottom right: weapon name, ammo, magazine bar, the two carried weapons
 
 void AZSHudPro::DrawWeapon(const FView& V){
- const float S=V.S,W=310*S,H=78*S,X=V.W-22*S-W,Y=V.H-104*S;
+ const float S=V.S,R=V.W-30*S,W=300*S,L=R-W,B=V.H-46*S;
  const FZSWeapon& Gun=ZSWeapons::List[V.Slot];
- HGrad(X,Y,W,H,Alpha(Ink,0),Alpha(Ink,.75f));
- DrawRect(Gold,X+W-3*S,Y+6*S,3*S,H-12*S);
 
+ // Header: badge and name over a soft gold wash, a thin gold rule with a flick at the end.
+ const float HY=B-330*S;
+ HGrad(L,HY-20*S,W,40*S,Alpha(Gold,.16f),Alpha(Gold,0));
+ TeamMark(L+16*S,HY,12*S,2.5f*S,Gold);
+ Text(Gun.Name,L+38*S,HY,20*S,Gold);
+ Line(L,HY+22*S,R-12*S,HY+22*S,1.5f*S,Alpha(Gold,.5f),false);
+ Line(R-12*S,HY+22*S,R,HY+10*S,1.5f*S,Alpha(Gold,.5f),false);
+ Line(R-14*S,HY-22*S,R,HY-22*S,1.5f*S,Alpha(Gold,.5f),false);
+ Line(R,HY-22*S,R+2*S,HY-14*S,1.5f*S,Alpha(Gold,.5f),false);
+
+ // Ammo: big rounds in the magazine, then capacity, then one tick per round.
  const bool Low=V.Mag<=FMath::Max(1,V.Capacity/4);
  const FLinearColor MC=V.Mag==0?Red:Low?FMath::Lerp(Red,Bone,.3f):Bone;
- Text(FString::FromInt(V.Mag),X+W-74*S,Y+H*.5f,54*S,MC,EAlign::Right);
- Text(FString::Printf(TEXT("/ %d"),V.Capacity),X+W-66*S,Y+H*.5f+9*S,18*S,Dim);
- Text(Gun.Name,X+26*S,Y+18*S,14*S,Bone);
-
- // One tick per round, filled while loaded (up to 30, which covers every gun).
- const int32 N=FMath::Min(V.Capacity,30);
- const float TW=(130*S)/N, TX=X+26*S, TY=Y+H-22*S;
- for(int32 I=0;I<N;++I){
-  const bool Full=I<V.Mag;
-  DrawRect(Full?Alpha(MC,.9f):Alpha(Bone,.14f),TX+I*TW,TY,FMath::Max(1.f,TW-2*S),8*S);
+ const float AY=B-266*S;
+ const FVector2D N=Text(FString::FromInt(V.Mag),L+2*S,AY,62*S,MC);
+ Text(FString::Printf(TEXT("/ %d"),V.Capacity),L+8*S+N.X,AY+10*S,24*S,Alpha(Bone,.85f));
+ const int32 Ticks=FMath::Min(V.Capacity,30);
+ const float TW=FMath::Min(10*S,(112*S)/Ticks), TX=R-10*S-Ticks*TW;
+ for(int32 I=0;I<Ticks;++I){
+  const bool Full=Ticks-1-I<V.Mag;  // empties from the left, like the bar
+  DrawRect(Full?Alpha(Bone,.9f):Alpha(Bone,.14f),TX+I*TW,AY+2*S,FMath::Max(1.f,TW*.38f),14*S);
  }
- // Reload sweep.
  if(V.Loading>0){
   const float P=1-FMath::Clamp(V.Loading/ZSWeapons::ReloadSeconds,0.f,1.f);
-  DrawRect(Alpha(Bone,.12f),X,Y+H+4*S,W,4*S);
-  HGrad(X,Y+H+4*S,W*P,4*S,Alpha(Gold,.4f),Gold);
-  Text(TEXT("RELOADING"),X+26*S,Y+39*S,12*S,Alpha(Gold,.7f+.3f*FMath::Sin(V.T*12)));
- }else if(V.Mag==0) Text(TEXT("PRESS R TO RELOAD"),X+26*S,Y+39*S,12*S,Red);
+  Text(TEXT("RELOADING"),R-10*S,AY-24*S,13*S,Alpha(Gold,.7f+.3f*FMath::Sin(V.T*12)),EAlign::Right);
+  PillBar(L,B-226*S,W-10*S,9*S,P,FLinearColor(.06f,.07f,.08f,.85f),Alpha(Gold,.6f));
+ }else{
+  if(V.Mag==0) Text(TEXT("PRESS R TO RELOAD"),R-10*S,AY-24*S,13*S,Red,EAlign::Right);
+  Pill(L,B-226*S,W-10*S,9*S,FLinearColor(.06f,.07f,.08f,.85f),Alpha(Bone,.25f),0);
+  PillBar(L+1*S,B-225*S,W-12*S,7*S,float(V.Mag)/V.Capacity,FLinearColor(0,0,0,0),V.Mag==0?Red:Low?FMath::Lerp(Red,Gold,.4f):Gold);
+ }
 
- // Carried weapons (1 sidearm, 2 primary), stacked above the panel; primary on top.
+ // Carried weapons: 1 sidearm above, 2 primary below. The one in hand is gold.
+ const float CH=91*S;
  for(int32 I=0;I<2;++I){
   const int32 Id=V.Gear[I];
   const bool On=I==V.Hand&&Id>=0;
-  const float RY=Y-(2-(1-I))*28*S-8*S, RW=On?230*S:200*S, RX=V.W-22*S-RW;
-  HGrad(RX,RY,RW,24*S,Alpha(Ink,0),Alpha(Ink,On?.85f:.55f));
-  if(On) DrawRect(Gold,V.W-22*S-3*S,RY,3*S,24*S);
-  Text(Id>=0?FString(ZSWeapons::List[Id].Name):FString(TEXT("NO PRIMARY")),V.W-34*S,RY+12*S,On?14*S:12*S,On?Bone:Id>=0?Dim:Alpha(Dim,.5f),EAlign::Right,On);
-  Text(FString::FromInt(I+1),RX+30*S,RY+12*S,11*S,On?Gold:Dim,EAlign::Centre);
+  const float CY=I==0?B-193*S:B-CH;
+  Panel(L,CY,W,CH,10*S,On?FLinearColor(.2f,.15f,.03f,.86f):FLinearColor(.055f,.062f,.07f,.76f),On?Alpha(Gold,.75f):Alpha(Bone,.14f),.07f);
+  Text(FString::FromInt(I+1),L+18*S,CY+22*S,17*S,On?Bone:Alpha(Bone,.75f));
+  if(Id>=0) GunGlyph(Id,L+W/2-62*S,CY+12*S,124*S,40*S,On?Gold:Alpha(Bone,.55f));
+  Text(Id>=0?FString(ZSWeapons::List[Id].Name):FString(TEXT("NO PRIMARY")),L+W/2,CY+CH-21*S,17*S,On?Bone:Id>=0?Alpha(Bone,.75f):Alpha(Dim,.5f),EAlign::Centre);
  }
 }
 
@@ -775,11 +956,10 @@ void AZSHudPro::DrawCrosshair(const FView& V){
 void AZSHudPro::DrawPrompts(const FView& V){
  const float S=V.S,X=V.CX,Y=V.CY+150*S;
  auto Prompt=[&](const FString& Key,const FString& Msg,FLinearColor C,float PY){
-  const float TW=Measure(Msg,Font(15*S)).X, W=TW+70*S;
-  HGrad(X-W/2,PY-17*S,W/2,34*S,Alpha(Ink,0),Alpha(Ink,.8f));
-  HGrad(X,PY-17*S,W/2,34*S,Alpha(Ink,.8f),Alpha(Ink,0));
-  KeyCap(Key,X-TW/2-14*S,PY,24*S);
-  Text(Msg,X-TW/2+6*S,PY,15*S,C);
+  const float TW=Measure(Msg,Font(16*S)).X, W=TW+82*S;
+  Pill(X-W/2-14*S,PY-20*S,W,40*S,FLinearColor(.05f,.06f,.07f,.82f),Alpha(C,.45f));
+  KeyCap(Key,X-TW/2-20*S,PY,26*S);
+  Text(Msg,X-TW/2+6*S,PY,16*S,C);
  };
  if(NearBreaker>=0&&!V.Result){
   const FString Name(UTF8_TO_TCHAR(ZSStillpointLayout::Breakers[NearBreaker].Name));
@@ -793,10 +973,9 @@ void AZSHudPro::DrawPrompts(const FView& V){
  if(V.Live&&V.Planted&&V.Attack&&V.HP<=0) Text(TEXT("YOU ARE DOWN   -   THE BOMB IS STILL TICKING"),X,Y,15*S,Alpha(Bone,.8f),EAlign::Centre);
  if(bDark){
   const float P=.7f+.3f*FMath::Sin(V.T*7);
-  const float TY=104*S, W=300*S;
-  Panel(X-W/2,TY,W,28*S,0,Alpha(FLinearColor(.25f,.12f,0,1),.75f),Alpha(FLinearColor(.12f,.05f,0,1),.75f));
-  DrawRect(Alpha(Amber,P),X-W/2,TY,W,2*S);
-  Text(TEXT("POWER OUT   -   EMERGENCY LIGHTING"),X,TY+14*S,13*S,Alpha(Amber,P),EAlign::Centre);
+  const float TY=V.CY-150*S, W=340*S;
+  Pill(X-W/2,TY,W,32*S,FLinearColor(.22f,.11f,.01f,.8f),Alpha(Amber,.6f*P));
+  Text(TEXT("POWER OUT   -   EMERGENCY LIGHTING"),X,TY+16*S,14*S,Alpha(Amber,P),EAlign::Centre);
  }
 }
 
@@ -807,10 +986,9 @@ void AZSHudPro::DrawCards(const FView& V){
  const float S=V.S,X=V.CX;
  const float CardA=V.Warmup?1.f:FMath::Clamp((6.f-V.ModeAge)/.6f,0.f,1.f)*FMath::Clamp(V.ModeAge/.25f,0.f,1.f);
  if((V.Warmup||CardA>0)&&!V.Result&&V.Play!=0){
-  const float W=660*S,H=178*S,CX=X-W/2,CY=V.CY+105*S+(1-CardA)*20*S;
-  Panel(CX,CY,W,H,0,Alpha(Ink,.88f),Alpha(Ink,.7f));
-  DrawRect(Teal,CX,CY,4*S,H);
-  HGrad(CX,CY,W,2*S,Teal,Alpha(Teal,0));
+  const float W=660*S,H=178*S,CX=X-W/2,CY=V.CY+24*S+(1-CardA)*20*S;
+  Panel(CX,CY,W,H,16*S,FLinearColor(.05f,.06f,.07f,.86f*CardA),Alpha(Teal,.5f*CardA),.07f);
+  HGrad(CX+16*S,CY+1*S,W*.5f,2*S,Alpha(Teal,CardA),Alpha(Teal,0));
   FString Title=V.Play==1?TEXT("COMPETITIVE"):V.Play==2?TEXT("FREE ROAM"):V.Play==3?TEXT("THE RANGE"):TEXT("PRACTICE");
   if(V.MatchDone&&V.Warmup) Title=FString::Printf(TEXT("MATCH %s   %d - %d"),V.Wins>V.Losses?TEXT("WON"):TEXT("LOST"),V.Wins,V.Losses);
   Text(Title,CX+26*S,CY+28*S,26*S,V.MatchDone?(V.Wins>V.Losses?Teal:Red):Bone);
@@ -829,8 +1007,7 @@ void AZSHudPro::DrawCards(const FView& V){
   }
   const float P=.55f+.45f*FMath::Sin(V.T*3.5f);
   const float PY=CY+H+26*S;
-  HGrad(X-200*S,PY-18*S,200*S,36*S,Alpha(Teal,0),Alpha(Teal,.22f*P));
-  HGrad(X,PY-18*S,200*S,36*S,Alpha(Teal,.22f*P),Alpha(Teal,0));
+  Pill(X-210*S,PY-21*S,420*S,42*S,FLinearColor(.03f,.15f,.13f,.6f+.25f*P),Alpha(Teal,.35f+.4f*P));
   if(V.Warmup){
    Text(TEXT("PRESS"),X-62*S,PY,16*S,Bone,EAlign::Right);
    KeyCap(TEXT("ENTER"),X-20*S,PY,26*S);
@@ -844,15 +1021,13 @@ void AZSHudPro::DrawCards(const FView& V){
  }
  if(V.Buy>0&&!V.Warmup&&!V.BuyOpen){
   // Buy phase: timer, credits, and the two keys that matter.
-  const float W=620*S,H=104*S,CX=X-W/2,CY=118*S;
-  Panel(CX,CY,W,H,0,Alpha(Ink,.9f),Alpha(Ink,.72f));
-  DrawRect(Gold,CX,CY,W,3*S);
+  const float W=620*S,H=104*S,CX=X-W/2,CY=232*S;
+  Panel(CX,CY,W,H,16*S,FLinearColor(.06f,.06f,.06f,.88f),Alpha(Gold,.55f),.07f);
   Text(V.Pistol?TEXT("PISTOL ROUND"):TEXT("BUY PHASE"),CX+22*S,CY+28*S,22*S,Bone);
   Text(FString::Printf(TEXT("%ds"),FMath::CeilToInt(V.Buy)),CX+W/2,CY+28*S,22*S,V.Buy<=5?Red:Gold,EAlign::Centre);
   Text(FString::Printf(TEXT("$ %d"),V.Credits),CX+W-22*S,CY+28*S,22*S,Gold,EAlign::Right);
   // Time bar.
-  DrawRect(Alpha(Bone,.1f),CX+22*S,CY+50*S,W-44*S,3*S);
-  DrawRect(Gold,CX+22*S,CY+50*S,(W-44*S)*FMath::Clamp(V.Buy/FZSEconomy::BuySeconds,0.f,1.f),3*S);
+  PillBar(CX+22*S,CY+49*S,W-44*S,5*S,V.Buy/FZSEconomy::BuySeconds,Alpha(Bone,.1f),Gold);
   const float KY=CY+78*S;
   const float KW=KeyCap(TEXT("B"),CX+44*S,KY,26*S);
   Text(TEXT("OPEN BUY MENU"),CX+44*S+KW/2+10*S,KY,14*S,Bone);
@@ -1069,8 +1244,7 @@ void AZSHudPro::DrawSplitScreen(const FView& V,const AZSRunner* A){
  if(Sp->SinceDeathWarp<2.6f){
   const float T=Sp->SinceDeathWarp, Fade=FMath::Clamp((2.6f-T)/.5f,0.f,1.f)*Ease(T/.2f);
   const float BY=V.CY-150*S, BW=460*S;
-  Panel(V.CX-BW/2,BY-22*S,BW,44*S,0,Alpha(FLinearColor(.3f,.02f,.08f,1),.8f*Fade),Alpha(FLinearColor(.12f,.01f,.05f,1),.8f*Fade));
-  DrawRect(Alpha(Red,Fade),V.CX-BW/2,BY-22*S,BW,2*S);
+  Panel(V.CX-BW/2,BY-24*S,BW,48*S,14*S,FLinearColor(.28f,.03f,.07f,.82f*Fade),Alpha(Red,.7f*Fade),.08f);
   Text(TEXT("BODY 1 DOWN   -   NOW IN BODY 2"),V.CX,BY-4*S,17*S,Alpha(Bone,Fade),EAlign::Centre);
   Text(TEXT("NO SECOND BODY LEFT THIS ROUND"),V.CX,BY+14*S,10*S,Alpha(Red,Fade),EAlign::Centre);
  }
