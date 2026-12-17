@@ -33,7 +33,7 @@ public:
  // (whatever you bought or kept from the last round).
  void ResetForRound();
  // Called by a sentinel's shot. Shield soaks the damage first.
- void ReceiveHit(int32 Damage);
+ void ReceiveHit(int32 Damage,int32 SourceSlot);
 
  // Loadout. Gear[0] is the sidearm (key 1), Gear[1] the primary (key 2, -1 when none).
  // Starting kit: the free Sidewinder, plus the AK-9 Vermillion outside Competitive.
@@ -75,6 +75,7 @@ public:
  float Cool=0;      // seconds until the current weapon can fire again
  float Loading=0;   // seconds of reload left, 0 when not reloading
  float DashWait=0;  // seconds until Q dash is ready
+ bool bHitHead=false,bHitKill=false;
  float HitFlash=0;  // HUD hit marker timer
  float HurtFlash=0; // HUD damage flash timer
  bool bPlanting=false;  // planting or defusing the bomb with E (AZSMode::UpdateUse): rooted

@@ -45,6 +45,7 @@ void AZSMode::BeginSession(AZSRunner* InPlayer){
 
 void AZSMode::StartMatch(){
  Warmup=false;
+ Impact=FZSImpact{};
  Econ.NewMatch();
  if(Player) Player->SetLoadout(false);
  ResetRound();
@@ -68,6 +69,7 @@ void AZSMode::ChooseMode(EZSPlay NewPlay){
  RangeKills=0;
  RoamReset=0; for(float& R:Respawn) R=0;
  CloseBuy();
+ Impact=FZSImpact{};
  Econ.NewMatch();
  if(Player){
   Player->Spawn=Play==EZSPlay::Range?ZSRange::PlayerSpot:ZSArena::PlayerStart;
@@ -80,7 +82,7 @@ void AZSMode::ChooseMode(EZSPlay NewPlay){
 void AZSMode::ResetRound(){
  // Competitive: count the round first, so this round's side (halftime after 6) is known.
  const bool bScored=Play==EZSPlay::Competitive&&!Warmup;
- if(bScored) Econ.BeginRound();
+ if(bScored){Econ.BeginRound();Impact.Begin();}
  if(Player&&Play==EZSPlay::Competitive){
   if(bScored&&Econ.Halftime()) Player->SetLoadout(false);  // halftime: back to pistols
   Player->Spawn=PlayerAttacks()?ZSArena::PlayerStart:DefenderSpawn();
@@ -90,6 +92,7 @@ void AZSMode::ResetRound(){
  for(AZSSentinel* Bot:Allies) if(Bot) Bot->ResetForRound();
  Left=Sentinels.Num(); Clock=RoundSeconds; Finish=0; Attempts=Contacts=0;
  PlaceForMode();
+ if(bScored)for(const auto& Mate:Allies)if(Mate&&FZSImpact::Valid(Mate->Index+1))Impact.Alive[Mate->Index+1]=!Mate->IsDown();
  // The bomb: the player carries it when attacking, otherwise a random sentinel does and the
  // sentinels go for a random site.
  Bomb.Reset(PlayerAttacks()||!Sentinels.Num()?-1:FMath::RandRange(0,Sentinels.Num()-1));
@@ -291,7 +294,7 @@ void AZSMode::Tick(float Dt){
   const bool bDefusing=IsDefusing();
   if(bDefusing&&!bWasDefusing&&bAttack) ZSAudio::DefuseStart(this);  // you hear them start
   bWasDefusing=bDefusing;
-  if(Bomb.TickDefuse(Dt,bDefusing)){ZSAudio::BombDefused(this); EndRound(!bAttack,EZSEnd::Defused); return;}
+  if(Bomb.TickDefuse(Dt,bDefusing)){Impact.Objective(bPlayerDefusing?0:(Defuser?Defuser->Index+1:-1),true);ZSAudio::BombDefused(this); EndRound(!bAttack,EZSEnd::Defused); return;}
   if((BeepIn-=Dt)<=0){BeepIn=Bomb.BeepInterval(); Blink=1; ZSAudio::BombBeep(this,BombLocation());}
   if(Bomb.TickFuse(Dt)){Detonate(); EndRound(bAttack,EZSEnd::Detonated); return;}
  }
@@ -309,6 +312,7 @@ void AZSMode::EndRound(bool bWon,EZSEnd Why){
  Finish=ResultSeconds;
  LastEnd=Why;
  if(Play==EZSPlay::Competitive){
+  Impact.Finish(bWon);
   Econ.EndRound(bWon);
   if(Player&&Player->HP<=0) Player->LoseLoadout();  // dead: bought guns and shield are lost
  }
@@ -380,6 +384,7 @@ FVector AZSMode::FloorUnder(const FVector& At) const {
 }
 
 void AZSMode::OnPlanted(bool bByPlayer){
+ Impact.Objective(bByPlayer?0:Bomb.Carrier+1,false);
  if(bByPlayer) Econ.OnPlant();  // the plant bonus goes to your side only
  ZSAudio::BombPlanted(this);
  BeepIn=.6f;
@@ -502,11 +507,11 @@ void AZSMode::Detonate(){
   for(UStaticMeshComponent* C:Parts) C->SetVisibility(false);
   BombActor->SetActorHiddenInGame(false);
  }
- if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius) Player->HP=0;
+ if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius){Player->HP=0;Impact.Hit(-1,0,true);}
  for(AZSSentinel* Bot:Sentinels)
   if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
-   Bot->TakeShot(1000,Bot->GetActorLocation(),false);
+   if(Bot->TakeShot(1000,Bot->GetActorLocation(),false)) Impact.Hit(-1,Bot->Index+1,true);
  for(AZSSentinel* Bot:Allies)
   if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
-   Bot->TakeShot(1000,Bot->GetActorLocation(),false);
+   if(Bot->TakeShot(1000,Bot->GetActorLocation(),false)) Impact.Hit(-1,Bot->Index+1,true);
 }

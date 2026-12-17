@@ -32,6 +32,12 @@ const TCHAR* ControlsSection=TEXT("ZeroStrike.Controls");
 TAutoConsoleVariable<float> CVarSens(TEXT("zs.input.Sensitivity"),1.f,TEXT("Mouse look multiplier, 1 is the default feel. Saved from the settings page."));
 TAutoConsoleVariable<int32> CVarInvert(TEXT("zs.input.InvertY"),0,TEXT("1 inverts mouse look up and down."));
 
+TAutoConsoleVariable<int32> AimCrosshairVar(TEXT("zs.ui.Crosshair"),0,TEXT("Crosshair Colour"));
+TAutoConsoleVariable<int32> AimLengthVar(TEXT("zs.ui.CrosshairLength"),7,TEXT("Crosshair Length"));
+TAutoConsoleVariable<int32> AimGapVar(TEXT("zs.ui.CrosshairGap"),4,TEXT("Crosshair Gap"));
+TAutoConsoleVariable<int32> AimOutlineVar(TEXT("zs.ui.CrosshairOutline"),1,TEXT("Crosshair Outline"));
+TAutoConsoleVariable<int32> AimDynamicVar(TEXT("zs.ui.CrosshairDynamic"),1,TEXT("Crosshair Movement"));
+TAutoConsoleVariable<int32> AimDotVar(TEXT("zs.ui.CrosshairDot"),1,TEXT("Crosshair Centre dot"));
 // Frame rate limit choices; 0 is unlimited.
 const int32 Caps[]={30,60,75,120,144,165,240,360,0};
 // Render scale choices; 0 follows the preset.
@@ -77,6 +83,9 @@ FZSSettingsState FZSSettingsState::Current(){
  if(UGameUserSettings* S=Settings()){
   St.WindowMode=int32(S->GetFullscreenMode());
   St.Resolution=S->GetScreenResolution();
+  const FIntPoint Desktop=S->GetDesktopResolution();
+  if(St.Resolution.X<1024||St.Resolution.Y<576||St.Resolution.X>Desktop.X||St.Resolution.Y>Desktop.Y)
+   St.Resolution=FIntPoint(FMath::Min(Desktop.X,1280),FMath::Min(Desktop.Y,720));
   St.VSync=S->IsVSyncEnabled();
   for(int32 G=0;G<8;++G) St.Groups[G]=FMath::Clamp((S->*GroupInfo[G].Get)(),0,3);
  }
@@ -92,13 +101,25 @@ FZSSettingsState FZSSettingsState::Current(){
  if(IndexOf(Scales,St.RenderScale)<0) St.RenderScale=0;
  St.Sensitivity=ZSSettings::MouseScale();
  St.InvertY=ZSSettings::InvertY();
+ St.AimCrosshair=AimCrosshairVar.GetValueOnGameThread();
+ St.AimLength=AimLengthVar.GetValueOnGameThread();
+ St.AimGap=AimGapVar.GetValueOnGameThread();
+ St.AimOutline=AimOutlineVar.GetValueOnGameThread();
+ St.AimDynamic=AimDynamicVar.GetValueOnGameThread();
+ St.AimDot=AimDotVar.GetValueOnGameThread();
  return St;
 }
 
 bool FZSSettingsState::operator==(const FZSSettingsState& O) const{
  for(int32 G=0;G<8;++G) if(Groups[G]!=O.Groups[G]) return false;
  return WindowMode==O.WindowMode&&Resolution==O.Resolution&&FrameCap==O.FrameCap&&VSync==O.VSync&&ShowFps==O.ShowFps
-  &&Preset==O.Preset&&RenderScale==O.RenderScale&&FMath::IsNearlyEqual(Sensitivity,O.Sensitivity,.001f)&&InvertY==O.InvertY;
+  &&Preset==O.Preset&&RenderScale==O.RenderScale&&FMath::IsNearlyEqual(Sensitivity,O.Sensitivity,.001f)&&InvertY==O.InvertY
+  &&AimCrosshair==O.AimCrosshair
+  &&AimLength==O.AimLength
+  &&AimGap==O.AimGap
+  &&AimOutline==O.AimOutline
+  &&AimDynamic==O.AimDynamic
+  &&AimDot==O.AimDot;
 }
 
 void FZSSettingsState::Apply() const{
@@ -109,7 +130,7 @@ void FZSSettingsState::Apply() const{
   // scale below sets how many pixels the 3D scene actually draws.
   const EWindowMode::Type Mode=EWindowMode::ConvertIntToWindowMode(WindowMode);
   S->SetFullscreenMode(Mode);
-  S->SetScreenResolution(Mode==EWindowMode::WindowedFullscreen?S->GetDesktopResolution():Resolution);
+  S->SetScreenResolution(Mode==EWindowMode::Windowed?Resolution:S->GetDesktopResolution());
   if(Preset==int32(EZSGraphicsPreset::Custom))
    for(int32 I=0;I<8;++I) (S->*GroupInfo[I].Set)(Groups[I]);
   S->ApplyResolutionSettings(false);
@@ -124,6 +145,18 @@ void FZSSettingsState::Apply() const{
  }else if(S) S->ApplySettings(false);
  CVarSens->Set(FMath::Clamp(Sensitivity,.1f,5.f),ECVF_SetByGameSetting);
  CVarInvert->Set(InvertY?1:0,ECVF_SetByGameSetting);
+ AimCrosshairVar->Set(AimCrosshair,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimCrosshair"),AimCrosshair,GGameUserSettingsIni);
+ AimLengthVar->Set(AimLength,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimLength"),AimLength,GGameUserSettingsIni);
+ AimGapVar->Set(AimGap,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimGap"),AimGap,GGameUserSettingsIni);
+ AimOutlineVar->Set(AimOutline,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimOutline"),AimOutline,GGameUserSettingsIni);
+ AimDynamicVar->Set(AimDynamic,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimDynamic"),AimDynamic,GGameUserSettingsIni);
+ AimDotVar->Set(AimDot,ECVF_SetByGameSetting);
+ GConfig->SetInt(ControlsSection,TEXT("AimDot"),AimDot,GGameUserSettingsIni);
  GConfig->SetFloat(ControlsSection,TEXT("Sensitivity"),Sensitivity,GGameUserSettingsIni);
  GConfig->SetBool(ControlsSection,TEXT("InvertY"),InvertY,GGameUserSettingsIni);
  GConfig->Flush(false,GGameUserSettingsIni);
@@ -133,6 +166,13 @@ float ZSSettings::MouseScale(){return FMath::Clamp(CVarSens.GetValueOnGameThread
 bool ZSSettings::InvertY(){return CVarInvert.GetValueOnGameThread()!=0;}
 void ZSSettings::LoadControls(){
  float Sens=1.f; bool Invert=false;
+ int32 Value=0;
+ if(GConfig->GetInt(ControlsSection,TEXT("AimCrosshair"),Value,GGameUserSettingsIni)) AimCrosshairVar->Set(FMath::Clamp(Value,0,3),ECVF_SetByGameSetting);
+ if(GConfig->GetInt(ControlsSection,TEXT("AimLength"),Value,GGameUserSettingsIni)) AimLengthVar->Set(FMath::Clamp(Value,2,14),ECVF_SetByGameSetting);
+ if(GConfig->GetInt(ControlsSection,TEXT("AimGap"),Value,GGameUserSettingsIni)) AimGapVar->Set(FMath::Clamp(Value,0,10),ECVF_SetByGameSetting);
+ if(GConfig->GetInt(ControlsSection,TEXT("AimOutline"),Value,GGameUserSettingsIni)) AimOutlineVar->Set(FMath::Clamp(Value,0,1),ECVF_SetByGameSetting);
+ if(GConfig->GetInt(ControlsSection,TEXT("AimDynamic"),Value,GGameUserSettingsIni)) AimDynamicVar->Set(FMath::Clamp(Value,0,1),ECVF_SetByGameSetting);
+ if(GConfig->GetInt(ControlsSection,TEXT("AimDot"),Value,GGameUserSettingsIni)) AimDotVar->Set(FMath::Clamp(Value,0,1),ECVF_SetByGameSetting);
  GConfig->GetFloat(ControlsSection,TEXT("Sensitivity"),Sens,GGameUserSettingsIni);
  GConfig->GetBool(ControlsSection,TEXT("InvertY"),Invert,GGameUserSettingsIni);
  CVarSens->Set(FMath::Clamp(Sens,.1f,5.f),ECVF_SetByGameSetting);
@@ -196,7 +236,7 @@ void SZSSettings::Construct(const FArguments& InArgs,TFunction<void()> InOnBack)
   +SHorizontalBox::Slot().FillWidth(1).Padding(12,0,0,0)
   [
    SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(18,18,18,18)).Padding(0)
-   [Glass(ControlsPanel(),PanelFill,PanelEdge,18,FMargin(34,26,34,26))]
+   [Glass(SNew(SScrollBox)+SScrollBox::Slot().Padding(0,0,12,0)[ControlsPanel()],PanelFill,PanelEdge,18,FMargin(34,26,34,26))]
   ];
 
  auto Pill=[](const FButtonStyle* Style,EIcon Glyph,const FText& Label,TFunction<FReply()> Click,TFunction<bool()> Enabled,float GlowStrength){
@@ -361,14 +401,14 @@ TSharedRef<SWidget> SZSSettings::GraphicsPanel(){
   [this](int32 Dir){Pending.WindowMode=(Pending.WindowMode+Dir+3)%3;})));
  Add(Row(LOCTEXT("Res","Resolution"),ValueBox(
   [this]{
-   if(Pending.WindowMode==1){
+   if(Pending.WindowMode!=2){
     const FIntPoint D=Settings()?Settings()->GetDesktopResolution():Pending.Resolution;
     return FText::FromString(FString::Printf(TEXT("%dx%d  (native)"),D.X,D.Y));
    }
    return FText::FromString(FString::Printf(TEXT("%dx%d"),Pending.Resolution.X,Pending.Resolution.Y));
   },
   [this](int32 Dir){StepResolution(Dir);},
-  [this]{return Pending.WindowMode!=1;})));
+  [this]{return Pending.WindowMode==2;})));
  // Unlimited shows gold with an infinity sign, like the mockup.
  TSharedRef<SWidget> Inf=SNew(SBox).Visibility_Lambda([this]{return Pending.FrameCap<=0?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
   [Icon(EIcon::Infinity,Gold,40,3.f)];
@@ -445,6 +485,16 @@ TSharedRef<SWidget> SZSSettings::GraphicsPanel(){
 }
 
 TSharedRef<SWidget> SZSSettings::ControlsPanel(){
+ auto Setting=[this](const FText& Label,int32* Field,int32 Min,int32 Max){
+  return Row(Label,ValueBox([Field,Max]{
+   if(Max==3){
+    static const TCHAR* Names[]={TEXT("White"),TEXT("Cyan"),TEXT("Yellow"),TEXT("Red")};
+    return FText::FromString(Names[FMath::Clamp(*Field,0,3)]);
+   }
+   if(Max==1) return *Field?LOCTEXT("AimOn","On"):LOCTEXT("AimOff","Off");
+   return FText::AsNumber(*Field);
+  },[Field,Min,Max](int32 Dir){const int32 Count=Max-Min+1; *Field=Min+(*Field-Min+Count+Dir)%Count;}),202);
+ };
  return SNew(SVerticalBox)
   +SVerticalBox::Slot().AutoHeight()[PanelHeader(EIcon::Crosshair,LOCTEXT("TabCtl","CONTROLS"))]
   +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,8)
@@ -483,6 +533,13 @@ TSharedRef<SWidget> SZSSettings::ControlsPanel(){
     ]
    ]
   ]
+  +SVerticalBox::Slot().AutoHeight().Padding(0,16,0,6)[PanelHeader(EIcon::Crosshair,LOCTEXT("AimHeader","CROSSHAIR"))]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimCrosshair","Colour"),&Pending.AimCrosshair,0,3)]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimLength","Length"),&Pending.AimLength,2,14)]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimGap","Gap"),&Pending.AimGap,0,10)]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimOutline","Outline"),&Pending.AimOutline,0,1)]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimDynamic","Movement"),&Pending.AimDynamic,0,1)]
+  +SVerticalBox::Slot().AutoHeight()[Setting(LOCTEXT("AimDot","Centre dot"),&Pending.AimDot,0,1)]
   +SVerticalBox::Slot().FillHeight(1);
 }
 
@@ -496,7 +553,7 @@ void SZSSettings::FindResolutions(){
  const FIntPoint Common[]={{1280,720},{1366,768},{1600,900},{1920,1080},{2560,1080},{2560,1440},{3440,1440},{3840,2160}};
  for(const FIntPoint& C:Common) if(C.X<=Desktop.X&&C.Y<=Desktop.Y) Found.Add(C);
  Found.Add(Desktop);
- for(const FIntPoint& R:Found) if(R.X>=1024&&R.Y>=576) Resolutions.AddUnique(R);
+ for(const FIntPoint& R:Found) if(R.X>=1024&&R.Y>=576&&R.X<=Desktop.X&&R.Y<=Desktop.Y) Resolutions.AddUnique(R);
  Resolutions.Sort([](const FIntPoint& A,const FIntPoint& B){return A.X!=B.X?A.X<B.X:A.Y<B.Y;});
  if(!Resolutions.Contains(Pending.Resolution)){
   Resolutions.Add(Pending.Resolution);

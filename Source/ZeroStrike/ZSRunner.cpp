@@ -83,9 +83,11 @@ void AZSRunner::BeginPlay(){
   AddInstanceComponent(Hands);
   Hands->SetupAttachment(View);
   Hands->RegisterComponent();
+  if(LoadObject<UStaticMesh>(nullptr,UZSViewWeapon::MeshPath,nullptr,LOAD_NoWarn|LOAD_Quiet))
+   ViewWeapon=UZSViewWeapon::Attach(this,View);
   HasFieldArt=BuildFieldModels();
   if(!HasFieldArt){
-   ViewWeapon=UZSViewWeapon::Attach(this,View);
+   if(!ViewWeapon) ViewWeapon=UZSViewWeapon::Attach(this,View);
    BuildPlaceholderGuns(Mat);
   }
  }
@@ -229,7 +231,7 @@ void AZSRunner::GiveWeapon(int32 Id){
  ZSAudio::StopReload(); ZSAudio::Equip(this);
 }
 
-void AZSRunner::ReceiveHit(int32 Damage){
+void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot){
  const int32 Soaked=FMath::Min(Shield,Damage);
  Shield-=Soaked;
  HP=FMath::Max(0,HP-(Damage-Soaked));
@@ -237,6 +239,7 @@ void AZSRunner::ReceiveHit(int32 Damage){
  if(ScreenFx) ScreenFx->Hurt(FMath::Clamp(Damage/20.f,.35f,1.f));
  // A lethal hit with body 2 standing: you warp into it and this body is gone for the round.
  if(HP<=0&&Split) if(const int32 Arrive=Split->EscapeDeath()) HP=Arrive;
+ if(auto* Game=GetWorld()->GetAuthGameMode<AZSMode>()) Game->Impact.Hit(SourceSlot,0,HP<=0);
 }
 
 FVector AZSRunner::EyeLocation() const {
@@ -332,6 +335,7 @@ void AZSRunner::Tick(float Dt){
   FVector Direction=GetPendingMovementInputVector().GetSafeNormal2D();
   if(Direction.IsNearlyZero()) Direction=Flat.Vector();
   LaunchCharacter(Direction*1550+FVector(0,0,115),true,true);
+  if(Mode->IsRoundLive())Mode->Impact.Use(0);
   DashWait=DashCooldown;
  }
 
@@ -400,16 +404,21 @@ void AZSRunner::Tick(float Dt){
   if(bHit){
    if(!Fx||!Fx->HasSprites()) ShowTracer(Muzzle,H.ImpactPoint);  // the old rod, until the effect materials exist
    if(Fx) Fx->Impact(H,Aimed,Cast<AZSSentinel>(H.GetActor())?EZSSurface::Armour:Cast<AZSEcho>(H.GetActor())?EZSSurface::Echo:AZSVfx::SurfaceOf(H));
-   if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly){  // teammates: no friendly fire, the bullet just stops
+   if(auto* Bot=Cast<AZSSentinel>(H.GetActor());Bot&&!Bot->bAlly&&!Bot->IsDown()){  // teammates: no friendly fire, the bullet just stops
     Mode->Contacts++; HitFlash=.14f;
     bool bDown=Bot->TakeShot(Held.Damage,H.ImpactPoint,Mode->Warmup,Aimed);
-    ZSAudio::Hit(this,H.ImpactPoint.Z>AZSSentinel::HeadHeight,bDown);
-    if(bDown) Mode->OnSentinelDown();
+    bHitHead=H.ImpactPoint.Z>AZSSentinel::HeadHeight;
+    bHitKill=bDown;
+    HitFlash=bDown?.32f:bHitHead?.23f:.14f;
+    ZSAudio::Hit(this,bHitHead,bDown);
+    Mode->Impact.Hit(0,Bot->Index+1,bDown);
+    if(bDown){Bot->Tags.AddUnique(FName(TEXT("ZS.LocalElimination"))); Mode->OnSentinelDown();}
    }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
     // A sentinel's second body: it can be shot down (yours only blocks the shot).
     if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
      Mode->Contacts++; HitFlash=.14f;
      const bool bGone=Echo->TakeShot(Held.Damage,H.ImpactPoint);
+     bHitHead=bHitKill=false;
      ZSAudio::Hit(this,false,bGone);
     }
    }
@@ -490,7 +499,7 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
   const float Settle=FMath::Sin(HandEquip*PI*2.f)*HandEquip;
   const float Breathe=FMath::Sin(GetWorld()->GetTimeSeconds()*2.f)*(bBusy?0.f:1.f);
   if(PlaceholderGuns.IsValidIndex(HandWeapon)){
-   if(auto* Pivot=PlaceholderGuns[HandWeapon].Get()){
+   if(auto* Pivot=ViewWeapon&&HandWeapon==ViewWeapon->WeaponSlot?ViewWeapon->GlovePivot():PlaceholderGuns[HandWeapon].Get()){
     for(USceneComponent* Part:Pivot->GetAttachChildren()){
      const bool bRightDigit=Part->ComponentHasTag(TEXT("FieldRight"));
      if(Part->ComponentTags.Num()<2||(!bRightDigit&&!Part->ComponentHasTag(TEXT("FieldLeft"))))continue;
@@ -553,6 +562,7 @@ void AZSRunner::ThrowUtility(bool bSmoke){
  const FVector Toss=FRotator(FMath::Min(R.Pitch+8.,80.),R.Yaw,0).Vector()*1450+GetVelocity()*.8f;
  if(!AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Toss)) return;
  if(!bFree) --Left;
+ if(Mode&&Mode->IsRoundLive())Mode->Impact.Use(0);
  UtilityWait=bFree?ZSVfxRules::FUtility::FreeRecharge:.6f;
  KickSpeed+=6;  // a small nudge of the view sells the throw
  ZSAudio::EchoThrow(this,From,true);

@@ -69,11 +69,39 @@ bool UZSTactics::Drive(AZSSentinel* Bot,float Dt){
   }
  }
  if(!B.bReady||FVector::Dist2D(Loc,B.LastLocation)>300) Self->ResetBot(Bot,B,Mode);
+ // Send only the nearest free teammate to watch the fallen player's lane.
+ if(B.LastLife>0&&Bot->IsDown()&&Mode->CanSentinelsAct()){
+  float Best=1450;
+  FZSBotRun* Support=nullptr;
+  for(AZSSentinel* Mate:(Bot->bAlly?Mode->Allies:Mode->Sentinels)){
+   if(!Mate||Mate->IsDown()||Mate->Index<0||Mate->Index>=int32(Self->Bots.size())) continue;
+   auto& Other=Self->Bots[Mate->Index];
+   const float D=float(FVector::Dist2D(Loc,Mate->GetActorLocation()));
+   if(Other.bReady&&!Other.Foe.IsValid()&&Other.ReloadLeft<=0&&D<Best){
+    Best=D; Support=&Other;
+   }
+  }
+  if(Support){
+   const double At=Bot->GetWorld()->GetTimeSeconds();
+   Support->TradeSpot=B.Intel.bValid&&At-B.Intel.Time<1.5?B.Intel.Pos:To2(Loc);
+   Support->TradeUntil=At+1.9;
+  }
+ }
  B.Speed=0;
 
  if(Mode->CanSentinelsAct()&&Mode->Player&&!Bot->IsDown()){
   Self->FrameUpdate(Mode);
+  B.ReloadLeft=FMath::Max(0.f,B.ReloadLeft-Dt);
+  if(B.Magazine==0&&B.ReloadLeft<=0) B.Magazine=30;
   Self->Run(Bot,B,Mode,Dt);
+  const float Travel=float(FVector::Dist2D(Loc,Bot->GetActorLocation()));
+  if(Travel>0&&Travel<100&&Dt>0&&Travel/Dt>130){
+   B.StepDistance+=Travel;
+   if(B.StepDistance>=155){
+    B.StepDistance-=155;
+    ZSAudio::BotStep(Bot,Bot->GetActorLocation()-FVector(0,0,76),Travel/Dt);
+   }
+  }
  }
  B.LastLife=Bot->Life;
  B.LastLocation=Bot->GetActorLocation();
@@ -467,6 +495,18 @@ void UZSTactics::Run(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,float Dt){
   if(B.Mind.Think(S)){B.Path.clear();B.RepathIn=0;B.bAtGoal=false;B.bHasPatrol=false;}
  }
 
+ // Preserve objective assignments above. Never track an unseen attacker.
+ if(Sees) B.TradeUntil=-1;
+ if(B.ReloadLeft>0&&B.bReloadCover){
+  MoveTo(Bot,B,B.ReloadCover,RunSpeed,Dt);
+  if(Sees) Face(Bot,(Foe.Feet-Pos).GetSafeNormal2D(),Dt,540);
+  return;
+ }
+ if(!Sees&&Now<B.TradeUntil&&B.ReloadLeft<=0&&B.Mind.State!=EZSBotState::Retreat){
+  if(FZSNavPoint::Dist(Me,B.TradeSpot)>450) MoveTo(Bot,B,B.TradeSpot,RunSpeed,Dt);
+  Face(Bot,To3(B.TradeSpot-Me,0).GetSafeNormal2D(),Dt,540);
+  return;
+ }
  // Act.
  const FZSIntel K=Known(B,Team);
  const bool Fresh=K.bValid&&Now-K.Time<B.Mind.Tune.IntelMemory;
@@ -653,7 +693,7 @@ bool UZSTactics::CanSee(AZSSentinel* Bot,const FZSBotRun& B,const FVector& Targe
 }
 
 void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& Foe){
- if(!Foe.Actor) return;
+ if(!Foe.Actor||B.ReloadLeft>0||B.Magazine<=0) return;
  const FVector Pos=Bot->GetActorLocation(), Origin=Pos+FVector(0,0,EyeOffset);
  // Only once it has turned to face the target (visor on -X).
  const FVector Facing=-Bot->GetActorForwardVector();
@@ -667,6 +707,13 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& 
  if(AZSVfx::IsBlind(Bot)||AZSVfx::BlocksSight(Bot,Origin,Foe.Aim)) return;  // flashed, or smoke in the way
  ZSAudio::EnemyShot(Bot,Origin);
  Bot->OnFired();
+ if(--B.Magazine==0){
+  B.ReloadLeft=2.2f;
+  const int32 SafeCell=Nav.FindCover(To2(Pos),To2(Foe.Feet),720);
+  B.bReloadCover=SafeCell>=0;
+  if(B.bReloadCover){B.ReloadCover=Nav.Centre(SafeCell); B.RepathIn=0;}
+  ZSAudio::BotReload(Bot,Origin);
+ }
  // The other side hears it.
  Hear(Bot->bAlly?Mode->Sentinels:Mode->Allies,Origin,GunshotRange);
 
@@ -682,7 +729,7 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& 
  const FVector Dir=(Foe.Aim-Origin).GetSafeNormal();
  if(bHead||bBody){
   FVector Hit=bHead?Foe.Eye:Foe.Eye-FVector(0,0,40);
-  if(Foe.Runner) Foe.Runner->ReceiveHit(Damage);
+  if(Foe.Runner) Foe.Runner->ReceiveHit(Damage,Bot->Index+1);
   else if(Foe.Echo) Foe.Echo->TakeShot(Damage,Hit);
   else if(Foe.Bot){
    // AZSSentinel::TakeShot doubles a hit above HeadHeight, so a head shot passes half.
@@ -691,6 +738,7 @@ void UZSTactics::Fire(AZSSentinel* Bot,FZSBotRun& B,AZSMode* Mode,const FZSFoe& 
    if(Foe.Bot->Index>=0&&Foe.Bot->Index<(int32)Bots.size()){
     FZSBotRun& V=Bots[Foe.Bot->Index]; V.HurtFrom=To2(Pos); V.HurtFromTime=W->GetTimeSeconds();
    }
+   Mode->Impact.Hit(Bot->Index+1,Foe.Bot->Index+1,bDown);
    if(bDown&&!Foe.Bot->bAlly) Mode->OnSentinelDown();
   }
   if(AZSVfx* Fx=AZSVfx::Get(Bot)) Fx->EnemyShot(Bot,-Bot->GetActorForwardVector(),Hit,true);

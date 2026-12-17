@@ -80,6 +80,7 @@ UZSViewWeapon* UZSViewWeapon::Attach(AZSRunner* Runner,UCameraComponent* Camera)
  VW->Mesh=NewObject<UStaticMeshComponent>(Runner,TEXT("VermillionMesh"));
  Runner->AddInstanceComponent(VW->Mesh);
  VW->Mesh->SetupAttachment(VW->Pivot);
+ VW->Mesh->bDisallowNanite=true; // Use the conventional mesh with first-person materials.
  VW->Mesh->SetStaticMesh(Asset);
  VW->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  VW->Mesh->SetCastShadow(false);

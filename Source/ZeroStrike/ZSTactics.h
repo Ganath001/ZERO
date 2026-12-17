@@ -29,6 +29,11 @@ struct FZSBotRun {
  FZSNavPoint PathGoal;
  bool bAtGoal=false;         // reached PathGoal (or found it unreachable)
  float RepathIn=0;
+ double TradeUntil=-1;
+ FZSNavPoint TradeSpot,ReloadCover;
+ bool bReloadCover=false;
+ float StepDistance=0, ReloadLeft=0;
+ int32 Magazine=30;
  float ThinkIn=0;
  float StuckFor=0;
  float StrafeDir=1, StrafeFor=0;

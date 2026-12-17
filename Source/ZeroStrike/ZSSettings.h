@@ -29,6 +29,12 @@ struct FZSSettingsState {
  int32 Groups[8]={2,2,2,2,2,2,2,2}; // see ZSSettings.cpp Groups[] for the order
  float Sensitivity=1.f;
  bool InvertY=false;
+ int32 AimCrosshair=0;
+ int32 AimLength=7;
+ int32 AimGap=4;
+ int32 AimOutline=1;
+ int32 AimDynamic=1;
+ int32 AimDot=1;
 
  static FZSSettingsState Current();
  void Apply() const;
