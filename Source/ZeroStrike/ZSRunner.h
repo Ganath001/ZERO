@@ -73,6 +73,8 @@ public:
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Tracer;
  // Presentation pivot per inventory item, with a legacy fallback.
  UPROPERTY() TArray<TObjectPtr<USceneComponent>> PlaceholderGuns;
+ // Each placeholder's aim point (top of its sights, or scope centre), in Hands space.
+ TArray<FVector> PlaceholderSights;
  // Second body and body swapping (ZSSplit.h): X throws body 2, tap X again to warp into it.
  UPROPERTY() TObjectPtr<UZSSplit> Split;
  // Full-screen effects: flashbang, warp, hurt, inside smoke (ZSScreenFx.h).
@@ -233,6 +235,6 @@ private:
  float LowerPose=0;
  FVector2D HandSway=FVector2D::ZeroVector;
  // Stand-in guns: draw on swap (1 -> 0), inspect on Y (0..1, <0 idle), airborne float (0..1).
- float HandEquip=0, HandInspect=-1, HandAir=0;
+ float HandEquip=0, HandInspect=-1, HandAir=0, HandAim=0;
  int32 HandWeapon=-1;
 };

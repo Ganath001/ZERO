@@ -24,6 +24,12 @@ namespace {
  TAutoConsoleVariable<FString> CVarArmsOffset(TEXT("zs.arms.Offset"),TEXT("0 0 0"),TEXT("Extra offset of the first-person arms: forward right up, in cm."));
  // Where the right hand's grip sits, relative to the hip centre (forward, right, up), in cm.
  const FVector HandTarget(-6,0,-6);
+ TAutoConsoleVariable<FString> CVarSight(TEXT("zs.vm.Sight"),TEXT(""),TEXT("Optic aim point as fractions of the view model's half size: forward right up (e.g. \"-0.02 0.12 0.87\"). Empty: the Gold Striker's red dot."));
+ TAutoConsoleVariable<float> CVarEyeRelief(TEXT("zs.vm.EyeRelief"),12,TEXT("Distance (cm) from the eye to the back of the optic while aiming down sights."));
+ // Gold Striker red dot (Tools/GoldStriker/build_goldstriker.py, optic hood window centre at
+ // schematic u=689 v=29, hood rear u=708), as fractions of the fitted mesh's half size.
+ const FVector GoldStrikerSight(-.0192f,.1208f,.8719f);
+ const float GoldStrikerSightRear=-.0497f;
  TAutoConsoleVariable<FString> CVarOffset(TEXT("zs.vm.Offset"),TEXT("0 0 0"),TEXT("Extra hip offset of the rifle view model: forward right up, in cm."));
 
  // Where the middle of the rifle sits at the hip, in camera space (forward, right, up).
@@ -140,6 +146,17 @@ void UZSViewWeapon::Fit(){
  Mesh->SetRelativeLocation(-Mid);
  MuzzleLocal=FVector(Half.X+1.5f,0,Half.Z*.35f);
  SightLocal=FVector(-Half.X*.15f,0,Half.Z*.62f);
+ SightRearX=SightLocal.X;
+ bOptic=false;
+ const FString SightText=CVarSight.GetValueOnGameThread();
+ const bool bGoldStriker=Mesh->GetStaticMesh()->GetPathName()==MeshPath;
+ if(bGoldStriker||!SightText.IsEmpty()){
+  const FVector F=SightText.IsEmpty()?GoldStrikerSight:ParseVec(SightText);
+  SightLocal=F*Half;
+  SightRearX=(SightText.IsEmpty()?GoldStrikerSightRear:F.X-.03f)*Half.X;
+  bOptic=true;
+ }
+ AppliedSight=SightText;
  Flash->SetRelativeLocation(MuzzleLocal);
 }
 
@@ -231,7 +248,8 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
   if(ArmsFitIn>0&&--ArmsFitIn==0) FitArms();
   else if(ArmsFitIn==0&&(CVarArmsYaw.GetValueOnGameThread()!=AppliedArmsYaw||ParseVec(CVarArmsOffset.GetValueOnGameThread())!=AppliedArmsOffset)) FitArms();
  }else if(FRotator(CVarPitch.GetValueOnGameThread(),CVarYaw.GetValueOnGameThread(),CVarRoll.GetValueOnGameThread())!=AppliedFix
-  ||ParseOffset()!=AppliedOffset||CVarLength.GetValueOnGameThread()!=AppliedLength) Fit();
+  ||ParseOffset()!=AppliedOffset||CVarLength.GetValueOnGameThread()!=AppliedLength
+  ||CVarSight.GetValueOnGameThread()!=AppliedSight) Fit();
 
  const bool Shown=Runner->Weapon()==WeaponSlot;
  USceneComponent* Shape=Arms?static_cast<USceneComponent*>(Arms):static_cast<USceneComponent*>(Mesh);
@@ -318,9 +336,13 @@ void UZSViewWeapon::TickComponent(float Dt,ELevelTick TickType,FActorComponentTi
  if(Grounded) Bob+=Dt*FMath::Min(Speed,600.f)*PI/190.f;
  const float Walk=Pace;
 
- // Hip position, then aim: put the sight on the screen centre line.
+ // Hip position, then aim: put the sight on the screen centre line. With an optic the eye
+ // looks straight through the window centre from EyeRelief behind it; iron sights sit just
+ // under the line of sight.
  const FVector Hip=HipCenter+AppliedOffset;
- const FVector Ads(Hip.X-6,-SightLocal.Y,-SightLocal.Z-1.6f);
+ const FVector Ads=bOptic
+  ?FVector(CVarEyeRelief.GetValueOnGameThread()-SightRearX,-SightLocal.Y,-SightLocal.Z)
+  :FVector(Hip.X-6,-SightLocal.Y,-SightLocal.Z-1.6f);
  FVector Loc=FMath::Lerp(Hip,Ads,Aim);
  const float Loose=1-.8f*Aim;
  Loc+=FVector(-.9*Carry.X,-1.65*Carry.Y,-.95*Walk-1.3*Carry.Z)*Loose;

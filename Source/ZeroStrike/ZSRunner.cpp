@@ -150,6 +150,7 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
  UStaticMesh* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
  if(!Cube||!Hands) return;
  PlaceholderGuns.SetNum(ZSWeapons::Count);
+ PlaceholderSights.Init(FVector::ZeroVector,ZSWeapons::Count);
  struct FLook {FLinearColor Body, Dark, Accent; float Scale;};
  const FLinearColor Black(.02f,.022f,.026f), Gunmetal(.09f,.095f,.1f);
  const FLook Looks[ZSWeapons::Count]={
@@ -173,6 +174,7 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
   Root->SetRelativeLocation(Side?FVector(39,12,-9):FVector(43,14,-12));
   Root->SetRelativeScale3D(FVector(Id==5?.85f:L.Scale,L.Scale,L.Scale));
   Root->RegisterComponent();
+  float SightTop=0;   // top of the sights in gun space, filled below
   // Use the project's imported sidearm artwork when present.
   UStaticMesh* Art=Side?LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pistol/Meshes/SM_Pistol.SM_Pistol"),nullptr,LOAD_NoWarn|LOAD_Quiet):nullptr;
   if(Art){
@@ -190,7 +192,9 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
    Display->SetRelativeRotation(Alignment);
    Display->SetRelativeLocation(FVector(1,0,-2)-Alignment.RotateVector(Bounds.GetCenter()*ArtScale));
    Display->RegisterComponent();
+   SightTop=-2+Extent.Z*ArtScale*.5f;
   }else for(const FZSGunPart& B:ZSWeapons::Shape(Id)){
+   SightTop=FMath::Max(SightTop,B.Z+B.H*.5f);
    auto* C=NewObject<UStaticMeshComponent>(this);
    AddInstanceComponent(C);
    C->SetupAttachment(Root);
@@ -205,6 +209,10 @@ void AZSRunner::BuildPlaceholderGuns(UMaterialInterface* Mat){
    C->SetMaterial(0,M);
    C->RegisterComponent();
   }
+  // Aim point: just over the sights, or the scope's centre line on snipers.
+  const bool bScope=ZSWeapons::Shape(Id).GetData()==ZSWeapons::SniperShape&&!Art;
+  const FVector S=Root->GetRelativeScale3D();
+  PlaceholderSights[Id]=Root->GetRelativeLocation()+FVector(0,0,(bScope?7.5f:SightTop+.25f)*S.Z);
   ZSAttachGloves(this,Root,Side);
   Root->SetVisibility(false,true);
   PlaceholderGuns[Id]=Root;
@@ -603,13 +611,32 @@ void AZSRunner::UpdateCamera(float Dt,const FRotator& Look){
    }
   }
   HandAir+=((Grounded?0.f:1.f)-HandAir)*(1.f-FMath::Exp(-10.f*Dt));
+  // Aim down sights: bring the gun's sight line onto the screen centre, steady it, and on
+  // scoped guns hide the gun once fully in (the crosshair and zoom act as the scope).
+  const bool bAimIn=PC&&PC->IsInputKeyDown(EKeys::RightMouseButton)&&Loading<=0&&HandInspect<0
+   &&PlaceholderSights.IsValidIndex(HandWeapon)&&PlaceholderGuns.IsValidIndex(HandWeapon)&&PlaceholderGuns[HandWeapon]
+   &&!(ViewWeapon&&HandWeapon==ViewWeapon->WeaponSlot);
+  HandAim=FMath::FInterpTo(HandAim,bAimIn?1.f:0.f,Dt,13.f);
+  FVector AimShift=FVector::ZeroVector;
+  if(PlaceholderSights.IsValidIndex(HandWeapon)){
+   const FVector Sight=PlaceholderSights[HandWeapon];
+   const bool bSide=!ZSWeapons::List[HandWeapon].Primary;
+   // Eye this far behind the gun's centre: pistols held out, long guns shouldered.
+   const float Reach=bSide?30.f:26.f;
+   AimShift=FVector(Reach-Sight.X,-Sight.Y,-Sight.Z)*HandAim;
+   if(USceneComponent* G=PlaceholderGuns.IsValidIndex(HandWeapon)?PlaceholderGuns[HandWeapon].Get():nullptr){
+    const bool bScoped=ZSWeapons::Shape(HandWeapon).GetData()==ZSWeapons::SniperShape&&HandWeapon==ShownWeapon;
+    if(bScoped&&G->IsVisible()==(HandAim>.85f)) G->SetVisibility(HandAim<=.85f,true);
+   }
+  }
+  const float Steady=1.f-.85f*HandAim;
   const FVector Carry(-PoseCarry.X-2*KickHeight,-1.25*PoseCarry.Y+.7*Step*FMath::Cos(StepPhase),
    -Step*(.6+.32*FMath::Cos(2*StepPhase))-.85*PoseCarry.Z-6*LowerPose);
   Hands->SetRelativeLocationAndRotation(
-   Carry+FVector(0,0,Breathe*.10f+Settle*.8f)+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir)
-    +FVector(-6,3,-24)*Draw+FVector(-3,13,1)*In,
-   FRotator(HandSway.Y*.7f+KickHeight*2-Draw*36-HandAir*1.5f+In*8,HandSway.X*1.2f-PoseCarry.Y-In*32,
-    -2*PoseCarry.Y-21*LowerPose-Draw*22+In*32+Settle*4));
+   (Carry+FVector(0,0,Breathe*.10f+Settle*.8f)+FVector(0,-HandSway.X*.8f+BobSide*.6f,-HandSway.Y*.5f+BobUp*.8f+DipShown*.4f+1.2f*HandAir))*Steady
+    +FVector(-6,3,-24)*Draw+FVector(-3,13,1)*In+AimShift,
+   FRotator((HandSway.Y*.7f-HandAir*1.5f)*Steady+KickHeight*(2-1.4f*HandAim)-Draw*36+In*8,(HandSway.X*1.2f-PoseCarry.Y)*Steady-In*32,
+    (-2*PoseCarry.Y)*Steady-21*LowerPose-Draw*22+In*32+Settle*4));
  }
  LastLook=Look;
 }
