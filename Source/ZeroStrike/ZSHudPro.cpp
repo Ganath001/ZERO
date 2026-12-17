@@ -1547,7 +1547,7 @@ void AZSHudPro::DrawOnline(const FView& V){
    const float Pulse=1+.25f*FMath::Max(0.f,1-Age*2);
    Diamond(PX,PY,11*S*Pulse,Alpha(Ink,.85f*A)); Diamond(PX,PY,8*S*Pulse,Alpha(C,A));
    Text(UZSNet::PingName(Pg.Kind),PX,PY-24*S,13*S,Alpha(C,A),EAlign::Centre);
-   Text(FString::Printf(TEXT("%s   %d m"),*Pg.Who,FMath::RoundToInt(FVector::Dist(Eye,Pg.At)/100)),PX,PY+22*S,11*S,Alpha(Bone,.8f*A),EAlign::Centre);
+   Text(FString::Printf(TEXT("%s   %d m"),*Pg.Who,int32(FMath::RoundToInt(FVector::Dist(Eye,Pg.At)/100))),PX,PY+22*S,11*S,Alpha(Bone,.8f*A),EAlign::Centre);
   }
  }
  // The ping wheel while Z is held.
