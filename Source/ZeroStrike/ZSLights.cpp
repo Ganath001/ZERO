@@ -150,7 +150,7 @@ void AZSLightRig::Tick(float Dt){
  Clock+=Dt;
 
  // Map-wide alert pulse when the round goes live (the spawn barriers drop).
- if(auto* Mode=GetWorld()->GetAuthGameMode<AZSMode>()){
+ if(auto* Mode=AZSMode::Find(this)){
   bool Live=Mode->IsRoundLive();
   if(Live&&!bWasLive) AlertAll();
   bWasLive=Live;

@@ -55,17 +55,20 @@ private:
 // Layout: title card (ZERO / STRIKE), SELECT MODE card with the three modes (icon tile, name,
 // details, hex badge), SETTINGS / QUIT (and RESUME mid-game), and the rank card with RP.
 //
-// Picks reported to OnPick: 1 Competitive, 2 Free Roam, 3 Range, 4 Resume, 5 Quit.
+// Picks reported to OnPick: 1 Competitive, 2 Free Roam, 3 Range, 4 Resume, 5 Quit,
+// 6 Host an online game, 7 Join a friend's game, 8 Leave the online game (ZSNet.h).
 // SETTINGS opens the settings page (ZSSettings.h) inside this widget; BACK returns here.
 class SZSSettings;
 class SWidgetSwitcher;
 
 class SZSMenu : public SCompoundWidget {
 public:
- SLATE_BEGIN_ARGS(SZSMenu) : _CanResume(false), _RP(0), _Current(0) {}
+ SLATE_BEGIN_ARGS(SZSMenu) : _CanResume(false), _RP(0), _Current(0), _Online(false) {}
   SLATE_ARGUMENT(bool, CanResume)
   SLATE_ARGUMENT(int32, RP)
   SLATE_ARGUMENT(int32, Current)  // mode being played (0 none), shown as "RESTART"
+  SLATE_ARGUMENT(bool, Online)    // in an online game: LEAVE instead of HOST / JOIN
+  SLATE_ATTRIBUTE(FText, NetStatus)  // online status line under the PLAY ONLINE buttons
  SLATE_END_ARGS()
 
  void Construct(const FArguments& InArgs, TFunction<void(int32)> InOnPick);

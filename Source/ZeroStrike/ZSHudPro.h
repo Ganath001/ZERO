@@ -96,6 +96,8 @@ private:
  void Track(FView& V, const AZSMode* M, const AZSRunner* A);
  void DrawVignettes(const FView& V);
  void DrawTopStrip(const FView& V);
+ // Online free-for-all (ZSNet.h): score strip, Tab scoreboard, kill feed, respawn notice.
+ void DrawOnline(const FView& V);
  void DrawMinimap(const FView& V, const AZSMode* M);
  // Teammates: a teal diamond over each one's head (in view) and a teal dot on the minimap.
  void DrawAllies(const FView& V, const AZSMode* M);

@@ -272,3 +272,16 @@ Branch `claude/project-thread-ko0l5l`. **Not compiled or played yet.** Rules tes
 
 ### Needs from a real build
 - Compile; check body 2 copies the look correctly (player body comes from the legs mesh, bots from their soldier mesh), throw arc feel (`ThrowSpeed`/`ThrowLift` in ZSSplit.cpp), warp FX strength, and that bots' swaps look sensible.
+
+## 2026-12-17: Online multiplayer, first version (free-for-all)
+
+Branch `claude/project-thread-s1vp5x`, built on PR 37 (`claude/project-thread-joqp1h`). **Not compiled or played yet.**
+See `docs/MULTIPLAYER.md`. Steam app 480 sessions (LAN fallback), HOST / JOIN FRIEND / LEAVE in the menu,
+listen server, free-for-all with respawns, host-checked hits, synced walk/aim/dash, online HUD (score strip,
+Tab scoreboard, kill feed). Also: HUD drawn at 82% size (person found it too big).
+
+### Needs from a real build
+- Compile (new plugins: OnlineSubsystemSteam, SteamSockets). Test two copies on one PC first with LAN
+  (`-nosteam` or Steam closed), then with Steam on two PCs.
+- Watch for: the guest's local `AZSMode` copy (`AZSMode::Find`, `PreInitializeComponents`), remote bodies
+  showing (needs the mannequin; else a red cylinder stand-in), correction jitter on dash.

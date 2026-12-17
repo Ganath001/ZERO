@@ -22,4 +22,13 @@ class UZSMovement : public UCharacterMovementComponent {
 public:
  UZSMovement();
  virtual void CalcVelocity(float DeltaTime,float Friction,bool bFluid,float BrakingDeceleration) override;
+
+ // Shift (walk) and right mouse (aim) slow you down. They are movement inputs like crouch, so
+ // online they travel with every move to the server (custom compressed flags): host and guest
+ // then agree on your speed and you never get pulled back ("rubber-banding") for walking.
+ bool bWantsWalk=false;
+ bool bWantsAim=false;
+ virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+ virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+ virtual class FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 };
