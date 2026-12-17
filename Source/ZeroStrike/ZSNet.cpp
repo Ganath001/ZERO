@@ -243,3 +243,14 @@ void UZSNet::OnNetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::
  bBusy=false;
  if(IOnlineSessionPtr S=Sessions()) if(S->GetNamedSession(NAME_GameSession)) S->DestroySession(NAME_GameSession);
 }
+
+void UZSNet::AddPing(const FVector& At,uint8 Kind,const FString& Who){
+ const UWorld* W=GetGameInstance()?GetGameInstance()->GetWorld():nullptr;
+ const double Now=W?W->GetTimeSeconds():0;
+ PingList.RemoveAll([Now](const FPing& P){return Now-P.Time>PingSeconds||P.Time>Now;});
+ // One live ping per person: a new one replaces theirs.
+ PingList.RemoveAll([&Who](const FPing& P){return P.Who==Who;});
+ FPing P; P.At=At; P.Kind=Kind; P.Who=Who; P.Time=Now;
+ PingList.Add(P);
+ AddFeed(FString::Printf(TEXT("%s:  %s"),*Who,PingName(Kind)));
+}

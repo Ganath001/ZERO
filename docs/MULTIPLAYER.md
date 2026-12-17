@@ -31,6 +31,9 @@ LAN or direct: open the console (~) and type `open 192.168.1.20` (the host's add
   (300, +100 head shot, 250 on death), buying for 20 s after each spawn.
 - **Free-for-all**: friends only, no bots, everything free, 3 s respawns.
 - All modes: head shots double damage; shield soaks damage first; Tab for the scoreboard.
+- Pings (Competitive and Teams): **middle mouse** marks ENEMY HERE where you aim. Hold **Z**,
+  move the mouse toward a choice and let go: up ENEMY HERE, down right GO HERE, down left NEED
+  HELP (at your feet). Only your team sees them, for 5 s, with a line in the kill feed.
 - Not online yet: body swap (X), smoke and flash grenades.
 
 ## How it works (for code)

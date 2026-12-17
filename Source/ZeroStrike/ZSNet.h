@@ -52,6 +52,12 @@ public:
  struct FFeed {FString Line; double At=0;};
  void AddFeed(const FString& Line);
  const TArray<FFeed>& Feed() const {return FeedLines;}
+ // Team pings (AZSRunner::ServerPing): where, what (0 enemy here, 1 go here, 2 need help), who.
+ struct FPing {FVector At=FVector::ZeroVector; uint8 Kind=0; FString Who; double Time=0;};
+ void AddPing(const FVector& At,uint8 Kind,const FString& Who);
+ const TArray<FPing>& Pings() const {return PingList;}
+ static constexpr double PingSeconds=5;
+ static const TCHAR* PingName(uint8 Kind){return Kind==1?TEXT("GO HERE"):Kind==2?TEXT("NEED HELP"):TEXT("ENEMY HERE");}
  static constexpr double FeedSeconds=6;
 
  static constexpr int32 MaxPlayers=4;  // the host plus three friends
@@ -78,4 +84,5 @@ private:
  bool bBusy=false;
  FString Status;
  TArray<FFeed> FeedLines;
+ TArray<FPing> PingList;
 };

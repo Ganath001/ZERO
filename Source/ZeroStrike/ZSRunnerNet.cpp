@@ -467,3 +467,29 @@ void AZSRunner::StopSpectate(APlayerController* PC){
  if(PC&&SpecCam&&PC->GetViewTarget()==SpecCam) PC->SetViewTarget(this);
  if(SpecCam){SpecCam->Destroy(); SpecCam=nullptr;}
 }
+
+// ---------------------------------------------------------------------------------------------
+// Pings
+
+int32 AZSRunner::PingChoice() const {
+ if(WheelDir.Size()<8) return -1;
+ const float Deg=FMath::RadiansToDegrees(FMath::Atan2(WheelDir.Y,WheelDir.X));  // mouse up is +Y
+ if(Deg>30&&Deg<150) return 0;          // up: enemy here
+ return WheelDir.X>=0?1:2;               // down right: go here; down left: need help
+}
+
+void AZSRunner::ServerPing_Implementation(FVector_NetQuantize At,uint8 Kind){
+ if(Team>1||Kind>2) return;
+ const double Now=GetWorld()->GetTimeSeconds();
+ if(Now-LastPingAt<.4) return;  // no spamming
+ LastPingAt=Now;
+ MulticastPing(At,Kind,Team,NetName());
+}
+
+void AZSRunner::MulticastPing_Implementation(FVector_NetQuantize At,uint8 Kind,uint8 FromTeam,const FString& Who){
+ // Only the pinger's team sees it.
+ const APlayerController* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+ const AZSRunner* Viewer=PC?Cast<AZSRunner>(PC->GetPawn()):nullptr;
+ if(!Viewer||Viewer->Team!=FromTeam) return;
+ if(UZSNet* Net=UZSNet::Get(this)) Net->AddPing(At,Kind,Who);
+}

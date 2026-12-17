@@ -1532,6 +1532,41 @@ void AZSHudPro::DrawOnline(const FView& V){
   }
  }
 
+ // Team pings: a marker where they point, with what it means, who sent it and how far.
+ if(Net&&Canvas){
+  const double Now=GetWorld()->GetTimeSeconds();
+  const FVector Eye=Me?Me->EyeLocation():FVector::ZeroVector;
+  for(const UZSNet::FPing& Pg:Net->Pings()){
+   const float Age=float(Now-Pg.Time);
+   if(Age<0||Age>UZSNet::PingSeconds) continue;
+   const float A=FMath::Clamp((float(UZSNet::PingSeconds)-Age)/.6f,0.f,1.f);
+   const FLinearColor C=Pg.Kind==0?Red:Pg.Kind==1?Gold:Teal;
+   const FVector P3=Canvas->Project(Pg.At+FVector(0,0,40));
+   if(P3.Z<=0) continue;  // behind you
+   const float PX=FMath::Clamp(float(P3.X),40*S,V.W-40*S), PY=FMath::Clamp(float(P3.Y),40*S,V.H-40*S);
+   const float Pulse=1+.25f*FMath::Max(0.f,1-Age*2);
+   Diamond(PX,PY,11*S*Pulse,Alpha(Ink,.85f*A)); Diamond(PX,PY,8*S*Pulse,Alpha(C,A));
+   Text(UZSNet::PingName(Pg.Kind),PX,PY-24*S,13*S,Alpha(C,A),EAlign::Centre);
+   Text(FString::Printf(TEXT("%s   %d m"),*Pg.Who,FMath::RoundToInt(FVector::Dist(Eye,Pg.At)/100)),PX,PY+22*S,11*S,Alpha(Bone,.8f*A),EAlign::Centre);
+  }
+ }
+ // The ping wheel while Z is held.
+ if(Me&&Me->bPingWheel){
+  const int32 Pick=Me->PingChoice();
+  const float R=120*S;
+  struct FOpt {int32 Kind; float DX,DY;};
+  const FOpt Opts[]={{0,0,-1},{1,.87f,.5f},{2,-.87f,.5f}};
+  Diamond(V.CX,V.CY,6*S,Alpha(Bone,.6f));
+  for(const FOpt& O:Opts){
+   const bool bOn=Pick==O.Kind;
+   const FLinearColor C=O.Kind==0?Red:O.Kind==1?Gold:Teal;
+   const float OX=V.CX+O.DX*R, OY=V.CY+O.DY*R, PW=170*S, PH=44*S;
+   Panel(OX-PW/2,OY-PH/2,PW,PH,12*S,FLinearColor(.045f,.05f,.06f,bOn?.95f:.75f),Alpha(C,bOn?.95f:.35f),.06f);
+   Text(UZSNet::PingName(uint8(O.Kind)),OX,OY,15*S,bOn?C:Bone,EAlign::Centre);
+  }
+  Text(TEXT("MOVE THE MOUSE TO A CHOICE   -   LET GO OF Z TO PING"),V.CX,V.CY+R+60*S,12*S,Dim,EAlign::Centre);
+ }
+
  // Down: who you're watching and the respawn notice.
  if(Me&&Me->HP<=0&&!(Match&&Match->OverFor>0)){
   Text(TEXT("ELIMINATED"),X,V.H-190*S,40*S,Red,EAlign::Centre);

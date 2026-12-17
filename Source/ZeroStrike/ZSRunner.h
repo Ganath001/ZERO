@@ -122,6 +122,13 @@ public:
  bool bUseHeld=false;
  UFUNCTION(Server,Reliable) void ServerSetUse(bool bHeld);
  UFUNCTION(Server,Reliable) void ServerDropBomb();
+ // Team pings: middle mouse marks ENEMY HERE where you aim; hold Z and move the mouse toward a
+ // choice on the wheel, then let go (up ENEMY HERE, down right GO HERE, down left NEED HELP).
+ bool bPingWheel=false;
+ FVector2D WheelDir=FVector2D::ZeroVector;
+ int32 PingChoice() const;  // -1 none (mouse barely moved), else the kind
+ UFUNCTION(Server,Reliable) void ServerPing(FVector_NetQuantize At,uint8 Kind);
+ UFUNCTION(NetMulticast,Reliable) void MulticastPing(FVector_NetQuantize At,uint8 Kind,uint8 FromTeam,const FString& Who);
  // Player name from Steam (or the PC name on LAN).
  FString NetName() const;
  static constexpr float RespawnSeconds=3;
@@ -166,6 +173,8 @@ private:
  FLinearColor LookTint() const;
  float DeadTime=0;
  bool bSentUse=false;
+ float PingWait=0;
+ double LastPingAt=-10;
  double LastServerShot=-1;
  int32 SentKit=-1;
  UPROPERTY() TObjectPtr<UStaticMeshComponent> StandIn;  // remote body when the mannequin isn't installed

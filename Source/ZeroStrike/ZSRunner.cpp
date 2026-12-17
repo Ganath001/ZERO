@@ -325,6 +325,26 @@ void AZSRunner::Tick(float Dt){
 
  // Look. Right mouse zooms and lowers sensitivity.
  float DX,DY; P->GetInputMouseDelta(DX,DY);
+ // Team pings (online, on a team). While the Z wheel is open the mouse picks, it doesn't look.
+ PingWait=FMath::Max(0.f,PingWait-Dt);
+ if(Mode->IsOnline()&&Team<=1){
+  auto AimPoint=[&]{
+   FHitResult H; FCollisionQueryParams Q(NAME_None,false,this);
+   const FVector From=View->GetComponentLocation(),To=From+P->GetControlRotation().Vector()*6000;
+   return GetWorld()->LineTraceSingleByChannel(H,From,To,ECC_Visibility,Q)?H.ImpactPoint:To;
+  };
+  if(Tap(EKeys::MiddleMouseButton)&&PingWait<=0){ServerPing(AimPoint(),0); PingWait=.5f;}
+  if(Down(EKeys::Z)){
+   if(!bPingWheel){bPingWheel=true; WheelDir=FVector2D::ZeroVector;}
+   WheelDir+=FVector2D(DX,DY);
+   if(WheelDir.Size()>60) WheelDir=WheelDir.GetSafeNormal()*60;
+   DX=DY=0;
+  }else if(bPingWheel){
+   bPingWheel=false;
+   const int32 Kind=PingChoice();
+   if(Kind>=0&&PingWait<=0){ServerPing(Kind==2?GetActorLocation()-FVector(0,0,80):AimPoint(),uint8(Kind)); PingWait=.5f;}
+  }
+ }else bPingWheel=false;
  bool Aim=Down(EKeys::RightMouseButton);
  // Sensitivity and invert Y come from the settings page (ZSSettings.h, zs.input.*).
  float Sens=(Aim?.075f:.135f)*ZSSettings::MouseScale();
