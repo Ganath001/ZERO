@@ -33,13 +33,16 @@ UE Python scripts. The person does not want to open Blender or Unreal themselves
 Tencent's open-source image-to-3D model, version 2.1 (shape + PBR texture). Licence: Tencent
 Hunyuan Community Licence (free; not licensed in the EU, UK or South Korea).
 
-- **Hosted route (default):** `gen3d.py` calls the free Hugging Face demo
-  `tencent/Hunyuan3D-2.1` with `gradio_client`. No GPU needed. Shared ZeroGPU quota: a few runs a
-  day anonymously, more with a free HF token in `HF_TOKEN`. huggingface.co is blocked from cloud
-  sessions, so run it on the Windows PC.
-- **Local route:** needs an NVIDIA GPU with 10 GB VRAM (shape) or 21 GB (shape + texture).
-  `setup_hunyuan3d.cmd local` prints the GPU and the install steps; clone to `D:\Hunyuan3D-2.1`
-  (outside the repo, the weights are large) and pass `--backend local --repo D:\Hunyuan3D-2.1`.
+- **Hosted route (default, the only one on the person's PC):** `gen3d.py` calls the free Hugging
+  Face demos (`tencent/Hunyuan3D-2` first, then `-2.1`) with `gradio_client`. No GPU needed.
+  huggingface.co is blocked from cloud sessions, so run it on the Windows PC.
+  Tested 2026-12-17: 2.0 shape-only gave a usable Gold Striker in ~8 s; 2.1 gave a flat slab.
+  Texture (`--texture`) is refused for anonymous users (needs ~270 s of GPU, over the free limit);
+  a free HF token in `HF_TOKEN` may get it through, HF PRO certainly does.
+- **Local route:** needs an NVIDIA (CUDA) GPU with 10 GB VRAM (shape) or 21 GB (texture). The
+  person's PC has an AMD Radeon RX 9070, so it can't run locally. Kept for other machines:
+  clone to `D:\Hunyuan3D-2.1` and pass `--backend local --repo D:\Hunyuan3D-2.1`.
+- Everything installs on D: (person's rule): work folder `D:\hy3d`, tools in `D:\Tools`.
 - Steps on the PC:
   1. `Tools\Hunyuan3D\setup_hunyuan3d.cmd` once.
   2. `Tools\Hunyuan3D\gen3d.cmd <image> --name <Asset> --out Tools\<Asset>\Generated --texture`
@@ -48,7 +51,8 @@ Hunyuan Community Licence (free; not licensed in the EU, UK or South Korea).
   4. Render it next to the reference and show the person. `Generated/` folders are review only:
      nothing goes into `Content/` until the person says so.
 - Best input: one object, side or 3/4 view, plain background, nothing cropped. A clean
-  orthographic side view (build loop step 1) beats a busy concept render.
+  orthographic side view (build loop step 1) beats a busy concept render. No editor gizmos or
+  UI drawn over the object (they get modelled in).
 - Character looks and animations wait for the person's direction.
 
 ## Conventions (Unreal-ready)

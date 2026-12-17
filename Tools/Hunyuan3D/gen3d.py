@@ -1,7 +1,7 @@
 """Image -> 3D mesh with Tencent Hunyuan3D 2.1 (open source).
 
 Two backends:
-  space  (default) calls the free hosted demo on Hugging Face (tencent/Hunyuan3D-2.1).
+  space  (default) calls the free hosted demo on Hugging Face (Hunyuan3D 2.0, then 2.1).
          Needs only `pip install gradio_client`. Works on any PC, no GPU. The demo runs on
          shared ZeroGPU time: anonymous use gets a small daily quota, a free HF token
          (set HF_TOKEN) gets more.
@@ -23,7 +23,9 @@ import shutil
 import sys
 import time
 
-SPACES = ["tencent/Hunyuan3D-2.1", "tencent/Hunyuan3D-2"]
+# 2.0 first: on 2026-12-17 its hosted demo gave a usable gun shape in ~8 s, while 2.1 returned
+# a flat slab and refused textured jobs for anonymous users (GPU-time limit).
+SPACES = ["tencent/Hunyuan3D-2", "tencent/Hunyuan3D-2.1"]
 
 
 def _path(x):
@@ -41,25 +43,25 @@ def run_space(a):
     token = os.environ.get("HF_TOKEN")
     last = None
     for space in ([a.space] if a.space else SPACES):
+        client = None
         try:
             print(f"[hy3d] connecting to {space} ...")
             client = Client(space, hf_token=token) if token else Client(space)
             api = "/generation_all" if a.texture else "/shape_generation"
             t = time.time()
-            # Positional, same order as the demo's gradio_app.py inputs.
-            res = client.predict(
-                None,                     # caption (text prompt, unused for image input)
-                handle_file(a.image),     # image
-                None, None, None, None,   # multiview front/back/left/right
-                a.steps,                  # inference steps
-                a.guidance,               # guidance scale
-                a.seed,                   # seed
-                a.octree,                 # octree resolution (256 default, 384+ = finer)
-                not a.keep_bg,            # remove background
-                8000,                     # num chunks
-                False,                    # randomize seed
-                api_name=api,
-            )
+            # Map our values onto the demo's own parameter names: 2.0 and 2.1 differ
+            # (2.1's hosted demo has no caption input), so never pass positionally.
+            want = {
+                "image": handle_file(a.image), "steps": a.steps, "guidance_scale": a.guidance,
+                "seed": a.seed, "octree_resolution": a.octree, "check_box_rembg": not a.keep_bg,
+                "num_chunks": 8000, "randomize_seed": False,
+            }
+            info = client.view_api(print_info=False, return_format="dict")
+            params = info["named_endpoints"][api]["parameters"]
+            kw = {q["parameter_name"]: want[q["parameter_name"]]
+                  for q in params if q["parameter_name"] in want}
+            print(f"[hy3d] {api} args: {sorted(kw)}")
+            res = client.predict(**kw, api_name=api)
             print(f"[hy3d] done in {time.time() - t:.0f}s")
             files = [p for p in (_path(r) for r in res) if p and p.lower().endswith((".glb", ".obj", ".ply"))]
             if not files:
@@ -68,10 +70,8 @@ def run_space(a):
         except Exception as e:  # try the next space, print API on the last failure
             last = e
             print(f"[hy3d] {space} failed: {e}")
-            try:
+            if client:
                 client.view_api()
-            except Exception:
-                pass
     raise SystemExit(f"[hy3d] all spaces failed: {last}")
 
 
