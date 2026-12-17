@@ -1,5 +1,6 @@
 #include "ZSSettings.h"
 #include "ZSRender.h"
+#include "ZSMenu.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -23,9 +24,9 @@
 
 #define LOCTEXT_NAMESPACE "ZSSettings"
 
+using namespace ZSUi;
+
 namespace {
-const FLinearColor Bone(.93f,.91f,.87f,1), Dim(.93f,.91f,.87f,.55f), Faint(1,1,1,.35f), Red(1,.27f,.33f,1), Teal(.2f,.95f,.78f,1), Gold(1,.62f,.2f,1);
-const FLinearColor Ink(.02f,.035f,.05f,1);
 const TCHAR* ControlsSection=TEXT("ZeroStrike.Controls");
 
 TAutoConsoleVariable<float> CVarSens(TEXT("zs.input.Sensitivity"),1.f,TEXT("Mouse look multiplier, 1 is the default feel. Saved from the settings page."));
@@ -54,24 +55,6 @@ UGameUserSettings* Settings(){return GEngine?GEngine->GetGameUserSettings():null
 UZSGraphics* Graphics(){
  UGameInstance* GI=GEngine&&GEngine->GameViewport?GEngine->GameViewport->GetGameInstance():nullptr;
  return GI?GI->GetSubsystem<UZSGraphics>():nullptr;
-}
-
-FSlateFontInfo SFont(int32 Size,const ANSICHAR* Face="Bold",int32 Spacing=0){
- FSlateFontInfo F=FCoreStyle::GetDefaultFontStyle(Face,Size);
- F.LetterSpacing=Spacing;
- return F;
-}
-
-FButtonStyle MakeStyle(const FLinearColor& Normal,const FLinearColor& Hover,const FLinearColor& Press,const FLinearColor& Outline,const FLinearColor& HoverOutline,const FLinearColor& Fore,const FLinearColor& HoverFore,float Radius){
- FButtonStyle S;
- S.SetNormal(FSlateRoundedBoxBrush(Normal,Radius,Outline,1.f));
- S.SetHovered(FSlateRoundedBoxBrush(Hover,Radius,HoverOutline,1.5f));
- S.SetPressed(FSlateRoundedBoxBrush(Press,Radius,HoverOutline,1.5f));
- S.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.02f),Radius,FLinearColor(1,1,1,.04f),1.f));
- S.SetNormalPadding(FMargin(0)); S.SetPressedPadding(FMargin(0,1,0,0));
- S.SetNormalForeground(FSlateColor(Fore)); S.SetHoveredForeground(FSlateColor(HoverFore)); S.SetPressedForeground(FSlateColor(HoverFore));
- S.SetDisabledForeground(FSlateColor(FLinearColor(1,1,1,.25f)));
- return S;
 }
 
 template<typename T,int32 N> int32 IndexOf(const T (&List)[N],T V){
@@ -157,289 +140,350 @@ void ZSSettings::LoadControls(){
 }
 
 // ---------------------------------------------------------------------------------------------
-// Widget
+// Widget. Matches the settings mockup: logo top left, big SETTINGS title with a gold rule,
+// GRAPHICS and CONTROLS glass panels side by side, APPLY (teal) and BACK (gold) pills below.
 
 void SZSSettings::Construct(const FArguments& InArgs,TFunction<void()> InOnBack){
  OnBack=MoveTemp(InOnBack);
  Saved=Pending=FZSSettingsState::Current();
  FindResolutions();
-
- ArrowStyle=MakeStyle(FLinearColor(1,1,1,.04f),FLinearColor(1,1,1,.12f),FLinearColor(1,1,1,.2f),FLinearColor(1,1,1,.08f),FLinearColor(Teal.R,Teal.G,Teal.B,.8f),Dim,FLinearColor::White,6);
- ValueStyle=MakeStyle(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.05f),FLinearColor(1,1,1,.1f),FLinearColor(0,0,0,0),FLinearColor(0,0,0,0),Bone,FLinearColor::White,6);
- PrimaryStyle=MakeStyle(FLinearColor(Red.R,Red.G,Red.B,.92f),Red,FLinearColor(.75f,.18f,.24f,1),FLinearColor(0,0,0,0),FLinearColor(1,1,1,.6f),FLinearColor::White,FLinearColor::White,6);
- QuietStyle=MakeStyle(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.08f),FLinearColor(1,1,1,.14f),FLinearColor(1,1,1,.12f),FLinearColor(1,1,1,.45f),Dim,Bone,6);
- TabStyle=MakeStyle(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.06f),FLinearColor(1,1,1,.1f),FLinearColor(0,0,0,0),FLinearColor(0,0,0,0),Dim,Bone,4);
- auto Thumb=[](const FLinearColor& C){FSlateBrush B=FSlateRoundedBoxBrush(C,8.f); B.SetImageSize(FVector2D(16,16)); return B;};
+ const FLinearColor BoxFill(.035f,.045f,.055f,.9f);
+ ValueStyle=Button(BoxFill,FLinearColor(.06f,.075f,.09f,.95f),FLinearColor(.08f,.1f,.12f,.95f),FLinearColor(1,1,1,.22f),WithAlpha(Teal,.8f),Bone,FLinearColor::White,6);
+ ArrowStyle=Button(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.1f),FLinearColor(1,1,1,.18f),FLinearColor(0,0,0,0),FLinearColor(0,0,0,0),Dim,FLinearColor::White,4);
+ PrimaryStyle=Button(FLinearColor(.03f,.2f,.18f,.9f),FLinearColor(.05f,.3f,.27f,.95f),FLinearColor(.07f,.38f,.34f,.95f),Teal,FLinearColor::White,Teal,FLinearColor::White,40);
+ BackStyle=Button(FLinearColor(.06f,.065f,.07f,.9f),FLinearColor(.1f,.1f,.1f,.92f),FLinearColor(.13f,.13f,.13f,.94f),WithAlpha(Gold,.35f),Gold,Gold,FLinearColor(1,.85f,.45f,1),40);
+ QuietStyle=Button(FLinearColor(1,1,1,0),FLinearColor(1,1,1,.08f),FLinearColor(1,1,1,.14f),FLinearColor(1,1,1,.14f),FLinearColor(1,1,1,.45f),Dim,Bone,8);
+ auto Thumb=[](const FLinearColor& C){FSlateBrush B=FSlateRoundedBoxBrush(C,11.f); B.SetImageSize(FVector2D(22,22)); return B;};
  SliderStyle=FSliderStyle()
-  .SetNormalBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.14f),2.f))
-  .SetHoveredBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.22f),2.f))
-  .SetDisabledBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.06f),2.f))
-  .SetNormalThumbImage(Thumb(Teal))
-  .SetHoveredThumbImage(Thumb(FLinearColor::White))
+  .SetNormalBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.16f),3.f))
+  .SetHoveredBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.24f),3.f))
+  .SetDisabledBarImage(FSlateRoundedBoxBrush(FLinearColor(1,1,1,.06f),3.f))
+  .SetNormalThumbImage(Thumb(Gold))
+  .SetHoveredThumbImage(Thumb(FLinearColor(1,.88f,.55f,1)))
   .SetDisabledThumbImage(Thumb(FLinearColor(1,1,1,.2f)))
-  .SetBarThickness(4.f);
-
+  .SetBarThickness(6.f);
  const bool bEditor=GIsEditor;
+
+ // Header: logo on the left, the title in the middle with its gold rule.
+ TSharedRef<SWidget> Header=SNew(SOverlay)
+  +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Icon(EIcon::Logo,Gold,72,5.f)]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(18,0,0,0)[SNew(STextBlock).Text(LOCTEXT("LogoZero","ZERO")).Font(Font(30,"Bold",200)).ColorAndOpacity(Bone)]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14,0,0,0)[SNew(STextBlock).Text(LOCTEXT("LogoStrike","STRIKE")).Font(Font(30,"Bold",200)).ColorAndOpacity(Gold)]
+  ]
+  +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+  [
+   SNew(SVerticalBox)
+   +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SNew(STextBlock).Text(LOCTEXT("Title","SETTINGS")).Font(Font(64,"Bold",80)).ColorAndOpacity(Bone)]
+   +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,4,0,0)
+   [
+    SNew(SOverlay)
+    +SOverlay::Slot().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(540).HeightOverride(2)[SNew(SImage).Image(Round(WithAlpha(Gold,.45f),1))]]
+    +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(120).HeightOverride(3)[SNew(SImage).Image(Round(Gold,1.5f))]]
+    +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(Round(FLinearColor(1,.9f,.6f,1),5))]]
+   ]
+  ];
+
+ const FLinearColor PanelFill(.04f,.05f,.06f,.86f), PanelEdge(1,1,1,.12f);
+ TSharedRef<SWidget> Body=SNew(SHorizontalBox)
+  +SHorizontalBox::Slot().FillWidth(1.55f).Padding(0,0,12,0)
+  [
+   SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(18,18,18,18)).Padding(0)
+   [Glass(GraphicsPanel(),PanelFill,PanelEdge,18,FMargin(34,26,34,26))]
+  ]
+  +SHorizontalBox::Slot().FillWidth(1).Padding(12,0,0,0)
+  [
+   SNew(SBackgroundBlur).BlurStrength(12).CornerRadius(FVector4(18,18,18,18)).Padding(0)
+   [Glass(ControlsPanel(),PanelFill,PanelEdge,18,FMargin(34,26,34,26))]
+  ];
+
+ auto Pill=[](const FButtonStyle* Style,EIcon Glyph,const FText& Label,TFunction<FReply()> Click,TFunction<bool()> Enabled,float GlowStrength){
+  TSharedRef<SButton> B=SNew(SButton).ButtonStyle(Style).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+   .OnClicked_Lambda([Click]{return Click();})
+   [
+    SNew(SHorizontalBox)
+    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Icon(Glyph,FSlateColor::UseForeground(),44,3.f)]
+    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(26,0,0,0)
+    [SNew(STextBlock).Text(Label).Font(Font(30,"Bold",300)).ColorAndOpacity(FSlateColor::UseForeground())]
+   ];
+  if(Enabled) B->SetEnabled(TAttribute<bool>::CreateLambda(MoveTemp(Enabled)));
+  return SNew(SBox).WidthOverride(400).HeightOverride(96)
+  [
+   SNew(SOverlay)
+   +SOverlay::Slot()[B]
+   +SOverlay::Slot()[Shine(40,GlowStrength)]
+  ];
+ };
+
+ TSharedRef<SWidget> Footer=SNew(SOverlay)
+  +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)
+  [
+   SNew(SVerticalBox)
+   +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
+   [
+    SNew(SBox).WidthOverride(190).HeightOverride(42)
+    [
+     SNew(SButton).ButtonStyle(&QuietStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+     .OnClicked_Lambda([this]{return Defaults();})
+     [SNew(STextBlock).Text(LOCTEXT("Defaults","RESET DEFAULTS")).Font(Font(12,"Bold",150)).ColorAndOpacity(FSlateColor::UseForeground())]
+    ]
+   ]
+   +SVerticalBox::Slot().AutoHeight().Padding(2,8,0,0)
+   [
+    SNew(SBox).WidthOverride(340)
+    [
+     SNew(STextBlock).AutoWrapText(true).Font(Font(11,"Regular",40)).ColorAndOpacity(Faint)
+     .Text_Lambda([this,bEditor]{
+       if(Pending!=Saved) return LOCTEXT("Unsaved","Unsaved changes. APPLY to keep them, BACK to discard.");
+       return bEditor?LOCTEXT("Editor","In the editor, window mode and resolution only change in Standalone or a packaged build."):FText::GetEmpty();
+      })
+    ]
+   ]
+  ]
+  +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth().Padding(0,0,16,0)
+   [Pill(&PrimaryStyle,EIcon::Check,LOCTEXT("Apply","APPLY"),[this]{return Apply();},[this]{return Pending!=Saved;},2.f)]
+   +SHorizontalBox::Slot().AutoWidth().Padding(16,0,0,0)
+   [Pill(&BackStyle,EIcon::Back,LOCTEXT("Back","BACK"),[this]{return Back();},nullptr,1.f)]
+  ];
+
  ChildSlot
  [
   SNew(SOverlay)
-  +SOverlay::Slot()[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(0,0,0,.45f))]
-  +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Fill).Padding(FMargin(40,56))
-  [
-   SNew(SBox).WidthOverride(1040)
-   [
-    SNew(SBackgroundBlur).BlurStrength(14).Padding(FMargin(0))
-    [
-     SNew(SBorder).BorderImage(&White).BorderBackgroundColor(FLinearColor(Ink.R,Ink.G,Ink.B,.9f)).Padding(FMargin(56,44,56,32))
-     [
-      SNew(SVerticalBox)
-      // Header: title and tabs.
-      +SVerticalBox::Slot().AutoHeight()
-      [
-       SNew(SHorizontalBox)
-       +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-       [SNew(STextBlock).Text(LOCTEXT("Title","SETTINGS")).Font(SFont(34,"Bold",120)).ColorAndOpacity(Bone)]
-       +SHorizontalBox::Slot().FillWidth(1)
-       +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[TabButton(0,LOCTEXT("TabGfx","GRAPHICS"))]
-       +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,0,0)[TabButton(1,LOCTEXT("TabCtl","CONTROLS"))]
-      ]
-      +SVerticalBox::Slot().AutoHeight().Padding(0,16,0,6)
-      [SNew(SBox).HeightOverride(1)[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(1,1,1,.1f))]]
-      // Body.
-      +SVerticalBox::Slot().FillHeight(1)
-      [
-       SNew(SWidgetSwitcher).WidgetIndex_Lambda([this]{return Tab;})
-       +SWidgetSwitcher::Slot()[GraphicsTab()]
-       +SWidgetSwitcher::Slot()[ControlsTab()]
-      ]
-      +SVerticalBox::Slot().AutoHeight().Padding(0,6,0,18)
-      [SNew(SBox).HeightOverride(1)[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(1,1,1,.1f))]]
-      // Footer.
-      +SVerticalBox::Slot().AutoHeight()
-      [
-       SNew(SHorizontalBox)
-       +SHorizontalBox::Slot().AutoWidth()
-       [
-        SNew(SBox).WidthOverride(190).HeightOverride(46)
-        [
-         SNew(SButton).ButtonStyle(&QuietStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-         .OnClicked_Lambda([this]{return Defaults();})
-         [SNew(STextBlock).Text(LOCTEXT("Defaults","RESET DEFAULTS")).Font(SFont(12,"Bold",150)).ColorAndOpacity(FSlateColor::UseForeground())]
-        ]
-       ]
-       +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(20,0)
-       [
-        SNew(STextBlock).AutoWrapText(true).Font(SFont(10,"Regular",40)).ColorAndOpacity(Faint)
-        .Text_Lambda([this,bEditor]{
-          if(Pending!=Saved) return LOCTEXT("Unsaved","Unsaved changes. APPLY to keep them, BACK to discard.");
-          return bEditor?LOCTEXT("Editor","In the editor, window mode and resolution only change in Standalone or a packaged build."):FText::GetEmpty();
-         })
-       ]
-       +SHorizontalBox::Slot().AutoWidth()
-       [
-        SNew(SBox).WidthOverride(150).HeightOverride(46)
-        [
-         SNew(SButton).ButtonStyle(&QuietStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-         .OnClicked_Lambda([this]{return Back();})
-         [SNew(STextBlock).Text(LOCTEXT("Back","BACK")).Font(SFont(13,"Bold",200)).ColorAndOpacity(FSlateColor::UseForeground())]
-        ]
-       ]
-       +SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0)
-       [
-        SNew(SBox).WidthOverride(170).HeightOverride(46)
-        [
-         SNew(SButton).ButtonStyle(&PrimaryStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-         .IsEnabled_Lambda([this]{return Pending!=Saved;})
-         .OnClicked_Lambda([this]{return Apply();})
-         [SNew(STextBlock).Text(LOCTEXT("Apply","APPLY")).Font(SFont(13,"Bold",200)).ColorAndOpacity(FSlateColor::UseForeground())]
-        ]
-       ]
-      ]
-     ]
-    ]
-   ]
-  ]
- ];
-}
-
-TSharedRef<SWidget> SZSSettings::TabButton(int32 Index,const FText& Label){
- return SNew(SBox).HeightOverride(40)
- [
-  SNew(SButton).ButtonStyle(&TabStyle).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-  .OnClicked_Lambda([this,Index]{Tab=Index; return FReply::Handled();})
+  +SOverlay::Slot()[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(.01f,.02f,.025f,.72f))]
+  +SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill).Padding(FMargin(90,34,90,40))
   [
    SNew(SVerticalBox)
-   +SVerticalBox::Slot().AutoHeight().Padding(16,0,16,6)
-   [
-    SNew(STextBlock).Text(Label).Font(SFont(13,"Bold",200))
-    .ColorAndOpacity_Lambda([this,Index]{return FSlateColor(Tab==Index?Bone:Dim);})
-   ]
-   +SVerticalBox::Slot().AutoHeight().Padding(16,0)
-   [
-    SNew(SBox).HeightOverride(2)
-    [SNew(SImage).Image(&White).ColorAndOpacity_Lambda([this,Index]{return FSlateColor(Tab==Index?Red:FLinearColor(0,0,0,0));})]
-   ]
+   +SVerticalBox::Slot().AutoHeight().Padding(0,0,0,22)[Header]
+   +SVerticalBox::Slot().FillHeight(1)[Body]
+   +SVerticalBox::Slot().AutoHeight().Padding(0,28,0,0)[Footer]
   ]
  ];
 }
 
-TSharedRef<SWidget> SZSSettings::Section(const FText& Title){
- return SNew(SBox).Padding(FMargin(0,22,0,8))
+TSharedRef<SWidget> SZSSettings::PanelHeader(EIcon Glyph,const FText& Title){
+ return SNew(SVerticalBox)
+  +SVerticalBox::Slot().AutoHeight()
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Icon(Glyph,Teal,46,2.5f)]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(20,0,0,0)[SNew(STextBlock).Text(Title).Font(Font(24,"Bold",180)).ColorAndOpacity(Bone)]
+  ]
+  +SVerticalBox::Slot().AutoHeight().Padding(0,14,0,10)
+  [SNew(SBox).HeightOverride(1)[SNew(SImage).Image(&White).ColorAndOpacity(FLinearColor(1,1,1,.16f))]];
+}
+
+TSharedRef<SWidget> SZSSettings::Row(const FText& Label,TSharedRef<SWidget> Control,float ControlWidth){
+ return SNew(SBox).HeightOverride(60)
  [
   SNew(SHorizontalBox)
-  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(22).HeightOverride(2)[SNew(SImage).Image(&White).ColorAndOpacity(Teal)]]
-  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12,0,0,0)[SNew(STextBlock).Text(Title).Font(SFont(11,"Bold",300)).ColorAndOpacity(Dim)]
+  +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+  [SNew(STextBlock).Text(Label).Font(Font(19,"Regular",20)).ColorAndOpacity(Bone)]
+  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+  [SNew(SBox).WidthOverride(ControlWidth)[Control]]
  ];
 }
 
-TSharedRef<SWidget> SZSSettings::StepRow(const FText& Label,const FText& Hint,TFunction<FText()> Value,TFunction<void(int32)> Step,TFunction<bool()> Enabled){
- auto Arrow=[this,Step](int32 Dir,const FText& Glyph){
-  return SNew(SBox).WidthOverride(42).HeightOverride(40)
+TSharedRef<SWidget> SZSSettings::ValueBox(TFunction<FText()> Value,TFunction<void(int32)> Step,TFunction<bool()> Enabled,TFunction<FSlateColor()> Color,TSharedPtr<SWidget> Lead,float Height){
+ // A rounded box: clicking it steps forward; the small arrows at its right end step either way.
+ auto Arrow=[this,Step](int32 Dir){
+  return SNew(SBox).WidthOverride(28).HeightOverride(30)
   [
    SNew(SButton).ButtonStyle(&ArrowStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
    .OnClicked_Lambda([Step,Dir]{Step(Dir); return FReply::Handled();})
-   [SNew(STextBlock).Text(Glyph).Font(SFont(14,"Bold")).ColorAndOpacity(FSlateColor::UseForeground())]
+   [Icon(Dir<0?EIcon::Left:EIcon::Right,FSlateColor::UseForeground(),20,2.f)]
   ];
  };
- TSharedRef<SWidget> Row=SNew(SBox).HeightOverride(58)
+ TSharedRef<SHorizontalBox> Inside=SNew(SHorizontalBox);
+ if(Lead.IsValid()) Inside->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,16,0)[Lead.ToSharedRef()];
+ TSharedRef<STextBlock> Txt=SNew(STextBlock).Text_Lambda(MoveTemp(Value)).Font(Font(18,"Regular",20));
+ if(Color) Txt->SetColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(MoveTemp(Color)));
+ else Txt->SetColorAndOpacity(FSlateColor::UseForeground());
+ Inside->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Txt];
+
+ TSharedRef<SWidget> Box=SNew(SBox).HeightOverride(Height)
  [
-  SNew(SHorizontalBox)
-  +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+  SNew(SOverlay)
+  +SOverlay::Slot()
   [
-   SNew(SVerticalBox)
-   +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Label).Font(SFont(15,"Bold",40)).ColorAndOpacity(Bone)]
-   +SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)[SNew(STextBlock).Text(Hint).Font(SFont(10,"Regular",30)).ColorAndOpacity(Faint)]
+   SNew(SButton).ButtonStyle(&ValueStyle).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+   .ContentPadding(FMargin(18,0,66,0))
+   .OnClicked_Lambda([Step]{Step(1); return FReply::Handled();})
+   [Inside]
+  ]
+  +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0,0,6,0)
+  [
+   SNew(SHorizontalBox)
+   +SHorizontalBox::Slot().AutoWidth()[Arrow(-1)]
+   +SHorizontalBox::Slot().AutoWidth()[Arrow(1)]
+  ]
+  +SOverlay::Slot()[Shine(6,.6f)]
+ ];
+ if(Enabled) Box->SetEnabled(TAttribute<bool>::CreateLambda(MoveTemp(Enabled)));
+ return Box;
+}
+
+TSharedRef<SWidget> SZSSettings::Slider(float Min,float Max,float StepSize,TFunction<float()> Get,TFunction<void(float)> Set,TFunction<FText()> Value,float ValueWidth){
+ return SNew(SHorizontalBox)
+  +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0,0,22,0)
+  [
+   SNew(SSlider).Style(&SliderStyle).MinValue(Min).MaxValue(Max).StepSize(StepSize).MouseUsesStep(true)
+   .Cursor(EMouseCursor::Hand)
+   .SliderBarColor(Teal)
+   .Value_Lambda(MoveTemp(Get))
+   .OnValueChanged_Lambda(MoveTemp(Set))
   ]
   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
   [
-   SNew(SBox).WidthOverride(380)
+   SNew(SBox).WidthOverride(ValueWidth).HeightOverride(50)
    [
-    SNew(SHorizontalBox)
-    +SHorizontalBox::Slot().AutoWidth()[Arrow(-1,LOCTEXT("Prev","<"))]
-    +SHorizontalBox::Slot().FillWidth(1).Padding(6,0)
-    [
-     SNew(SBox).HeightOverride(40)
-     [
-      SNew(SButton).ButtonStyle(&ValueStyle).HAlign(HAlign_Center).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
-      .OnClicked_Lambda([Step]{Step(1); return FReply::Handled();})
-      [SNew(STextBlock).Text_Lambda(MoveTemp(Value)).Font(SFont(13,"Bold",150)).ColorAndOpacity(FSlateColor::UseForeground())]
-     ]
-    ]
-    +SHorizontalBox::Slot().AutoWidth()[Arrow(1,LOCTEXT("Next",">"))]
+    SNew(SBorder).BorderImage(Round(FLinearColor(.035f,.045f,.055f,.9f),6,FLinearColor(1,1,1,.22f),1.f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+    [SNew(STextBlock).Text_Lambda(MoveTemp(Value)).Font(Font(18,"Regular",20)).ColorAndOpacity(Bone)]
    ]
-  ]
- ];
- if(Enabled) Row->SetEnabled(TAttribute<bool>::CreateLambda(MoveTemp(Enabled)));
- return Row;
+  ];
 }
 
-TSharedRef<SWidget> SZSSettings::SliderRow(const FText& Label,const FText& Hint,float Min,float Max,float StepSize,TFunction<float()> Get,TFunction<void(float)> Set,TFunction<FText()> Value){
- return SNew(SBox).HeightOverride(58)
- [
-  SNew(SHorizontalBox)
-  +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-  [
-   SNew(SVerticalBox)
-   +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Label).Font(SFont(15,"Bold",40)).ColorAndOpacity(Bone)]
-   +SVerticalBox::Slot().AutoHeight().Padding(0,3,0,0)[SNew(STextBlock).Text(Hint).Font(SFont(10,"Regular",30)).ColorAndOpacity(Faint)]
-  ]
-  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-  [
-   SNew(SBox).WidthOverride(380)
-   [
-    SNew(SHorizontalBox)
-    +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(4,0,16,0)
-    [
-     SNew(SSlider).Style(&SliderStyle).MinValue(Min).MaxValue(Max).StepSize(StepSize).MouseUsesStep(true)
-     .Cursor(EMouseCursor::Hand)
-     .Value_Lambda(MoveTemp(Get))
-     .OnValueChanged_Lambda(MoveTemp(Set))
-    ]
-    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-    [
-     SNew(SBox).WidthOverride(70).HAlign(HAlign_Right)
-     [SNew(STextBlock).Text_Lambda(MoveTemp(Value)).Font(SFont(13,"Bold",100)).ColorAndOpacity(Bone)]
-    ]
-   ]
-  ]
- ];
-}
-
-TSharedRef<SWidget> SZSSettings::GraphicsTab(){
+TSharedRef<SWidget> SZSSettings::GraphicsPanel(){
  TSharedRef<SVerticalBox> Rows=SNew(SVerticalBox);
  auto Add=[&Rows](TSharedRef<SWidget> W){Rows->AddSlot().AutoHeight()[W];};
-
- Add(Section(LOCTEXT("Display","DISPLAY")));
- Add(StepRow(LOCTEXT("Window","Window mode"),LOCTEXT("WindowHint","Windowed fullscreen alt-tabs instantly; fullscreen has the lowest latency"),
+ Add(Row(LOCTEXT("Window","Window Mode"),ValueBox(
   [this]{
    switch(Pending.WindowMode){
-    case 0: return LOCTEXT("Full","FULLSCREEN");
-    case 1: return LOCTEXT("Borderless","WINDOWED FULLSCREEN");
-    default: return LOCTEXT("Windowed","WINDOWED");
+    case 0: return LOCTEXT("Full","Fullscreen");
+    case 1: return LOCTEXT("Borderless","Windowed Fullscreen");
+    default: return LOCTEXT("Windowed","Windowed");
    }
   },
-  [this](int32 Dir){Pending.WindowMode=(Pending.WindowMode+Dir+3)%3;}));
- Add(StepRow(LOCTEXT("Res","Resolution"),LOCTEXT("ResHint","Every mode your monitor reports, up to 4K (3840 x 2160) and above"),
+  [this](int32 Dir){Pending.WindowMode=(Pending.WindowMode+Dir+3)%3;})));
+ Add(Row(LOCTEXT("Res","Resolution"),ValueBox(
   [this]{
    if(Pending.WindowMode==1){
     const FIntPoint D=Settings()?Settings()->GetDesktopResolution():Pending.Resolution;
-    return FText::FromString(FString::Printf(TEXT("%d x %d  (NATIVE)"),D.X,D.Y));
+    return FText::FromString(FString::Printf(TEXT("%dx%d  (native)"),D.X,D.Y));
    }
-   return FText::FromString(FString::Printf(TEXT("%d x %d"),Pending.Resolution.X,Pending.Resolution.Y));
+   return FText::FromString(FString::Printf(TEXT("%dx%d"),Pending.Resolution.X,Pending.Resolution.Y));
   },
   [this](int32 Dir){StepResolution(Dir);},
-  [this]{return Pending.WindowMode!=1;}));
- Add(StepRow(LOCTEXT("Cap","Frame rate limit"),LOCTEXT("CapHint","Unlimited renders as fast as your PC can; set near your monitor's refresh to save power"),
-  [this]{return Pending.FrameCap<=0?LOCTEXT("Unlimited","UNLIMITED"):FText::FromString(FString::Printf(TEXT("%d FPS"),Pending.FrameCap));},
-  [this](int32 Dir){Pending.FrameCap=Cycle(Caps,Pending.FrameCap,Dir);}));
- Add(StepRow(LOCTEXT("VSync","VSync"),LOCTEXT("VSyncHint","Stops tearing but adds input lag and caps FPS at your refresh rate"),
-  [this]{return Pending.VSync?LOCTEXT("On","ON"):LOCTEXT("Off","OFF");},
-  [this](int32){Pending.VSync=!Pending.VSync;}));
- Add(StepRow(LOCTEXT("Fps","FPS counter"),LOCTEXT("FpsHint","Frame rate and frame time under the minimap"),
-  [this]{return Pending.ShowFps?LOCTEXT("On","ON"):LOCTEXT("Off","OFF");},
-  [this](int32){Pending.ShowFps=!Pending.ShowFps;}));
-
- Add(Section(LOCTEXT("Quality","QUALITY")));
- Add(StepRow(LOCTEXT("Preset","Quality preset"),LOCTEXT("PresetHint","Sets every option below at once"),
-  [this]{return FText::FromString(FString(UZSGraphics::Name(EZSGraphicsPreset(FMath::Clamp(Pending.Preset,0,4)))).ToUpper());},
+  [this]{return Pending.WindowMode!=1;})));
+ // Unlimited shows gold with an infinity sign, like the mockup.
+ TSharedRef<SWidget> Inf=SNew(SBox).Visibility_Lambda([this]{return Pending.FrameCap<=0?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+  [Icon(EIcon::Infinity,Gold,40,3.f)];
+ Add(Row(LOCTEXT("Cap","FPS Limit"),ValueBox(
+  [this]{return Pending.FrameCap<=0?LOCTEXT("Unlimited","Unlimited"):FText::FromString(FString::Printf(TEXT("%d FPS"),Pending.FrameCap));},
+  [this](int32 Dir){Pending.FrameCap=Cycle(Caps,Pending.FrameCap,Dir);},
+  nullptr,
+  [this]{return FSlateColor(Pending.FrameCap<=0?Gold:Bone);},
+  Inf)));
+ Add(Row(LOCTEXT("VSync","VSync"),ValueBox(
+  [this]{return Pending.VSync?LOCTEXT("On","On"):LOCTEXT("Off","Off");},
+  [this](int32){Pending.VSync=!Pending.VSync;})));
+ // FPS counter: a toggle switch inside the box.
+ TSharedRef<SWidget> Toggle=SNew(SBox).WidthOverride(56).HeightOverride(28)
+  [
+   SNew(SOverlay)
+   +SOverlay::Slot()
+   [SNew(SImage).Image_Lambda([this]{return Pending.ShowFps?Round(FLinearColor(.06f,.42f,.38f,1),14):Round(FLinearColor(1,1,1,.12f),14);})]
+   +SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(3)
+   [SNew(SBox).WidthOverride(22).HeightOverride(22).Visibility_Lambda([this]{return Pending.ShowFps?EVisibility::HitTestInvisible:EVisibility::Collapsed;})[SNew(SImage).Image(Round(Teal,11))]]
+   +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(3)
+   [SNew(SBox).WidthOverride(22).HeightOverride(22).Visibility_Lambda([this]{return Pending.ShowFps?EVisibility::Collapsed:EVisibility::HitTestInvisible;})[SNew(SImage).Image(Round(FLinearColor(.6f,.6f,.6f,1),11))]]
+  ];
+ Add(Row(LOCTEXT("Fps","FPS Counter"),ValueBox(
+  [this]{return Pending.ShowFps?LOCTEXT("On","On"):LOCTEXT("Off","Off");},
+  [this](int32){Pending.ShowFps=!Pending.ShowFps;},
+  nullptr,nullptr,Toggle)));
+ Add(Row(LOCTEXT("Preset","Quality Preset"),ValueBox(
+  [this]{return FText::FromString(UZSGraphics::Name(EZSGraphicsPreset(FMath::Clamp(Pending.Preset,0,4))));},
   [this](int32 Dir){
-   // Low..Ultra cycle; Custom is reached by changing a single option below.
+   // Low..Ultra cycle; Custom is reached by changing a single group below.
    const int32 From=Pending.Preset>3?(Dir>0?-1:4):Pending.Preset;
    SetPreset((From+Dir+4)%4);
-  }));
- Add(StepRow(LOCTEXT("Scale","Render scale"),LOCTEXT("ScaleHint","3D resolution before TSR upscales it. Lower is faster, 100% is sharpest"),
+  })));
+ // Render scale: a slider over the listed choices (index into Scales; 0 is the preset's own).
+ Add(Row(LOCTEXT("Scale","Render Scale"),Slider(0,float(UE_ARRAY_COUNT(Scales)-1),1,
+  [this]{return float(FMath::Max(0,IndexOf(Scales,Pending.RenderScale)));},
+  [this](float V){Pending.RenderScale=Scales[FMath::Clamp(FMath::RoundToInt(V),0,int32(UE_ARRAY_COUNT(Scales))-1)];},
   [this]{
    const int32 Auto=UZSGraphics::PresetRenderScale(EZSGraphicsPreset(FMath::Clamp(Pending.Preset,0,4)));
-   return Pending.RenderScale<=0?FText::FromString(FString::Printf(TEXT("AUTO  (%d%%)"),Auto)):FText::FromString(FString::Printf(TEXT("%d%%"),Pending.RenderScale));
-  },
-  [this](int32 Dir){Pending.RenderScale=Cycle(Scales,Pending.RenderScale,Dir);}));
- for(int32 G=0;G<8;++G){
-  Add(StepRow(FText::FromString(GroupInfo[G].Label),FText::FromString(GroupInfo[G].Hint),
-   [this,G]{return FText::FromString(LevelNames[FMath::Clamp(Pending.Groups[G],0,3)]);},
-   [this,G](int32 Dir){SetGroup(G,(Pending.Groups[G]+Dir+4)%4);}));
+   return Pending.RenderScale<=0?FText::FromString(FString::Printf(TEXT("Auto %d%%"),Auto)):FText::FromString(FString::Printf(TEXT("%d%%"),Pending.RenderScale));
+  },180),600));
+
+ // Scalability groups: gold label and rule, then a 4 x 2 grid.
+ Rows->AddSlot().AutoHeight().Padding(0,16,0,10)
+ [
+  SNew(SHorizontalBox)
+  +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(STextBlock).Text(LOCTEXT("Groups","SCALABILITY GROUPS")).Font(Font(17,"Bold",120)).ColorAndOpacity(Gold)]
+  +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14,0,0,0)
+  [SNew(SBox).HeightOverride(1)[SNew(SImage).Image(&White).ColorAndOpacity(WithAlpha(Gold,.55f))]]
+ ];
+ for(int32 RowI=0;RowI<2;++RowI){
+  TSharedRef<SHorizontalBox> Grid=SNew(SHorizontalBox);
+  for(int32 Col=0;Col<4;++Col){
+   const int32 G=RowI*4+Col;
+   Grid->AddSlot().FillWidth(1).Padding(Col?8:0,0,Col<3?8:0,0)
+   [
+    SNew(SVerticalBox).ToolTipText(FText::FromString(GroupInfo[G].Hint))
+    +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,8)
+    [SNew(STextBlock).Text(FText::FromString(GroupInfo[G].Label)).Font(Font(15,"Regular",20)).ColorAndOpacity(Bone)]
+    +SVerticalBox::Slot().AutoHeight()
+    [
+     ValueBox([this,G]{return FText::FromString(FString(LevelNames[FMath::Clamp(Pending.Groups[G],0,3)]).Left(1)+FString(LevelNames[FMath::Clamp(Pending.Groups[G],0,3)]).Mid(1).ToLower());},
+      [this,G](int32 Dir){SetGroup(G,(Pending.Groups[G]+Dir+4)%4);},nullptr,nullptr,nullptr,44)
+    ]
+   ];
+  }
+  Rows->AddSlot().AutoHeight().Padding(0,0,0,14)[Grid];
  }
- Rows->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(12)];
- return SNew(SScrollBox)+SScrollBox::Slot().Padding(FMargin(0,0,14,0))[Rows];
+
+ return SNew(SVerticalBox)
+  +SVerticalBox::Slot().AutoHeight()[PanelHeader(EIcon::Monitor,LOCTEXT("TabGfx","GRAPHICS"))]
+  +SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox)+SScrollBox::Slot().Padding(FMargin(0,0,12,0))[Rows]];
 }
 
-TSharedRef<SWidget> SZSSettings::ControlsTab(){
- TSharedRef<SVerticalBox> Rows=SNew(SVerticalBox);
- Rows->AddSlot().AutoHeight()[Section(LOCTEXT("Mouse","MOUSE"))];
- Rows->AddSlot().AutoHeight()
- [
-  SliderRow(LOCTEXT("Sens","Sensitivity"),LOCTEXT("SensHint","Look speed. 1.00 is the default; aiming down sights scales with it"),
-   .1f,5.f,.01f,
-   [this]{return Pending.Sensitivity;},
-   [this](float V){Pending.Sensitivity=FMath::RoundToFloat(V*100.f)/100.f;},
-   [this]{return FText::FromString(FString::Printf(TEXT("%.2f"),Pending.Sensitivity));})
- ];
- Rows->AddSlot().AutoHeight()
- [
-  StepRow(LOCTEXT("Invert","Invert vertical look"),LOCTEXT("InvertHint","Mouse forward looks down"),
-   [this]{return Pending.InvertY?LOCTEXT("On","ON"):LOCTEXT("Off","OFF");},
-   [this](int32){Pending.InvertY=!Pending.InvertY;})
- ];
- return SNew(SScrollBox)+SScrollBox::Slot().Padding(FMargin(0,0,14,0))[Rows];
+TSharedRef<SWidget> SZSSettings::ControlsPanel(){
+ return SNew(SVerticalBox)
+  +SVerticalBox::Slot().AutoHeight()[PanelHeader(EIcon::Crosshair,LOCTEXT("TabCtl","CONTROLS"))]
+  +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,8)
+  [SNew(STextBlock).Text(LOCTEXT("Sens","Sensitivity")).Font(Font(19,"Regular",20)).ColorAndOpacity(Bone)
+   .ToolTipText(LOCTEXT("SensHint","Look speed. 1.00 is the default; aiming down sights scales with it"))]
+  +SVerticalBox::Slot().AutoHeight()
+  [
+   Slider(.1f,5.f,.01f,
+    [this]{return Pending.Sensitivity;},
+    [this](float V){Pending.Sensitivity=FMath::RoundToFloat(V*100.f)/100.f;},
+    [this]{return FText::FromString(FString::Printf(TEXT("%.2f"),Pending.Sensitivity));},150)
+  ]
+  +SVerticalBox::Slot().AutoHeight().Padding(0,22,0,0)
+  [
+   SNew(SHorizontalBox).ToolTipText(LOCTEXT("InvertHint","Mouse forward looks down"))
+   +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+   [SNew(STextBlock).Text(LOCTEXT("Invert","Invert Y")).Font(Font(19,"Regular",20)).ColorAndOpacity(Bone)]
+   +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+   [
+    SNew(SBox).WidthOverride(260).HeightOverride(54)
+    [
+     SNew(SOverlay)
+     +SOverlay::Slot()
+     [
+      SNew(SButton).ButtonStyle(&ValueStyle).VAlign(VAlign_Center).Cursor(EMouseCursor::Hand)
+      .ContentPadding(FMargin(22,0,18,0))
+      .OnClicked_Lambda([this]{Pending.InvertY=!Pending.InvertY; return FReply::Handled();})
+      [
+       SNew(SHorizontalBox)
+       +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+       [SNew(STextBlock).Text_Lambda([this]{return Pending.InvertY?LOCTEXT("On","On"):LOCTEXT("Off","Off");}).Font(Font(18,"Regular",20)).ColorAndOpacity(FSlateColor::UseForeground())]
+       +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Icon(EIcon::Undo,Gold,34,2.5f)]
+      ]
+     ]
+     +SOverlay::Slot()[Shine(6,.6f)]
+    ]
+   ]
+  ]
+  +SVerticalBox::Slot().FillHeight(1);
 }
 
 void SZSSettings::FindResolutions(){

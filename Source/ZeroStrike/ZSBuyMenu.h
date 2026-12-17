@@ -37,7 +37,7 @@ private:
  double FlashAt=-10;   // when, FPlatformTime::Seconds
  int32 NextOrder=0;    // counter while building the cards
  float ShownCredits=-1;  // credits number rolls toward the real value
- FSlateRoundedBoxBrush FlashBrush=FSlateRoundedBoxBrush(FLinearColor::White,6);
+ FSlateRoundedBoxBrush FlashBrush=FSlateRoundedBoxBrush(FLinearColor::White,12);
 
  TWeakObjectPtr<AZSMode> Mode;
  FButtonStyle CardStyle, CloseStyle;
