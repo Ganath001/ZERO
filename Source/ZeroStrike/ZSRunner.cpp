@@ -131,7 +131,7 @@ void AZSRunner::BeginPlay(){
 
  const bool bNet=UZSNet::IsOnline(this);
  // Body swap and grenades are solo-only for now: their actors aren't networked yet.
- if(!bNet) Split=UZSSplit::Attach(this);
+ Split=UZSSplit::Attach(this);  // online too: everyone's body 2 shows on every machine (OnRep_NetEcho)
  if(bNet){
   // Online, shots trace the Visibility channel against other players' capsules.
   GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
@@ -253,6 +253,7 @@ void AZSRunner::ReceiveHit(int32 Damage,int32 SourceSlot,AActor* From){
   Shield-=Soaked;
   const int32 Before=HP;
   HP=FMath::Max(0,HP-(Damage-Soaked));
+  if(HP<=0&&HostEscapeDeath()) return;  // into body 2
   if(IsLocallyControlled()) OnRep_HP(Before);
   if(HP<=0){
    const AZSSentinel* Bot=Cast<AZSSentinel>(From);
@@ -491,8 +492,12 @@ void AZSRunner::Tick(float Dt){
     Mode->Impact.Hit(0,Bot->Index+1,bDown);
     if(bDown){Bot->Tags.AddUnique(FName(TEXT("ZS.LocalElimination"))); Mode->OnSentinelDown();}
    }else if(auto* Echo=Cast<AZSEcho>(H.GetActor())){
-    // A sentinel's second body: it can be shot down (yours only blocks the shot).
-    if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
+    // A sentinel's second body: it can be shot down (yours only blocks the shot). Online, an
+    // enemy player's body 2: the host applies it (ServerFire with BotIndex -2).
+    const AZSRunner* EchoOwner=Cast<AZSRunner>(Echo->GetOwner());
+    if(Mode->IsOnline()){
+     if(EchoOwner&&EchoOwner!=this&&!IsTeamMate(EchoOwner)&&Echo->IsUp()){Mode->Contacts++; HitFlash=.14f; bHitHead=bHitKill=false;}
+    }else if(Echo->IsEnemyOfPlayer()&&Echo->IsUp()){
      Mode->Contacts++; HitFlash=.14f;
      const bool bGone=Echo->TakeShot(Held.Damage,H.ImpactPoint);
      bHitHead=bHitKill=false;
@@ -503,7 +508,10 @@ void AZSRunner::Tick(float Dt){
   if(Mode->IsOnline()){
    AZSRunner* Foe=bHit?Cast<AZSRunner>(H.GetActor()):nullptr;
    const AZSSentinel* HitBot=bHit?Cast<AZSSentinel>(H.GetActor()):nullptr;
-   ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
+   const AZSEcho* HitEcho=bHit?Cast<AZSEcho>(H.GetActor()):nullptr;
+   AZSRunner* EchoOf=HitEcho?Cast<AZSRunner>(HitEcho->GetOwner()):nullptr;
+   if(EchoOf) ServerFire(Eye,Aimed,EchoOf,int16(-2),FVector(H.ImpactPoint),uint8(Weapon()));
+   else ServerFire(Eye,Aimed,Foe&&Foe->HP>0?Foe:nullptr,HitBot?int16(HitBot->Index):int16(-1),bHit?FVector(H.ImpactPoint):Eye+Aimed*ZSWeapons::Range,uint8(Weapon()));
   }
  }
 }

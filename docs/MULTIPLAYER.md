@@ -38,7 +38,8 @@ LAN or direct: open the console (~) and type `open 192.168.1.20` (the host's add
 - Pings (Competitive and Teams): **middle mouse** marks ENEMY HERE where you aim. Hold **Z**,
   move the mouse toward a choice and let go: up ENEMY HERE, down right GO HERE, down left NEED
   HELP (at your feet). Only your team sees them, for 5 s, with a line in the kill feed.
-- Not online yet: body swap (X), smoke and flash grenades.
+- Body swap (**X**) and smoke / flash (**4** / **5**) work online as offline. Body 2 can be shot
+  down by enemies; killed with body 2 standing, you warp into it (the host decides both).
 
 ## How it works (for code)
 - `ZSNet.h/.cpp` `UZSNet` (game instance subsystem): Host / Join / Leave, Steam invites, status

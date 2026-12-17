@@ -15,6 +15,19 @@ class UZSSplit;
 class UZSScreenFx;
 class ACameraActor;
 
+// Body 2 (the body swap, ZSSplit.h) of an online player as the host knows it, sent to everyone.
+USTRUCT()
+struct FZSEchoNet {
+ GENERATED_BODY()
+ UPROPERTY() bool bUp=false;
+ UPROPERTY() bool bDied=false;    // it was shot down (shatters), rather than taken back
+ UPROPERTY() FVector_NetQuantize Feet=FVector::ZeroVector;
+ UPROPERTY() float Yaw=0;
+ UPROPERTY() int16 HP=0;
+ UPROPERTY() uint8 Swaps=0;       // counts swaps, so everyone plays the warp at both ends
+ UPROPERTY() uint8 Escapes=0;     // counts death warps
+};
+
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
 // (crouch height, step bob, landing dip, strafe lean), footsteps and movement inaccuracy.
@@ -122,6 +135,18 @@ public:
  bool bUseHeld=false;
  // Online lobby (SZSLobby): ready mark, side pick, and the host's settings and start.
  UPROPERTY(Replicated) bool bReady=false;
+ // Body swap online: the owner's machine throws and swaps (ZSSplit) and tells the host, which
+ // keeps NetEcho; every other machine shows that body from it. Death warps and shots on body 2
+ // are the host's.
+ UPROPERTY(ReplicatedUsing=OnRep_NetEcho) FZSEchoNet NetEcho;
+ UFUNCTION() void OnRep_NetEcho();
+ UFUNCTION(Server,Reliable) void ServerEchoUp(FVector_NetQuantize Feet,float Yaw,int16 EchoHP);
+ UFUNCTION(Server,Reliable) void ServerSwap(FVector_NetQuantize From,float FromYaw);
+ // Host: about to die with body 2 standing: warp into it instead. Returns true if it did.
+ bool HostEscapeDeath();
+ // Host: body 2 shot for Damage. Returns true if that downed it.
+ bool HostHitEcho(int32 Damage);
+ uint8 SeenSwaps=0, SeenEscapes=0;
  UFUNCTION(Server,Reliable) void ServerSetReady(bool bInReady);
  UFUNCTION(Server,Reliable) void ServerPickTeam(uint8 InTeam);
  UFUNCTION(Server,Reliable) void ServerLobby(uint8 Action);

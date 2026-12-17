@@ -19,6 +19,8 @@
 #include "ZSAudio.h"
 #include "ZSVfx.h"
 #include "ZSGrenade.h"
+#include "ZSEcho.h"
+#include "ZSSplit.h"
 #include "ZSVfxRules.h"
 #include "ZSArena.h"
 #include "ZSScreenFx.h"
@@ -44,6 +46,7 @@ const FLinearColor RivalTint(.32f,.05f,.05f); // other players' armour
 
 void AZSRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
  Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+ DOREPLIFETIME(AZSRunner,NetEcho);
  DOREPLIFETIME(AZSRunner,bReady);
  DOREPLIFETIME(AZSRunner,HP);
  DOREPLIFETIME(AZSRunner,Shield);
@@ -152,6 +155,7 @@ void AZSRunner::ClientRespawned_Implementation(FVector_NetQuantize At,float Yaw,
  if(APlayerController* PC=Cast<APlayerController>(Controller)) StopSpectate(PC);
  if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
  Smokes=ZSVfxRules::FUtility::Smokes; Flashes=ZSVfxRules::FUtility::Flashes; UtilityWait=0;  // fresh utility each life
+ if(Split) Split->ResetRound();  // body 2 ready again
  if(Controller) Controller->SetControlRotation(FRotator(0,Yaw,0));
  GetCharacterMovement()->StopMovementImmediately();
  // Moves made before the respawn would replay from the old spot: drop them.
@@ -277,6 +281,12 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
  AZSMode* Mode=AZSMode::Find(this);
 
  // Which body it hit, and where that body is on the host.
+ // Body 2 of another player (BotIndex -2): close to where the host has it standing.
+ if(BotIndex==-2){
+  if(Victim&&Victim!=this&&!IsTeamMate(Victim)&&Victim->NetEcho.bUp&&FVector::Dist(FVector(HitPoint),FVector(Victim->NetEcho.Feet))<280)
+   ClientHitConfirm(false,Victim->HostHitEcho(W.Damage));
+  return;
+ }
  AActor* Target=nullptr;
  AZSSentinel* Bot=nullptr;
  if(Victim&&Victim!=this&&Victim->HP>0&&!IsTeamMate(Victim)) Target=Victim;
@@ -324,6 +334,8 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
  Victim->Shield-=Soaked;
  const int32 Before=Victim->HP;
  Victim->HP=FMath::Max(0,Victim->HP-(Damage-Soaked));
+ // Killed with body 2 standing: they warp into it and fight on.
+ if(Victim->HP<=0&&Victim->HostEscapeDeath()){ClientHitConfirm(bHead,false); return;}
  // The host's own body doesn't get OnRep: run it by hand there.
  if(Victim->IsLocallyControlled()) Victim->OnRep_HP(Before);
  const bool bKill=Victim->HP<=0;
@@ -387,6 +399,7 @@ void AZSRunner::HostRespawn(bool bStrip){
  const float Yaw=Team==255?FMath::FRandRange(-180.f,180.f):float((Mid-At).Rotation().Yaw);
  TeleportTo(At,FRotator(0,Yaw,0),false,true);
  HP=100; Shield=0; DeadTime=0;
+ if(NetEcho.bUp){NetEcho.bUp=false; NetEcho.bDied=false; if(IsLocallyControlled()) OnRep_NetEcho();}  // body 2 is taken back
  if(bStrip){Gear[0]=ZSWeapons::Sidewinder; Gear[1]=-1; Slot=0;}
  BuyUntil=float(GetWorld()->GetTimeSeconds())+AZSNetMatch::BuySeconds;
  SetActorHiddenInGame(false);
@@ -535,4 +548,98 @@ void AZSRunner::ServerThrow_Implementation(bool bSmoke,FVector_NetQuantize From,
 
 void AZSRunner::MulticastThrow_Implementation(bool bSmoke,FVector_NetQuantize From,FVector_NetQuantize Velocity){
  AZSGrenade::Throw(GetWorld(),this,bSmoke?EZSGrenade::Smoke:EZSGrenade::Flash,From,Velocity);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Body swap online
+
+void AZSRunner::ServerEchoUp_Implementation(FVector_NetQuantize Feet,float Yaw,int16 EchoHP){
+ if(HP<=0) return;
+ if(const AZSNetMatch* Match=AZSNetMatch::Get(this)) if(!Match->IsLive()) return;
+ if(FVector::Dist(FVector(Feet),GetActorLocation())>4000) return;  // further than any throw
+ NetEcho.bUp=true; NetEcho.bDied=false;
+ NetEcho.Feet=Feet; NetEcho.Yaw=Yaw;
+ NetEcho.HP=int16(FMath::Clamp<int32>(EchoHP,1,100));
+ if(IsLocallyControlled()) OnRep_NetEcho();
+}
+
+void AZSRunner::ServerSwap_Implementation(FVector_NetQuantize From,float FromYaw){
+ if(HP<=0||!NetEcho.bUp) return;
+ // The body you leave stands where you were (as your machine had it).
+ const FVector Old=IsLocallyControlled()?FVector(From):(FVector::Dist(FVector(From),GetActorLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()))<400?FVector(From):GetActorLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+ const FVector To=NetEcho.Feet;
+ const float ToYaw=NetEcho.Yaw;
+ // The bodies trade health.
+ const int16 Arrive=NetEcho.HP;
+ NetEcho.HP=int16(FMath::Clamp(HP,1,100));
+ const int32 Before=HP;
+ HP=FMath::Max(1,int32(Arrive));
+ if(IsLocallyControlled()&&HP!=Before) OnRep_HP(Before);
+ NetEcho.Feet=Old; NetEcho.Yaw=FromYaw; ++NetEcho.Swaps;
+ if(!IsLocallyControlled()){
+  // The owner's machine already moved; put the host's copy there too.
+  const float Half=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+  TeleportTo(To+FVector(0,0,Half+1),FRotator(0,ToYaw,0),false,true);
+ }
+ SeenSwaps=NetEcho.Swaps;  // the owner played it already
+ if(IsLocallyControlled()) OnRep_NetEcho();
+}
+
+bool AZSRunner::HostEscapeDeath(){
+ if(!HasAuthority()||!NetEcho.bUp) return false;
+ const FVector To=NetEcho.Feet;
+ const float Half=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+ HP=FMath::Max(1,int32(NetEcho.HP));
+ NetEcho.bUp=false; NetEcho.bDied=false; ++NetEcho.Escapes;
+ TeleportTo(To+FVector(0,0,Half+1),FRotator(0,NetEcho.Yaw,0),false,true);
+ if(AController* C=Controller) if(!IsLocallyControlled()) C->ClientSetLocation(To+FVector(0,0,Half+1),FRotator(0,NetEcho.Yaw,0));
+ if(IsLocallyControlled()) OnRep_NetEcho();
+ return true;
+}
+
+bool AZSRunner::HostHitEcho(int32 Damage){
+ if(!HasAuthority()||!NetEcho.bUp) return false;
+ NetEcho.HP=int16(FMath::Max(0,NetEcho.HP-Damage));
+ if(NetEcho.HP>0) return false;
+ NetEcho.bUp=false; NetEcho.bDied=true;
+ if(IsLocallyControlled()) OnRep_NetEcho();
+ return true;
+}
+
+// Every machine: make the local copy of this player's body 2 match the host's.
+void AZSRunner::OnRep_NetEcho(){
+ UZSSplit* S=Split.Get();
+ if(!S) return;
+ const bool bMine=IsLocallyControlled();
+ AZSEcho* E=S->Echo.Get();
+ const bool bLocalUp=E&&E->IsUp();
+ const float Half=S->StandHalfHeight();
+ // A death warp: the dying body shatters, you're in body 2 now.
+ if(NetEcho.Escapes!=SeenEscapes){
+  SeenEscapes=NetEcho.Escapes;
+  AZSWarpBurst::Spawn(GetWorld(),GetActorLocation(),1.2f);
+  if(bMine){S->Rules.DeathWarp(); S->SinceWarp=S->SinceDeathWarp=0;}
+  if(E) E->Vanish(false);
+  if(!bMine) S->Rules.ResetRound();
+  ZSAudio::WarpIn(this,GetActorLocation(),bMine);
+  return;
+ }
+ if(!NetEcho.bUp){
+  if(bLocalUp){
+   if(bMine&&NetEcho.bDied){S->Rules.EchoHurt(1000); S->SinceDenied=0;}
+   E->Vanish(NetEcho.bDied);
+   if(!bMine) S->Rules.ResetRound();
+  }
+  return;
+ }
+ if(bMine){SeenSwaps=NetEcho.Swaps; return;}  // the owner's machine runs its own body 2
+ // Someone else's body 2: appear, or move after a swap (with the warp at both ends).
+ if(!bLocalUp){S->Place(NetEcho.Feet,NetEcho.Yaw); SeenSwaps=NetEcho.Swaps; return;}
+ if(NetEcho.Swaps!=SeenSwaps){
+  SeenSwaps=NetEcho.Swaps;
+  AZSWarpBurst::Spawn(GetWorld(),E->Feet()+FVector(0,0,Half),1);
+  AZSWarpBurst::Spawn(GetWorld(),FVector(NetEcho.Feet)+FVector(0,0,Half),1);
+  ZSAudio::WarpIn(this,GetActorLocation(),false);
+ }
+ if(FVector::Dist(E->Feet(),FVector(NetEcho.Feet))>20) E->StandAt(NetEcho.Feet,NetEcho.Yaw);
 }
