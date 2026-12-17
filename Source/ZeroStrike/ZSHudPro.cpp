@@ -1044,9 +1044,14 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  const float Gap=FMath::RoundToFloat(ReadAimGap()*S+(ReadAimDynamic()?Bloom:0.f)), Len=FMath::Max(1.f,FMath::RoundToFloat(ReadAimLength()*S)), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
  const FLinearColor Out(0,0,0,.7f);
  auto Bar=[&](float BX,float BY,float BW,float BH){if(ReadAimOutline()) DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
- Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
- Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
- if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
+ // Aiming down the Gold Striker's red dot: the optic's own dot is the reticle, so no crosshair.
+ const APlayerController* PC=GetOwningPlayerController();
+ const bool bOpticAds=V.Slot==4&&PC&&PC->IsInputKeyDown(EKeys::RightMouseButton);
+ if(!bOpticAds){
+  Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
+  Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
+  if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
+ }
 
  if(V.HitFlash>0){
   const float A=FMath::Clamp(V.HitFlash/.14f,0.f,1.f); const bool Kill=V.bHitKill;

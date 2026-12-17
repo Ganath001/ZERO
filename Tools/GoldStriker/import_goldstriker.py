@@ -146,11 +146,14 @@ mel.recompile_material(master)
 # ---------- one instance per mesh slot ----------
 LOOK = {
     # slot: (base colour, metallic, roughness, emissive colour, emissive strength, pulse amount)
-    "MI_GoldStriker_Black":      ((.012, .012, .015), .35, .45, None, 0, 0),
-    "MI_GoldStriker_Carbon":     ((.02, .021, .024), .1, .38, None, 0, 0),
-    "MI_GoldStriker_Gold":       ((.83, .6, .26), 1.0, .24, (1, .7, .25), .15, 0),
+    # Realistic pass (2026-12-17): anodized aluminium, polished gold, clear-coated carbon,
+    # smoked polymer magazine. Matches Tools/GoldStriker/Realistic/realistic_look.py renders.
+    "MI_GoldStriker_Black":      ((.012, .012, .014), .8, .34, None, 0, 0),
+    "MI_GoldStriker_Carbon":     ((.02, .02, .023), .1, .28, None, 0, 0),
+    "MI_GoldStriker_Gold":       ((1.0, .7, .28), 1.0, .18, (1, .7, .25), .1, 0),
     "MI_GoldStriker_NeonGold":   ((1, .75, .3), 0.0, .3, (1, .62, .15), 22, .3),
     "MI_GoldStriker_NeonPurple": ((.7, .25, 1), 0.0, .2, (.62, .16, 1), 26, .4),
+    "MI_GoldStriker_Smoke":      ((.03, .022, .045), 0.0, .08, None, 0, 0),
 }
 slots = mesh.get_editor_property("static_materials")
 for i, slot in enumerate(slots):

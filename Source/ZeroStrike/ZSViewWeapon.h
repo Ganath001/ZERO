@@ -74,7 +74,9 @@ private:
  UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
 
  FVector MuzzleLocal=FVector::ZeroVector;  // muzzle, in Pivot space
- FVector SightLocal=FVector::ZeroVector;   // top of the receiver, in Pivot space
+ FVector SightLocal=FVector::ZeroVector;   // aim point (red-dot window centre, or top of the receiver), Pivot space
+ float SightRearX=0;                       // rear edge of the optic along the barrel, Pivot space
+ bool bOptic=false;                        // SightLocal is a real optic: aim through it, not over it
  FRotator LastControl=FRotator::ZeroRotator;
  FVector2D Sway=FVector2D::ZeroVector;
  float Time=0, Aim=0, Kick=0, KickRoll=0, Bob=0, Sprint=0, Reload=0, Inspect=-1, FlashLeft=0;
@@ -89,4 +91,5 @@ private:
  FRotator AppliedFix=FRotator(1000,0,0);   // last orientation fix applied (forces first Fit)
  FVector AppliedOffset=FVector(1e9);
  float AppliedLength=-1;
+ FString AppliedSight;
 };

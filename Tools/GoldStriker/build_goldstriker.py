@@ -77,7 +77,12 @@ M_CARBON = make_mat("MI_GoldStriker_Carbon", (0.035, 0.035, 0.038), 0.2, 0.4)
 M_GOLD = make_mat("MI_GoldStriker_Gold", (0.83, 0.62, 0.28), 1.0, 0.25)
 M_NGOLD = make_mat("MI_GoldStriker_NeonGold", (0.6, 0.38, 0.08), 0.0, 0.3, (1.0, 0.7, 0.2), 1.6)
 M_NPURP = make_mat("MI_GoldStriker_NeonPurple", (0.3, 0.05, 0.55), 0.0, 0.3, (0.7, 0.2, 1.0), 1.5)
-MAT_ORDER = [M_BLACK, M_CARBON, M_GOLD, M_NGOLD, M_NPURP]
+M_SMOKE = make_mat("MI_GoldStriker_Smoke", (0.10, 0.10, 0.12), 0.0, 0.12)
+_bs = next(n for n in M_SMOKE.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+_bs.inputs["Transmission Weight"].default_value = 1.0
+_bs.inputs["IOR"].default_value = 1.2
+M_SMOKE.diffuse_color = (0.1, 0.1, 0.12, 0.35)
+MAT_ORDER = [M_BLACK, M_CARBON, M_GOLD, M_NGOLD, M_NPURP, M_SMOKE]
 
 PARTS = []      # every finished object
 CUTTERS = []
@@ -520,16 +525,25 @@ cyl_y("SM_RearSight_Knob", 877, 52, 4.5 * S, -0.0155, 0.0155, M_BLACK, 20)
 cyl_y("SM_RearSight_KnobCap", 877, 52, 2.6 * S, 0.0154, 0.0165, M_GOLD, 16)
 
 # ---------------------------------------------------------------- OPTIC (red-dot)
+# The body behind the hood stays below the window (v>=45), so aiming down sights sees through it.
 side("SM_Optic_Base", [(694, 60), (698, 52), (782, 52), (786, 60)], 0.0128, M_BLACK, 0.0008, 1)
-side("SM_Optic_Body", [(702, 52), (706, 38), (720, 33), (772, 35), (778, 43), (778, 52)], 0.0165, M_BLACK, 0.0014, 1,
+side("SM_Optic_Body", [(702, 52), (706, 47), (720, 45), (772, 45), (778, 48), (778, 52)], 0.0165, M_BLACK, 0.0014, 1,
      0.0004)
 hood = side("SM_Optic_Hood", [(670, 52), (670, 22), (675, 9), (688, 4), (702, 7), (708, 22), (708, 52)], 0.0175,
             M_BLACK, 0.0014, 1, 0.0004)
 win = cutter_box("cut_optic_win", [(660, 14), (720, 14), (720, 44), (660, 44)], -0.0128, 0.0128)
 boolean(hood, [win])
-side("SM_Optic_Lens", [(687, 13), (691, 13), (689, 45), (685, 45)], 0.0132, M_NPURP)
+# Open window (no solid lens, so aiming looks through it) with a glowing reticle dot at the
+# window centre on the bore line: u=689, v=29. ZSViewWeapon aims through this point.
+_bm = bmesh.new()
+bmesh.ops.create_uvsphere(_bm, u_segments=12, v_segments=8, radius=0.0007)
+bmesh.ops.translate(_bm, verts=_bm.verts, vec=Vector((X(689), 0.0, Z(29))))
+bm_to_obj(_bm, "SM_Optic_Dot", M_NPURP)
+# Thin lens rim inside the hood (frames the window, leaves the centre clear).
+_rim = side("SM_Optic_LensRim", [(686, 13), (692, 13), (692, 45), (686, 45)], 0.0132, M_NPURP)
+boolean(_rim, [cutter_box("cut_optic_rim", [(680, 16), (700, 16), (700, 42), (680, 42)], -0.0115, 0.0115)])
 side("SM_Optic_Emblem", [(676, 14), (697, 19), (676, 26), (681, 19)], 0.0185, M_GOLD, y0=0.0165)
-side("SM_Optic_TrimGold", [(708, 40), (770, 38), (774, 43), (708, 44)], 0.0172, M_GOLD, 0.0003)
+side("SM_Optic_TrimGold", [(710, 47.6), (772, 47.2), (775, 49.4), (710, 49.8)], 0.0172, M_GOLD, 0.0003)
 cyl_y("SM_Optic_Knob", 740, 47, 5.5 * S, -0.0205, 0.0205, M_BLACK, 24)
 cyl_y("SM_Optic_KnobGold", 740, 47, 3.0 * S, 0.0200, 0.0213, M_GOLD, 16)
 cyl_y("SM_Optic_Clamp", 760, 57, 3.5 * S, -0.0165, 0.0165, M_GOLD, 16)
@@ -566,18 +580,28 @@ line("SM_Grip_SideGold", [(910, 236), (922, 266), (931, 300), (912, 322)], 3, 0.
 plate("SM_Grip_Panel", [(866, 236), (906, 236), (926, 298), (902, 318), (888, 312)], 0.0150, 0.0166, M_BLACK, 0.0006)
 
 # ---------------------------------------------------------------- MAGAZINE
-mag = side("SM_Magazine", [(644, 214), (748, 228), (742, 280), (733, 330), (726, 372), (620, 352), (626, 310),
-                           (634, 265)], 0.0125, M_CARBON, 0.0022, 2)
-win = []
-win.append(cutter_box("cut_magwin_L", [(646, 242), (702, 249), (694, 330), (636, 320)], 0.0100, 0.03))
-win.append(cutter_box("cut_magwin_R", [(646, 242), (702, 249), (694, 330), (636, 320)], -0.03, -0.0100))
-boolean(mag, win)
-for k in range(5):
-    v = 254 + k * 16
-    du = -(v - 250) * 0.12          # follow the mag rake
-    plate("SM_Mag_Round%d" % k, [(644 + du, v - 5), (690 + du, v - 4), (698 + du, v - 1), (698 + du, v + 4),
-                                  (690 + du, v + 6), (650 + du, v + 6), (640 + du, v + 2), (640 + du, v - 2)],
-          0.0098, 0.0106, M_GOLD, 0.0008, segs=2)
+MAG = [(644, 214), (748, 228), (742, 280), (733, 330), (726, 372), (620, 352), (626, 310), (634, 265)]
+# smoked see-through side panels, carbon spines front and back, live rounds visible inside
+plate("SM_Mag_Glass", MAG, 0.0102, 0.0125, M_SMOKE, 0.0012, segs=2)
+side("SM_Mag_SpineFront", [(644, 214), (658, 216), (647, 268), (639, 312), (633, 355), (620, 352), (626, 310),
+                           (634, 265)], 0.0128, M_CARBON, 0.0018, 2)
+side("SM_Mag_SpineRear", [(734, 226), (748, 228), (742, 280), (733, 330), (726, 372), (713, 369), (720, 330),
+                          (728, 280)], 0.0128, M_CARBON, 0.0018, 2)
+for k in range(8):
+    v = 238 + k * 14
+    du = -(v - 214) * 0.17                         # follow the mag rake
+    xf, xr = X(652 + du), X(716 + du)              # front (bullet tip) / rear (case head)
+    L_ = xf - xr
+    yc = 0.0050 if k % 2 == 0 else 0.0044
+    r = 0.0047
+    prof = [(xr, 0.0), (xr, r * 0.92), (xr + 0.0012, r * 0.92), (xr + 0.0016, r), (xr + L_ * 0.62, r),
+            (xr + L_ * 0.70, r * 0.62), (xr + L_ * 0.74, r * 0.55)]
+    lathe("SM_Mag_Case%d" % k, prof + [(xr + L_ * 0.74, 0.0)], 10, M_GOLD, zc=Z(v), yc=yc)
+    lathe("SM_Mag_Tip%d" % k, [(xr + L_ * 0.74, 0.0), (xr + L_ * 0.74, r * 0.55), (xr + L_ * 0.86, r * 0.48),
+                               (xf - 0.0012, r * 0.18), (xf, 0.0)], 10, M_NGOLD, zc=Z(v), yc=yc)
+    lathe("SM_Mag_CaseR%d" % k, prof + [(xr + L_ * 0.74, 0.0)], 10, M_GOLD, zc=Z(v), yc=-yc)
+    lathe("SM_Mag_TipR%d" % k, [(xr + L_ * 0.74, 0.0), (xr + L_ * 0.74, r * 0.55), (xr + L_ * 0.86, r * 0.48),
+                                (xf - 0.0012, r * 0.18), (xf, 0.0)], 10, M_NGOLD, zc=Z(v), yc=-yc)
 side("SM_Mag_BasePlate", [(618, 346), (728, 368), (726, 384), (720, 389), (616, 368), (613, 356)], 0.0145, M_GOLD,
      0.002, 2)
 line("SM_Mag_NeonStrip", [(716, 248), (706, 332)], 6.5, 0.0118, 0.0132, M_NPURP)
@@ -586,6 +610,62 @@ for k in range(4):
     line("SM_Mag_Rib%d" % k, [(630 - (v - 300) * 0.12, v), (726 - (v - 300) * 0.12 - 6, v + 18)], 2.0, 0.0118,
          0.0133, M_BLACK)
 line("SM_Mag_FeedRound", [(652, 222), (738, 232)], 6, -0.006, 0.006, M_GOLD, both=False, bevel=0.002)
+
+
+# ---------------------------------------------------------------- CIRCUIT TRACES (blueprint)
+def trace(name, pts, w, face, mat, dots=True):
+    line(name, pts, w, face - 0.0003, face + 0.0006, mat)
+    if dots:
+        for i, (u, v) in enumerate((pts[0], pts[-1])):
+            for sg in (1, -1):
+                y0, y1 = (face - 0.0003, face + 0.0009) if sg > 0 else (-face - 0.0009, -face + 0.0003)
+                cyl_y("%s_Dot%d%s" % (name, i, "L" if sg > 0 else "R"), u, v, w * 1.5 * S, y0, y1, mat, 16, 0.0002)
+
+
+trace("SM_Trace_HG1", [(362, 96), (372, 86), (414, 86)], 1.6, L2, M_NGOLD)
+trace("SM_Trace_HG2", [(540, 101), (552, 89), (590, 89), (600, 84)], 1.6, L2, M_NPURP)
+trace("SM_Trace_RC1", [(660, 116), (700, 103), (742, 103)], 1.6, L2, M_NPURP)
+trace("SM_Trace_RC2", [(786, 88), (840, 86), (852, 92)], 1.6, L2, M_NGOLD)
+trace("SM_Trace_LO1", [(770, 152), (836, 152), (846, 159), (902, 159), (912, 152), (970, 152)], 1.8, W_LO, M_NGOLD)
+trace("SM_Trace_LO2", [(926, 164), (960, 164), (972, 156)], 1.6, W_LO, M_NPURP)
+trace("SM_Trace_MW", [(648, 186), (690, 192), (700, 200), (738, 204)], 1.8, 0.0235, M_NPURP)
+
+# ---------------------------------------------------------------- ZERO STRIKE text on the name plate
+def text_mesh(name, body, u0, u1, vc, h_px, face, sign):
+    cu = bpy.data.curves.new(name, 'FONT')
+    cu.body = body
+    cu.extrude = 0.00025
+    cu.resolution_u = 2
+    cu.bevel_depth = 0.0
+    cu.align_x, cu.align_y = 'CENTER', 'CENTER'
+    try:
+        cu.font = bpy.data.fonts.load("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+    except Exception:
+        pass
+    ob = bpy.data.objects.new(name, cu)
+    COL.objects.link(ob)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    bpy.data.objects.remove(ob, do_unlink=True)
+    xs = [v.co.x for v in me.vertices]
+    ys = [v.co.y for v in me.vertices]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    sc = min((u1 - u0) * S / w, h_px * S / h)
+    cx, cz = P((u0 + u1) / 2, vc)
+    for v in me.vertices:
+        x, y, z = v.co.x * sc, v.co.y * sc, v.co.z
+        v.co = (cx - sign * x, sign * (face + 0.00025 + z), cz + y)
+    me.materials.append(M_NGOLD)
+    o = bpy.data.objects.new(name, me)
+    COL.objects.link(o)
+    PARTS.append(o)
+    o["gs_mat"] = M_NGOLD.name
+    return o
+
+
+text_mesh("SM_Text_ZeroStrike_L", "ZERO STRIKE", 656, 744, 116.5, 8.0, L4, 1)
+text_mesh("SM_Text_ZeroStrike_R", "ZERO STRIKE", 656, 744, 116.5, 8.0, L4, -1)
 
 # ---------------------------------------------------------------- STOCK
 stock = side("SM_Stock_Body", [(1024, 96), (1036, 88), (1262, 88), (1268, 94), (1268, 162), (1030, 162), (1024, 155)],
