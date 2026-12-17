@@ -93,7 +93,9 @@ void AZSMode::StartOnline(){
   const UZSNet* Net=UZSNet::Get(this);
   // -ZSComp / -ZSFfa on a "?listen" command line pick the online mode without the menu (testing).
   const bool bCmdComp=FParse::Param(FCommandLine::Get(),TEXT("ZSComp")), bCmdFfa=FParse::Param(FCommandLine::Get(),TEXT("ZSFfa"));
-  AZSNetMatch::Create(GetWorld(),bCmdFfa?false:(bCmdComp||(Net?Net->bHostTeams:true)),bCmdComp||(Net&&Net->bHostComp));
+  AZSNetMatch* Made=AZSNetMatch::Create(GetWorld(),bCmdFfa?false:(bCmdComp||(Net?Net->bHostTeams:true)),bCmdComp||(Net&&Net->bHostComp));
+  // -ZSStart skips the lobby (testing).
+  if(Made&&FParse::Param(FCommandLine::Get(),TEXT("ZSStart"))) Made->bLobby=false;
  }
  Play=EZSPlay::Online;
  Warmup=false; Finish=0; Left=0; Clock=0;
