@@ -46,6 +46,9 @@ AZSNetMatch* AZSNetMatch::Create(UWorld* World,bool bTeams){
  return M;
 }
 
+// Bots stand with their pivot on the floor (ZSArena::SentinelStart's height), not a capsule's.
+static FVector BotSpot(const FVector& At){return FVector(At.X,At.Y,ZSArena::SentinelStart(0).Z);}
+
 int32 AZSNetMatch::TeamOf(const AZSSentinel* Bot){return Bot&&Bot->bAlly?1:0;}
 
 FString AZSNetMatch::BotName(const AZSSentinel* Bot){
@@ -140,7 +143,7 @@ void AZSNetMatch::HostTick(float Dt){
     Bot->bNetActive=bWant;
     if(bWant){
      Bot->ResetForRound();
-     Bot->SetActorLocation(SpawnFor(TeamOf(Bot),nullptr)+FVector(0,0,-20));
+     Bot->SetActorLocation(BotSpot(SpawnFor(TeamOf(Bot),nullptr)));
     }else Bot->NetDeactivate();
    }
   };
@@ -159,7 +162,7 @@ void AZSNetMatch::HostTick(float Dt){
    if((DownFor[I]+=Dt)>=BotRespawnSeconds){
     DownFor[I]=0;
     Bot->ResetForRound();
-    Bot->SetActorLocation(SpawnFor(TeamOf(Bot),nullptr)+FVector(0,0,-20));
+    Bot->SetActorLocation(BotSpot(SpawnFor(TeamOf(Bot),nullptr)));
    }
   }else DownFor[I]=0;
   S.Life=Bot->bNetActive?int8(FMath::Clamp(Bot->Life,0,100)):int8(-1);
@@ -174,7 +177,7 @@ void AZSNetMatch::RestartMatch(){
  if(AZSMode* Mode=AZSMode::Find(this)){
   for(int32 I=0;I<Bots.Num();++I) if(AZSSentinel* Bot=BotByIndex(Mode,I)) if(Bot->bNetActive){
    Bot->ResetForRound();
-   Bot->SetActorLocation(SpawnFor(TeamOf(Bot),nullptr)+FVector(0,0,-20));
+   Bot->SetActorLocation(BotSpot(SpawnFor(TeamOf(Bot),nullptr)));
   }
  }
 }

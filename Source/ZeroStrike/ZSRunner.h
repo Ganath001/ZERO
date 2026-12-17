@@ -13,6 +13,7 @@ class UMaterialInterface;
 class UStaticMeshComponent;
 class UZSSplit;
 class UZSScreenFx;
+class ACameraActor;
 
 // The player: look, movement, dash, weapon switching, reloading and shooting.
 // Ground movement physics are in UZSMovement; this class reads keys and drives the camera feel
@@ -149,7 +150,7 @@ private:
  // Click or Space switches who you watch.
  void UpdateSpectate(APlayerController* PC,float Dt);
  void StopSpectate(APlayerController* PC);
- UPROPERTY() TObjectPtr<class ACameraActor> SpecCam;
+ UPROPERTY() TObjectPtr<ACameraActor> SpecCam;
  TWeakObjectPtr<AActor> SpecTarget;
  bool bRemoteLook=false;
  uint8 ShownTeam=255;

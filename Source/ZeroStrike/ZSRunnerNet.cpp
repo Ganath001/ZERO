@@ -270,7 +270,7 @@ void AZSRunner::ServerFire_Implementation(FVector_NetQuantize Start,FVector_NetQ
 
  const int32 Bonus=Match&&Match->bTeams?1:0;  // money only in Teams mode
  if(Bot){
-  const bool bHead=HitPoint.Z>Bot->GetActorLocation().Z+AZSSentinel::HeadHeight;
+  const bool bHead=HitPoint.Z>AZSSentinel::HeadHeight;  // the same test as AZSSentinel::TakeShot
   const bool bDown=Bot->TakeShot(W.Damage,FVector(HitPoint),false,FVector(Dir));
   ClientHitConfirm(bHead,bDown);
   if(bDown){
