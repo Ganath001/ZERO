@@ -110,4 +110,5 @@ numbers -> export FBX.
 
 When the person corrects a model, add the lesson here as one line with a number in it.
 
-- (none yet)
+- 2026-12-17: a Hunyuan3D Gold Striker (30k-tri AI mesh, design painted on as textures) was
+  rejected as "garbage". Never offer a generated mesh as a gun; at most use it as a shape reference.
