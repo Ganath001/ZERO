@@ -38,7 +38,7 @@ namespace ZSWeapons {
   {TEXT("HORNET"),         TEXT("SIDEARM"),  500, false,  7,  55, .40f,  0, 2.8f, 6.f,  58},  // heavy pistol
   {TEXT("WASP"),           TEXT("SMG"),     1600, true,  25,  22, .07f,  1, 1.6f, 4.f,  62},  // accurate on the move
   {TEXT("RANGER"),         TEXT("RIFLE"),   2400, true,  25,  26, .10f,  1, 3.2f, 7.f,  54},
-  {TEXT("AK-9 VERMILLION"),TEXT("RIFLE"),   2900, true,  30,  28, .105f, 1, 3.6f, 7.f,  48},  // the mythic rifle
+  {TEXT("GOLD STRIKER"),   TEXT("RIFLE"),   2900, true,  30,  28, .105f, 1, 3.6f, 7.f,  48},  // the mythic rifle (replaced the AK-9 Vermillion)
   {TEXT("NEEDLE"),         TEXT("SNIPER"),  1100, true,  10,  75, .60f,  2, 5.f, 10.f,  34},  // light bolt sniper
   {TEXT("LONGSHOT"),       TEXT("SNIPER"),  4500, true,   5, 100, .85f,  2, 7.f, 12.f,  22},
  };
