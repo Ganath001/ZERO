@@ -33,9 +33,12 @@ enum class EZSBotRole : uint8_t {
 
 // Difficulty knobs. Skill 0..1 scales reaction time and accuracy.
 struct FZSBotTuning {
- float Skill=.5f;
- float ReactionMin=.30f, ReactionMax=.55f;  // seconds from first sight to first shot, at Skill 0
- float FireMin=.60f, FireMax=1.0f;          // seconds between shots
+ float Skill=.65f;
+ float ReactionMin=.24f, ReactionMax=.45f;  // seconds from first sight to first shot, at Skill 0
+ // Rifle fire in bursts: ShotGap between the rounds of a burst (about the Gold Striker's rate),
+ // then a pause to reset the aim before the next burst.
+ float ShotGap=.11f;
+ float PauseMin=.20f, PauseMax=.42f;
  int RetreatHealth=35;                      // below this a bot under fire looks for cover
  float RetreatCooldown=6;                   // seconds before it will retreat again
  float IntelMemory=12;                      // seconds a callout stays useful
@@ -44,6 +47,19 @@ struct FZSBotTuning {
   float Scale=1.f-.45f*Skill;
   return (ReactionMin+(ReactionMax-ReactionMin)*Roll01)*Scale;
  }
+ // Rounds in the next burst: long sprays up close, taps far away.
+ int Burst(float Dist,float Roll01) const {
+  if(Dist<900) return 4+(int)(Roll01*2.99f);
+  if(Dist<1800) return 3+(int)(Roll01*1.99f);
+  if(Dist<3000) return 2+(int)(Roll01*1.99f);
+  return 1+(int)(Roll01*1.99f);
+ }
+};
+
+// Odds that one bullet hits the head or the body.
+struct FZSShotOdds {
+ float Head=0, Body=0;
+ float Hit() const {return Head+Body;}
 };
 
 // What the bot knows this think. Distances in cm, times in seconds.
@@ -73,8 +89,11 @@ struct FZSBotMind {
  float Score[(int)EZSBotState::Count]={};
  uint32_t Seed=1;
 
- // Targeting. Visible counts how long the player has been in sight without a break.
+ // Targeting. Visible counts how long the target has been in sight without a break.
  float Visible=0, ReactLeft=0, FireWait=0;
+ int BurstLeft=0;     // rounds left in the current burst
+ int ShotInBurst=0;   // index in its burst of the shot TryFire just allowed (recoil climbs with it)
+ bool AimHead=true;   // this burst aims at the head (else the chest)
 
  float Rand(){Seed=Seed*1664525u+1013904223u;return (Seed>>8)*(1.f/16777216.f);}
  void Reset(EZSBotRole InRole,uint32_t InSeed){
@@ -85,14 +104,15 @@ struct FZSBotMind {
  }
 
  // Ticks timers and targeting every frame.
- void Tick(float Dt,bool SeesPlayer){
+ // ReactExtra: added to a fresh sighting's reaction time (seen out of the corner of its eye).
+ void Tick(float Dt,bool SeesPlayer,float ReactExtra=0){
   StateTime+=Dt; SinceRetreat+=Dt; SinceHurt+=Dt;
   FireWait=std::max(0.f,FireWait-Dt);
   if(SearchLeft>0) SearchLeft=std::max(0.f,SearchLeft-Dt);
   if(SeesPlayer){
-   if(Visible<=0) ReactLeft=Tune.Reaction(Rand());  // fresh sighting: react first
+   if(Visible<=0) ReactLeft=Tune.Reaction(Rand())+ReactExtra;  // fresh sighting: react first
    Visible+=Dt; ReactLeft=std::max(0.f,ReactLeft-Dt);
-  }else Visible=0;
+  }else{Visible=0; BurstLeft=0;}
  }
 
  // Scores each behaviour and switches to the best. Returns true when the state changed.
@@ -137,23 +157,52 @@ struct FZSBotMind {
  // Call on arriving at an investigate spot: look around for a few seconds.
  void BeginSearch(){SearchLeft=2.f+Rand()*1.5f;}
 
- // True when the bot may take a shot this frame. Starts the cooldown.
- bool TryFire(){
+ // True when the bot may take a shot this frame (Dist to the target in cm picks the burst
+ // length). Sets ShotInBurst and the wait for the next round or the next burst.
+ bool TryFire(float Dist=1000){
   if(Visible<=0||ReactLeft>0||FireWait>0) return false;
-  FireWait=Tune.FireMin+(Tune.FireMax-Tune.FireMin)*Rand();
+  if(BurstLeft<=0){
+   BurstLeft=Tune.Burst(Dist,Rand()); ShotInBurst=0;
+   AimHead=Rand()<.35f+.55f*std::clamp(Tune.Skill,0.f,1.f);
+  }else ShotInBurst++;
+  BurstLeft--;
+  const float Lazy=(1.f-std::clamp(Tune.Skill,0.f,1.f))*.15f;
+  FireWait=BurstLeft>0?Tune.ShotGap:Tune.PauseMin+Lazy+(Tune.PauseMax-Tune.PauseMin)*Rand();
   return true;
  }
+ // About to shoot or mid-burst: stand still (counter-strafe) so the shots land.
+ bool Settling() const {return Visible>0&&(BurstLeft>0||(FireWait<.15f&&ReactLeft<.15f));}
 
- // Chance that one shot hits. Distance in cm, speeds in cm/s, AimTime in seconds on target.
+ // Aim error model. The bot's aim is off by an angle that starts wide on a fresh sighting and
+ // settles over about a quarter of a second, plus lag on a moving target, its own movement,
+ // recoil climbing through a burst, and a flinch when it has just been hit. Bullets land in a
+ // 2D normal spread of that angle round the aim point, so the odds of hitting a head (10 cm)
+ // or a torso (about 24 cm) follow from the spread at that range (Rayleigh distribution).
+ // Distance in cm, speeds in cm/s, AimTime in seconds on target.
+ static float AimError(float Dist,float TargetSpeed,float OwnSpeed,float AimTime,float Skill,bool Flinching,int BurstShot){
+  const float Sk=std::clamp(Skill,0.f,1.f);
+  const float Settled=1.1f-.75f*Sk, First=5.5f-2.5f*Sk;  // degrees
+  float Err=Settled+(First-Settled)*std::exp(-std::max(0.f,AimTime)/.28f);
+  Err+=std::atan(TargetSpeed*.045f*(1.f-.5f*Sk)/std::max(Dist,100.f))*57.2958f;  // tracking lag
+  Err+=2.2f*std::clamp(OwnSpeed/250.f,0.f,1.f);                                  // running and gunning
+  Err+=.28f*(1.f-.4f*Sk)*(float)std::max(0,BurstShot);                            // recoil
+  if(Flinching) Err*=1.6f;
+  return Err;
+ }
+ static FZSShotOdds ShotOdds(float Dist,float TargetSpeed,float OwnSpeed,float AimTime,float Skill,bool Flinching,int BurstShot,bool HeadAim){
+  const float Deg=AimError(Dist,TargetSpeed,OwnSpeed,AimTime,Skill,Flinching,BurstShot);
+  const float Sigma=std::max(Dist,50.f)*std::tan(Deg/57.2958f);
+  auto Within=[&](float R){return 1.f-std::exp(-R*R/(2*Sigma*Sigma));};
+  FZSShotOdds O;
+  if(HeadAim){O.Head=Within(10); O.Body=.75f*(Within(38)-O.Head);}  // misses over the shoulders mostly go wide
+  else{O.Body=Within(24); O.Head=.08f*(Within(45)-O.Body);}
+  const float T=O.Hit();
+  if(T>.97f){O.Head*=.97f/T; O.Body*=.97f/T;}
+  return O;
+ }
+ // Chance that one shot hits anywhere (head aim, first round of a burst).
  static float HitChance(float Dist,float TargetSpeed,float OwnSpeed,float AimTime,float Skill,bool Flinching){
-  float Range=std::clamp(Dist/2500.f,0.f,1.f);
-  float P=.88f-.50f*Range;                                       // 88% point blank, 38% at 25 m
-  P*=std::min(1.f,.55f+AimTime/1.4f);                             // settles over ~0.6 s
-  P*=1.f-.40f*std::clamp(TargetSpeed/650.f,0.f,1.f);              // moving targets are harder
-  P*=1.f-.45f*std::clamp(OwnSpeed/250.f,0.f,1.f);                 // running and gunning is worse
-  P*=.70f+.45f*std::clamp(Skill,0.f,1.f);
-  if(Flinching) P*=.6f;
-  return std::clamp(P,.03f,.95f);
+  return std::clamp(ShotOdds(Dist,TargetSpeed,OwnSpeed,AimTime,Skill,Flinching,0,true).Hit(),.03f,.95f);
  }
  bool RollHit(float Chance){return Rand()<Chance;}
 };

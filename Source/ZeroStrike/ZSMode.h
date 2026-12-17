@@ -3,6 +3,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "ZSEconomy.h"
 #include "ZSBomb.h"
+#include "ZSImpact.h"
 #include "ZSMode.generated.h"
 
 class AZSRunner;
@@ -14,7 +15,8 @@ class UPointLightComponent;
 enum class EZSEnd : uint8 {None, Eliminated, Detonated, Defused, Died, TimeUp};
 
 // What the player picked in the main menu. None until the first pick.
-enum class EZSPlay : uint8 {None, Competitive, FreeRoam, Range};
+// Online: a networked free-for-all with friends (ZSNet.h): no bots, respawns, kill count.
+enum class EZSPlay : uint8 {None, Competitive, FreeRoam, Range, Online};
 
 // Match rules: the main menu and its modes, the round clock, win and loss, RP rating, and
 // round resets. Competitive is a match to 7 round wins with money (FZSEconomy): each round opens
@@ -26,14 +28,23 @@ class AZSMode : public AGameModeBase {
  GENERATED_BODY()
 public:
  AZSMode();
+ // The match rules on this machine. On the host (and offline) that's the real game mode; a
+ // guest in an online game has no game mode, so it gets a local copy that builds the level and
+ // drives the menu and HUD there (it never decides anything for other players).
+ static AZSMode* Find(const UObject* Ctx);
+ // Skips the game-state setup for that local copy on a guest.
+ virtual void PreInitializeComponents() override;
  virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
  virtual void Tick(float DeltaSeconds) override;
 
  // Called once by the player on spawn: builds the level, loads RP, and resets.
  void BeginSession(AZSRunner* InPlayer);
+ // Builds the level on this machine, once (also called early online, before you have a body).
+ void BuildWorld();
  // Leaves practice and starts the first real round.
  void StartMatch();
  void ResetRound();
+ FZSImpact Impact;
  void OnSentinelDown();
 
  // Main menu. The game opens on it; Esc (or M, for the editor) opens it again mid-game,
@@ -50,7 +61,8 @@ public:
  // Competitive buy phase: the player waits behind the barrier and can shop.
  bool InBuyPhase() const {return Play==EZSPlay::Competitive&&!Warmup&&Finish<=0&&Econ.Buy>0;}
  // Free Roam and the Range let you try every gun for free, any time.
- bool FreeShop() const {return Play==EZSPlay::FreeRoam||Play==EZSPlay::Range;}
+ bool FreeShop() const {return Play==EZSPlay::FreeRoam||Play==EZSPlay::Range||Play==EZSPlay::Online;}
+ bool IsOnline() const {return Play==EZSPlay::Online;}
  bool CanBuy() const {return !bMenuOpen&&(InBuyPhase()||FreeShop());}
 
  // Buy menu (ZSBuyMenu.h), B to open. Item ids: ZSWeapons::Price / ItemName.
@@ -79,6 +91,8 @@ public:
  // carries the bomb on a site).
  void NoteDefusing(AZSSentinel* Bot);
  void NoteBotPlanting(AZSSentinel* Bot);
+ // Called every frame by one of the player's teammates defusing the sentinels' bomb.
+ void NoteAllyDefusing(AZSSentinel* Ally);
  bool IsDefusing() const;
  bool IsPlayerDefusing() const {return IsDefusing()&&bPlayerDefusing;}
  bool PlayerCarries() const {return Bomb.State==EZSBomb::Carried&&Bomb.Carrier<0&&PlayerAttacks();}
@@ -94,6 +108,8 @@ public:
 
  UPROPERTY() TObjectPtr<AZSRunner> Player;
  UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Sentinels;
+ // The player's teammates (Competitive only; zs.ai.Allies sets how many play, 0 for none).
+ UPROPERTY() TArray<TObjectPtr<AZSSentinel>> Allies;
  // Invisible walls along the spawn barriers, solid only during the buy phase.
  UPROPERTY() TArray<TObjectPtr<AActor>> BarrierWalls;
 
@@ -140,4 +156,6 @@ private:
  void PlaceForMode();
  void BuildBarrierWalls();
  void SetBarrier(bool bUp);
+ void StartOnline();
+ bool bBuilt=false;
 };

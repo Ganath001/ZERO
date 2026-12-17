@@ -48,6 +48,7 @@ public:
 
  // Weapon this model belongs to (id in ZSWeapons::List): the Gold Striker (formerly the AK-9 Vermillion).
  int32 WeaponSlot=4;
+ USceneComponent* GlovePivot() const {return Pivot.Get();}
 
  // Gold Striker (Tools/GoldStriker/README.md); the old Vermillion is the fallback if it is not imported yet.
  static constexpr const TCHAR* MeshPath=TEXT("/Game/Weapons/GoldStriker/SM_GoldStriker.SM_GoldStriker");

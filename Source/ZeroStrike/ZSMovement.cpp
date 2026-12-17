@@ -1,5 +1,43 @@
 #include "ZSMovement.h"
 #include "HAL/IConsoleManager.h"
+#include "ZSRunner.h"
+
+namespace {
+// One saved client move, plus the walk / aim keys.
+class FSavedMove_ZS : public FSavedMove_Character {
+public:
+ typedef FSavedMove_Character Super;
+ uint8 bWalk:1;
+ uint8 bAim:1;
+ FSavedMove_ZS():bWalk(0),bAim(0){}
+ virtual void Clear() override {Super::Clear(); bWalk=bAim=0;}
+ virtual uint8 GetCompressedFlags() const override {
+  uint8 F=Super::GetCompressedFlags();
+  if(bWalk) F|=FLAG_Custom_0;
+  if(bAim) F|=FLAG_Custom_1;
+  return F;
+ }
+ virtual bool CanCombineWith(const FSavedMovePtr& NewMove,ACharacter* C,float MaxDelta) const override {
+  const FSavedMove_ZS* N=static_cast<const FSavedMove_ZS*>(NewMove.Get());
+  if(N->bWalk!=bWalk||N->bAim!=bAim) return false;
+  return Super::CanCombineWith(NewMove,C,MaxDelta);
+ }
+ virtual void SetMoveFor(ACharacter* C,float Dt,FVector const& Accel,FNetworkPredictionData_Client_Character& Data) override {
+  Super::SetMoveFor(C,Dt,Accel,Data);
+  if(const UZSMovement* M=Cast<UZSMovement>(C->GetCharacterMovement())){bWalk=M->bWantsWalk; bAim=M->bWantsAim;}
+ }
+ virtual void PrepMoveFor(ACharacter* C) override {
+  Super::PrepMoveFor(C);
+  if(UZSMovement* M=Cast<UZSMovement>(C->GetCharacterMovement())){M->bWantsWalk=bWalk; M->bWantsAim=bAim;}
+ }
+};
+
+class FNetworkPredictionData_Client_ZS : public FNetworkPredictionData_Client_Character {
+public:
+ explicit FNetworkPredictionData_Client_ZS(const UCharacterMovementComponent& M):FNetworkPredictionData_Client_Character(M){}
+ virtual FSavedMovePtr AllocateNewMove() override {return FSavedMovePtr(new FSavedMove_ZS());}
+};
+}
 
 // Ground response is tuned independently of camera easing.
 static TAutoConsoleVariable<float> CVarFriction(TEXT("zs.move.Friction"),10.5f,
@@ -49,4 +87,27 @@ void UZSMovement::CalcVelocity(float Dt,float Friction,bool bFluid,float Braking
   }
  }
  Velocity.X=V.X; Velocity.Y=V.Y;
+}
+
+void UZSMovement::UpdateFromCompressedFlags(uint8 Flags){
+ Super::UpdateFromCompressedFlags(Flags);
+ bWantsWalk=(Flags&FSavedMove_Character::FLAG_Custom_0)!=0;
+ bWantsAim=(Flags&FSavedMove_Character::FLAG_Custom_1)!=0;
+}
+
+// Runs before every move, on your machine and (online) on the host replaying it, so both work
+// out the same top speed.
+void UZSMovement::UpdateCharacterStateBeforeMovement(float DeltaSeconds){
+ Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+ const float Aim=bWantsAim?AZSRunner::AimSpeedScale:1.f;
+ MaxWalkSpeed=(bWantsWalk?AZSRunner::WalkSpeed:AZSRunner::RunSpeed)*Aim;
+ MaxWalkSpeedCrouched=AZSRunner::CrouchSpeed*Aim;
+}
+
+FNetworkPredictionData_Client* UZSMovement::GetPredictionData_Client() const {
+ if(!ClientPredictionData){
+  UZSMovement* Self=const_cast<UZSMovement*>(this);
+  Self->ClientPredictionData=new FNetworkPredictionData_Client_ZS(*this);
+ }
+ return ClientPredictionData;
 }

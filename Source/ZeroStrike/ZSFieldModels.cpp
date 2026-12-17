@@ -42,6 +42,7 @@ bool AZSRunner::BuildFieldModels(){
  }
  PlaceholderGuns.SetNum(Art.Num());
  for(int32 Id=0;Id<Art.Num();++Id){
+  if(ViewWeapon&&Id==ZSWeapons::Vermillion)continue;
   const bool Side=!ZSWeapons::List[Id].Primary;
   auto* Pivot=NewObject<USceneComponent>(this);
   AddInstanceComponent(Pivot);Pivot->SetupAttachment(Hands);

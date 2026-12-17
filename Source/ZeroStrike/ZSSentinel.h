@@ -26,11 +26,14 @@ public:
  // Called when this bot fires (basic AI below and ZSTactics), to play the fire animation.
  void OnFired();
 
- int32 Index=0;     // 0..SentinelCount-1, sets start spot and timing
+ int32 Index=0;     // 0..SentinelCount-1, sets start spot and timing (teammates: SentinelCount and up)
  int32 Life=100;
  float Attack=0;    // seconds until it may fire again
+ // A teammate of the player (AZSMode::Allies), not an enemy: the player's shots pass it by
+ // without harm, the sentinels shoot at it, and it fights them. Advanced AI only (ZSTactics).
+ bool bAlly=false;
 
- static constexpr int32 ShotDamage=5;
+ static constexpr int32 ShotDamage=5;     // basic AI (zs.ai.Advanced 0) only; ZSTactics uses zs.ai.Damage
  static constexpr float HeadHeight=135;   // cm; hits above this count double
  static constexpr float SightRange=2200;  // cm
  static constexpr float DarkSight=600;    // cm; sight range at a player standing in the dark

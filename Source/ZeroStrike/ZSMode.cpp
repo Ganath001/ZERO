@@ -18,7 +18,10 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ZSNet.h"
+#include "Kismet/GameplayStatics.h"
 
 AZSMode::AZSMode(){
  PrimaryActorTick.bCanEverTick=true;
@@ -29,21 +32,75 @@ AZSMode::AZSMode(){
 void AZSMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage){
  Super::InitGame(MapName,Options,ErrorMessage);
  GetWorld()->SpawnActor<APlayerStart>(ZSArena::PlayerStart,FRotator::ZeroRotator);
+ // Hosting an online game: more starts around the map, so friends joining don't all appear on
+ // the same spot (the engine picks a free one at random).
+ if(UGameplayStatics::HasOption(Options,TEXT("listen"))){
+  GetWorld()->SpawnActor<APlayerStart>(DefenderSpawn(),FRotator::ZeroRotator);
+  for(int32 I=0;I<ZSArena::SentinelCount;++I)
+   GetWorld()->SpawnActor<APlayerStart>(ZSArena::SentinelStart(I)+FVector(0,0,20),FRotator::ZeroRotator);
+ }
 }
 
-void AZSMode::BeginSession(AZSRunner* InPlayer){
- Player=InPlayer;
- ZSArena::Build(GetWorld(),Sentinels);
+AZSMode* AZSMode::Find(const UObject* Ctx){
+ UWorld* W=Ctx?Ctx->GetWorld():nullptr;
+ if(!W) return nullptr;
+ if(AZSMode* M=W->GetAuthGameMode<AZSMode>()) return M;
+ if(W->GetNetMode()!=NM_Client) return nullptr;
+ for(TActorIterator<AZSMode> It(W);It;++It) return *It;
+ // Guest in an online game: make the local copy once.
+ FActorSpawnParameters P;
+ P.ObjectFlags|=RF_Transient;
+ P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ return W->SpawnActor<AZSMode>(AZSMode::StaticClass(),FTransform::Identity,P);
+}
+
+void AZSMode::PreInitializeComponents(){
+ // A game mode normally spawns the game state here. A guest already has the host's (it
+ // replicates), so the local copy must not make a second one.
+ if(GetWorld()&&GetWorld()->GetNetMode()==NM_Client){AActor::PreInitializeComponents(); return;}
+ Super::PreInitializeComponents();
+}
+
+// Called by the player on this machine (AZSRunner::Tick, once it knows it is the one you
+// control). Online, every machine builds the same level for itself: it isn't replicated.
+void AZSMode::BuildWorld(){
+ if(bBuilt) return;
+ bBuilt=true;
+ ZSArena::Build(GetWorld(),Sentinels,&Allies);
  ZSRange::Build(GetWorld());
  BuildBarrierWalls();
  BuildBomb();
  GConfig->GetInt(TEXT("ZeroStrike"),TEXT("Rating"),RP,GGameUserSettingsIni);
+}
+
+void AZSMode::BeginSession(AZSRunner* InPlayer){
+ Player=InPlayer;
+ BuildWorld();
+ if(UZSNet::IsOnline(this)){StartOnline(); return;}
  ResetRound();
  ZSCapture::Begin(this);  // -ZSPlay / -ZSShots command-line options (ZSCapture.h)
 }
 
+// Online free-for-all: the bots aren't part of it (they only exist on one machine), the spawn
+// barriers stay open, and everyone starts with the rifle. Respawns are the host's job
+// (AZSRunner::ServerTick).
+void AZSMode::StartOnline(){
+ for(AZSSentinel* Bot:Sentinels) if(Bot) Bot->Destroy();
+ for(AZSSentinel* Bot:Allies) if(Bot) Bot->Destroy();
+ Sentinels.Reset(); Allies.Reset();
+ Play=EZSPlay::Online;
+ Warmup=false; Finish=0; Left=0; Clock=0;
+ bMenuOpen=false; ModeAge=0;
+ CloseBuy();
+ Econ.NewMatch();
+ SetBarrier(false);
+ if(BombActor) BombActor->SetActorHiddenInGame(true);
+ if(Player) Player->SetLoadout(true);
+}
+
 void AZSMode::StartMatch(){
  Warmup=false;
+ Impact=FZSImpact{};
  Econ.NewMatch();
  if(Player) Player->SetLoadout(false);
  ResetRound();
@@ -60,13 +117,16 @@ void AZSMode::CloseMenu(){
 }
 
 void AZSMode::ChooseMode(EZSPlay NewPlay){
- if(NewPlay==EZSPlay::None) return;
+ if(NewPlay==EZSPlay::None||NewPlay==EZSPlay::Online) return;
+ // Picking a solo mode during an online game leaves it first (back to a solo game).
+ if(UZSNet::IsOnline(this)){if(UZSNet* Net=UZSNet::Get(this)) Net->Leave(); return;}
  Play=NewPlay;
  Warmup=false;
  bMenuOpen=false; ModeAge=0;
  RangeKills=0;
  RoamReset=0; for(float& R:Respawn) R=0;
  CloseBuy();
+ Impact=FZSImpact{};
  Econ.NewMatch();
  if(Player){
   Player->Spawn=Play==EZSPlay::Range?ZSRange::PlayerSpot:ZSArena::PlayerStart;
@@ -79,15 +139,17 @@ void AZSMode::ChooseMode(EZSPlay NewPlay){
 void AZSMode::ResetRound(){
  // Competitive: count the round first, so this round's side (halftime after 6) is known.
  const bool bScored=Play==EZSPlay::Competitive&&!Warmup;
- if(bScored) Econ.BeginRound();
+ if(bScored){Econ.BeginRound();Impact.Begin();}
  if(Player&&Play==EZSPlay::Competitive){
   if(bScored&&Econ.Halftime()) Player->SetLoadout(false);  // halftime: back to pistols
   Player->Spawn=PlayerAttacks()?ZSArena::PlayerStart:DefenderSpawn();
  }
  if(Player) Player->ResetForRound();
  for(AZSSentinel* Bot:Sentinels) Bot->ResetForRound();
+ for(AZSSentinel* Bot:Allies) if(Bot) Bot->ResetForRound();
  Left=Sentinels.Num(); Clock=RoundSeconds; Finish=0; Attempts=Contacts=0;
  PlaceForMode();
+ if(bScored)for(const auto& Mate:Allies)if(Mate&&FZSImpact::Valid(Mate->Index+1))Impact.Alive[Mate->Index+1]=!Mate->IsDown();
  // The bomb: the player carries it when attacking, otherwise a random sentinel does and the
  // sentinels go for a random site.
  Bomb.Reset(PlayerAttacks()||!Sentinels.Num()?-1:FMath::RandRange(0,Sentinels.Num()-1));
@@ -172,6 +234,7 @@ bool AZSMode::Purchase(int32 Item){
 }
 
 bool AZSMode::CanSentinelsAct() const {
+ if(Play==EZSPlay::Online) return false;
  return IsRoundLive()||(Play==EZSPlay::FreeRoam&&!bMenuOpen&&!bBuyOpen&&Player&&Player->HP>0);
 }
 
@@ -196,6 +259,29 @@ void AZSMode::PlaceForMode(){
   }
  }
  if(Play==EZSPlay::FreeRoam) Left=Sentinels.IsValidIndex(0)&&Sentinels[0]?1:0;
+
+ // Teammates: Competitive only, in the spawn room beside the player (four corners of the room,
+ // the player in the middle). The defender room is the attacker room turned round.
+ static constexpr ZSStillpointLayout::FPx Corner[]={{-28,-40},{27,-40},{-28,30},{27,30}};
+ const bool bAtk=PlayerAttacks();
+ const ZSStillpointLayout::FPx Home=bAtk?ZSStillpointLayout::SpawnAttack:ZSStillpointLayout::SpawnDefend;
+ const IConsoleVariable* AllyVar=IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ai.Allies"));  // ZSTactics.cpp
+ const int32 Playing=FMath::Clamp(AllyVar?AllyVar->GetInt():4,0,Allies.Num());
+ for(int32 I=0;I<Allies.Num();++I){
+  AZSSentinel* Bot=Allies[I];
+  if(!Bot) continue;
+  if(Play!=EZSPlay::Competitive||I>=Playing){
+   Bot->Life=0;
+   Bot->SetActorEnableCollision(false);
+   Bot->GetRootComponent()->SetVisibility(false,true);
+   continue;
+  }
+  const ZSStillpointLayout::FPx C=Corner[I%UE_ARRAY_COUNT(Corner)];
+  const ZSStillpointLayout::FPx At=bAtk?ZSStillpointLayout::FPx{Home.X+C.X,Home.Y+C.Y}:ZSStillpointLayout::FPx{Home.X-C.X,Home.Y-C.Y};
+  float X,Y; FZSBomb::PxToWorld(At,X,Y);
+  Bot->SetActorLocation(FVector(X,Y,Bot->GetActorLocation().Z));
+  Bot->SetActorRotation(FRotator::ZeroRotator);
+ }
 }
 
 void AZSMode::OnSentinelDown(){
@@ -210,6 +296,7 @@ void AZSMode::Tick(float Dt){
  ZSCapture::Tick(this,Dt);
  MenuAge+=Dt; ModeAge+=Dt; BuyAge+=Dt;
  TickBomb(Dt);  // beep light and blast flash, also on the result screen
+ if(Play==EZSPlay::Online) return;  // online: nothing pauses, and players respawn themselves
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam){
   if(Player->HP<=0){
@@ -266,7 +353,7 @@ void AZSMode::Tick(float Dt){
   const bool bDefusing=IsDefusing();
   if(bDefusing&&!bWasDefusing&&bAttack) ZSAudio::DefuseStart(this);  // you hear them start
   bWasDefusing=bDefusing;
-  if(Bomb.TickDefuse(Dt,bDefusing)){ZSAudio::BombDefused(this); EndRound(!bAttack,EZSEnd::Defused); return;}
+  if(Bomb.TickDefuse(Dt,bDefusing)){Impact.Objective(bPlayerDefusing?0:(Defuser?Defuser->Index+1:-1),true);ZSAudio::BombDefused(this); EndRound(!bAttack,EZSEnd::Defused); return;}
   if((BeepIn-=Dt)<=0){BeepIn=Bomb.BeepInterval(); Blink=1; ZSAudio::BombBeep(this,BombLocation());}
   if(Bomb.TickFuse(Dt)){Detonate(); EndRound(bAttack,EZSEnd::Detonated); return;}
  }
@@ -284,6 +371,7 @@ void AZSMode::EndRound(bool bWon,EZSEnd Why){
  Finish=ResultSeconds;
  LastEnd=Why;
  if(Play==EZSPlay::Competitive){
+  Impact.Finish(bWon);
   Econ.EndRound(bWon);
   if(Player&&Player->HP<=0) Player->LoseLoadout();  // dead: bought guns and shield are lost
  }
@@ -355,6 +443,7 @@ FVector AZSMode::FloorUnder(const FVector& At) const {
 }
 
 void AZSMode::OnPlanted(bool bByPlayer){
+ Impact.Objective(bByPlayer?0:Bomb.Carrier+1,false);
  if(bByPlayer) Econ.OnPlant();  // the plant bonus goes to your side only
  ZSAudio::BombPlanted(this);
  BeepIn=.6f;
@@ -440,6 +529,13 @@ void AZSMode::NoteBotPlanting(AZSSentinel* Bot){
   PlantSeenAt=GetWorld()->GetTimeSeconds();
 }
 
+void AZSMode::NoteAllyDefusing(AZSSentinel* Ally){
+ if(!Ally||!Ally->bAlly||Ally->IsDown()||!Bomb.IsPlanted()||PlayerAttacks()) return;
+ if(FVector::Dist2D(Ally->GetActorLocation(),BombLocation())>FZSBomb::DefuseReach) return;
+ Defuser=Ally; bPlayerDefusing=false;
+ DefuseSeenAt=GetWorld()->GetTimeSeconds();
+}
+
 bool AZSMode::IsDefusing() const {
  if(!Bomb.IsPlanted()||GetWorld()->GetTimeSeconds()-DefuseSeenAt>=.15) return false;
  return bPlayerDefusing?(Player&&Player->HP>0):(Defuser&&!Defuser->IsDown());
@@ -470,8 +566,11 @@ void AZSMode::Detonate(){
   for(UStaticMeshComponent* C:Parts) C->SetVisibility(false);
   BombActor->SetActorHiddenInGame(false);
  }
- if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius) Player->HP=0;
+ if(Player&&FVector::Dist(Player->GetActorLocation(),At)<FZSBomb::BlastRadius){Player->HP=0;Impact.Hit(-1,0,true);}
  for(AZSSentinel* Bot:Sentinels)
   if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
-   Bot->TakeShot(1000,Bot->GetActorLocation(),false);
+   if(Bot->TakeShot(1000,Bot->GetActorLocation(),false)) Impact.Hit(-1,Bot->Index+1,true);
+ for(AZSSentinel* Bot:Allies)
+  if(Bot&&!Bot->IsDown()&&FVector::Dist(Bot->GetActorLocation(),At)<FZSBomb::BlastRadius)
+   if(Bot->TakeShot(1000,Bot->GetActorLocation(),false)) Impact.Hit(-1,Bot->Index+1,true);
 }

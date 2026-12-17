@@ -4,6 +4,16 @@ What Claude has changed in Zero Strike, so Pooja (ChatGPT/Codex) and ganath can 
 
 **Claude owns:** the Stillpoint map, environment look, lighting events, advanced bot AI and navigation (see ganath's split of responsibilities). **Pooja owns:** movement, combat, economy and buy phase, rounds and scoring, objective logic, settings, the Windows playtest and build troubleshooting. Claude doesn't edit `ZSRunner`, `ZSMode`, `ZSHud`, `ZSDrill.h`, `ZSWeapons.h` or `Playtest/` without coordinating.
 
+## 2026-12-17: Smarter, deadlier bots and AI teammates
+
+Branch `claude/project-thread-joqp1h`. **Not compiled or played yet.** Aim and burst rules checked with g++ (`Tests/AI`).
+
+- Bot guns: bullets did 5 damage, one shot a second. Now rifle bursts (0.11 s apart, 1-6 rounds by range, short pause), 27 body / 81 head (`zs.ai.Damage`, `zs.ai.HeadMul`), skill 0.65 (`zs.ai.Skill`).
+- Aim error model (`ZSBrain.h` `ShotOdds`): aim starts wide and settles in ~0.3 s, lags moving targets, worse while moving, recoil climbs in a burst, flinch when hit; head or chest aim; odds from the spread at that range. Bots only fire once turned to face the target and stop dead for each burst.
+- Awareness: sight 60 m (was 30), 70 degree half cone with slower reaction at the edges, chest checked when the head is hidden, gunshots heard 60 m, running 20 m, callouts after 0.15 s, snap turn toward where a hit came from.
+- Attackers stuck in spawn (after halftime): escorts now push the site with the carrier, bots never block each other, a bot with no path heads straight for its goal, and a jammed bot steps through what it's caught on. Bot run speed 500 (was 330).
+- Teammates: 4 bots on your side (`zs.ai.Allies` 0-4), Competitive only, in your spawn room. Attacking they follow you and cover the angles beside you; defending two hold each site; they guard your plant and retake/defuse theirs. Sentinels see and shoot them; no friendly fire. Teal diamond over their heads and teal minimap dots. Round still ends when you die.
+
 ## 2026-12-16: High-end VFX and physics
 
 Branch `claude/project-thread-4ton51`. **Not compiled or played yet.** Rules checked with g++ (`Tests/Vfx`).
@@ -262,3 +272,16 @@ Branch `claude/project-thread-ko0l5l`. **Not compiled or played yet.** Rules tes
 
 ### Needs from a real build
 - Compile; check body 2 copies the look correctly (player body comes from the legs mesh, bots from their soldier mesh), throw arc feel (`ThrowSpeed`/`ThrowLift` in ZSSplit.cpp), warp FX strength, and that bots' swaps look sensible.
+
+## 2026-12-17: Online multiplayer, first version (free-for-all)
+
+Branch `claude/project-thread-s1vp5x`, built on PR 37 (`claude/project-thread-joqp1h`). **Not compiled or played yet.**
+See `docs/MULTIPLAYER.md`. Steam app 480 sessions (LAN fallback), HOST / JOIN FRIEND / LEAVE in the menu,
+listen server, free-for-all with respawns, host-checked hits, synced walk/aim/dash, online HUD (score strip,
+Tab scoreboard, kill feed). Also: HUD drawn at 82% size (person found it too big).
+
+### Needs from a real build
+- Compile (new plugins: OnlineSubsystemSteam, SteamSockets). Test two copies on one PC first with LAN
+  (`-nosteam` or Steam closed), then with Steam on two PCs.
+- Watch for: the guest's local `AZSMode` copy (`AZSMode::Find`, `PreInitializeComponents`), remote bodies
+  showing (needs the mannequin; else a red cylinder stand-in), correction jitter on dash.
