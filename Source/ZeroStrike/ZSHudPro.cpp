@@ -1044,10 +1044,16 @@ void AZSHudPro::DrawCrosshair(const FView& V){
  const float Gap=FMath::RoundToFloat(ReadAimGap()*S+(ReadAimDynamic()?Bloom:0.f)), Len=FMath::Max(1.f,FMath::RoundToFloat(ReadAimLength()*S)), T=FMath::Max(2.f,FMath::RoundToFloat(2*S)), O=1;
  const FLinearColor Out(0,0,0,.7f);
  auto Bar=[&](float BX,float BY,float BW,float BH){if(ReadAimOutline()) DrawRect(Out,BX-O,BY-O,BW+2*O,BH+2*O); DrawRect(C,BX,BY,BW,BH);};
- // Aiming down the Gold Striker's red dot: the optic's own dot is the reticle, so no crosshair.
+ // Aiming down sights (any gun): the crosshair lines give way to a single glowing centre dot,
+ // the red dot (purple on the Gold Striker, like its optic) that marks where the shot goes.
  const APlayerController* PC=GetOwningPlayerController();
- const bool bOpticAds=V.Slot==4&&PC&&PC->IsInputKeyDown(EKeys::RightMouseButton);
- if(!bOpticAds){
+ const bool bAds=PC&&PC->IsInputKeyDown(EKeys::RightMouseButton)&&V.Loading<=0;
+ if(bAds){
+  const FLinearColor DotC=V.Slot==4?FLinearColor(.85f,.35f,1.f,1):FLinearColor(1,.18f,.15f,1);
+  const float R=FMath::Max(2.f,2.4f*S);
+  Ring(X,Y,0,R+1.2f*S,0,1,FLinearColor(0,0,0,.55f),16);   // dark outline keeps it visible on bright walls
+  Ring(X,Y,0,R,0,1,DotC,16);
+ }else{
   Bar(X-Gap-Len,Y-T/2,Len,T); Bar(X+Gap,Y-T/2,Len,T);
   Bar(X-T/2,Y-Gap-Len,T,Len); Bar(X-T/2,Y+Gap,T,Len);
   if(ReadAimDot()) Bar(X-T/2,Y-T/2,T,T);  // centre dot
