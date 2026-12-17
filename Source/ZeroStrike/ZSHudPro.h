@@ -143,4 +143,5 @@ private:
   // index into ZSStillpointLayout::Breakers within reach, or -1
  int32 RoundNumber=0; bool LastWon=false; int32 ResultKills=0;
  float FpsTime=0; int32 FpsFrames=0; float FpsShown=0, MsShown=0;  // FPS counter, averaged over half a second
+ float GameMsSum=0, DrawMsSum=0, GpuMsSum=0, GameMs=0, DrawMs=0, GpuMs=0;  // where the frame goes (same window)
 };

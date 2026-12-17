@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "ZSRender.generated.h"
 
@@ -38,6 +39,7 @@ class UZSGraphics : public UGameInstanceSubsystem {
  GENERATED_BODY()
 public:
  virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+ virtual void Deinitialize() override;
 
  // Low..Ultra set every engine scalability group to that level. Custom keeps the groups as
  // they are (set one by one on the settings page) and only re-applies Zero Strike's extras.
@@ -67,7 +69,8 @@ public:
  // Runs the engine benchmark (about a second) and returns the preset it suggests.
  static EZSGraphicsPreset Recommend();
  static const TCHAR* Name(EZSGraphicsPreset P);
- // Turns shadows on for the preset's budget of "ZS.Fixture" lights, off for the rest.
+ // Map light budget for the preset: turns shadows on for its budget of "ZS.Fixture" lights (off
+ // for the rest), and sets every map light's draw distance and haze shadows.
  void ApplyFixtureShadows(UWorld* World) const;
 
 private:
@@ -75,6 +78,9 @@ private:
  // shadow and haze resolution, TSR history. Follows the shadow and post groups, so Custom works.
  void ApplyExtras();
  void Save() const;
+ bool TickFocus(float Dt);
+ FTSTicker::FDelegateHandle FocusTicker;
+ bool bBackground=false;
  EZSGraphicsPreset Preset=EZSGraphicsPreset::High;
  int32 FrameCap=0;
  int32 RenderScale=0;

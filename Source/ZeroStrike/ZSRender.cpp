@@ -7,6 +7,10 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/RectLight.h"
+#include "Engine/Light.h"
+#include "Components/LightComponent.h"
+#include "Containers/Ticker.h"
+#include "Misc/App.h"
 #include "Components/RectLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -284,16 +288,21 @@ namespace {
 const TCHAR* Section=TEXT("ZeroStrike.Graphics");
 
 // Per engine level (0 Low .. 3 Ultra): render scale, virtual shadow maps, sharpening, distance
-// field shadows, shadowed fixture budget.
-struct FPresetCVars {int32 Overall; float ScreenPct; int32 VSM; float Sharpen; int32 DistanceFieldShadow; int32 ShadowedFixtures;};
+// field shadows, shadowed fixture budget, map light draw distance (cm, 0 = never culled).
+struct FPresetCVars {int32 Overall; float ScreenPct; int32 VSM; float Sharpen; int32 DistanceFieldShadow; int32 ShadowedFixtures; float LightDistance;};
 FPresetCVars CVarsFor(int32 Level){
  switch(FMath::Clamp(Level,0,3)){
-  case 0:  return {0, 67.f,0,.8f,0, 2};
-  case 1:  return {1, 77.f,0,.7f,0, 6};
-  case 2:  return {2,100.f,1,.5f,1,16};
-  default: return {3,100.f,1,.4f,1,64};
+  case 0:  return {0, 67.f,0,.8f,0, 2,4000.f};
+  case 1:  return {1, 77.f,0,.7f,0, 6,5000.f};
+  case 2:  return {2,100.f,1,.5f,1,16,7000.f};
+  default: return {3,100.f,1,.4f,1,64,   0.f};
  }
 }
+
+// Frame cap while the game window is in the background (alt-tab), so a game left running
+// doesn't burn the GPU at hundreds of fps. A machine hosting friends keeps at least 60.
+TAutoConsoleVariable<int32> CVarBackgroundFps(TEXT("zs.gfx.BackgroundFps"),30,
+ TEXT("Frame cap while the game window isn't focused (0 = no change). Hosts of an online game keep at least 60."));
 
 UGameUserSettings* Settings(){return GEngine?GEngine->GetGameUserSettings():nullptr;}
 // Engine level the extras follow: the preset's, or for Custom the shadow / post groups.
@@ -394,6 +403,32 @@ void UZSGraphics::Initialize(FSubsystemCollectionBase& Collection){
  if(!Have) P=Recommend();
  ApplyPreset(P,!Have);
  SetFrameCap(FrameCap,false);
+ FocusTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this,&UZSGraphics::TickFocus),.25f);
+}
+
+void UZSGraphics::Deinitialize(){
+ if(FocusTicker.IsValid()) FTSTicker::GetCoreTicker().RemoveTicker(FocusTicker);
+ FocusTicker.Reset();
+ Super::Deinitialize();
+}
+
+// Background frame cap (zs.gfx.BackgroundFps): applied when the window loses focus, and the
+// player's own cap put back when it returns.
+bool UZSGraphics::TickFocus(float){
+ const int32 Cap=CVarBackgroundFps.GetValueOnGameThread();
+ const bool Back=Cap>0&&!FApp::HasFocus();
+ if(Back==bBackground) return true;
+ bBackground=Back;
+ if(!GEngine) return true;
+ if(Back){
+  int32 Fps=Cap;
+  if(UGameInstance* GI=GetGameInstance()) if(UWorld* W=GI->GetWorld()) if(W->GetNetMode()==NM_ListenServer) Fps=FMath::Max(Fps,60);
+  if(FrameCap>0) Fps=FMath::Min(Fps,FrameCap);
+  GEngine->SetMaxFPS(float(Fps));
+ }else{
+  GEngine->SetMaxFPS(float(FrameCap));
+ }
+ return true;
 }
 
 void UZSGraphics::ApplyPreset(EZSGraphicsPreset P, bool bSave){
@@ -447,6 +482,7 @@ void UZSGraphics::SetFrameCap(int32 Fps, bool bSave){
  }
  // Belt and braces: the engine's own limiter, also when GameUserSettings is ignored (editor).
  if(GEngine) GEngine->SetMaxFPS(float(FrameCap));
+ bBackground=false;  // re-checked on the next focus tick
  if(bSave) Save();
 }
 
@@ -474,6 +510,25 @@ void UZSGraphics::SetShowFps(bool bOn, bool bSave){
 
 void UZSGraphics::ApplyFixtureShadows(UWorld* W) const {
  if(!W) return;
+ const FPresetCVars Budget=CVarsFor(ShadowLevel(Preset));
+ // Every map light (point, rect and spot light actors; the gun flashes, bomb lamp and body-swap
+ // glows are components on their own actors and aren't touched): lights far from the camera
+ // fade out and stop costing anything (the map is 94 x 73 m, so Low/Medium keep about half of
+ // it lit, High almost all, Ultra all). Volumetric shadows in the haze only on Ultra: each
+ // shadowed light that casts them is one more shadow lookup per haze cell.
+ int32 Culled=0;
+ for(TActorIterator<ALight> It(W);It;++It){
+  if(It->IsA<ADirectionalLight>()) continue;
+  ULightComponent* L=It->GetLightComponent();
+  if(!L) continue;
+  L->MaxDrawDistance=Budget.LightDistance;
+  L->MaxDistanceFadeRange=Budget.LightDistance>0?1000.f:0.f;
+  L->bCastVolumetricShadow=Budget.Overall>=3;
+  L->MarkRenderStateDirty();
+  ++Culled;
+ }
+ UE_LOG(LogTemp,Log,TEXT("ZSGraphics: %d map lights, draw distance %.0f m"),Culled,Budget.LightDistance/100);
+
  // Shadowed point lights are the biggest lighting cost, so each preset has a budget of
  // shadow-casting fixtures, spread evenly over the map in a stable order.
  TArray<UPointLightComponent*> Fixtures;
@@ -485,8 +540,8 @@ void UZSGraphics::ApplyFixtureShadows(UWorld* W) const {
   const FVector PA=A.GetComponentLocation(), PB=B.GetComponentLocation();
   return PA.X!=PB.X?PA.X<PB.X:PA.Y<PB.Y;
  });
- const int32 Budget=CVarsFor(ShadowLevel(Preset)).ShadowedFixtures;
- const float Step=Budget>=Fixtures.Num()?1.f:float(Fixtures.Num())/FMath::Max(1,Budget);
+ const int32 Shadowed=Budget.ShadowedFixtures;
+ const float Step=Shadowed>=Fixtures.Num()?1.f:float(Fixtures.Num())/FMath::Max(1,Shadowed);
  for(int32 I=0;I<Fixtures.Num();I++) Fixtures[I]->SetCastShadows(false);
- for(float F=0;F<Fixtures.Num()&&Budget>0;F+=Step) Fixtures[FMath::FloorToInt(F)]->SetCastShadows(true);
+ for(float F=0;F<Fixtures.Num()&&Shadowed>0;F+=Step) Fixtures[FMath::FloorToInt(F)]->SetCastShadows(true);
 }
