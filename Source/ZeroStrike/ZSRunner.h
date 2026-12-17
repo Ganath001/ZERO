@@ -34,7 +34,9 @@ public:
  // (whatever you bought or kept from the last round).
  void ResetForRound();
  // Called by a sentinel's shot. Shield soaks the damage first.
- void ReceiveHit(int32 Damage);
+ // Called by a sentinel's shot. Shield soaks the damage first. From: the bot that fired (online,
+ // for the kill feed and the score).
+ void ReceiveHit(int32 Damage,AActor* From=nullptr);
 
  // Loadout. Gear[0] is the sidearm (key 1), Gear[1] the primary (key 2, -1 when none).
  // Starting kit: the free Sidewinder, plus the AK-9 Vermillion outside Competitive.
@@ -99,6 +101,17 @@ public:
  UPROPERTY(Replicated) int32 Kills=0;
  UPROPERTY(Replicated) int32 Deaths=0;
  UPROPERTY(Replicated) uint8 HeldWeapon=0;  // weapon id in hand, for the others' shot sounds
+ // Teams mode (ZSNetMatch.h): 1 Blue, 0 Red; 255 in free-for-all (and offline).
+ UPROPERTY(Replicated) uint8 Team=255;
+ // Teams mode money, and the host's clock time when buying closes for this life.
+ UPROPERTY(Replicated) int32 Credits=0;
+ UPROPERTY(Replicated) float BuyUntil=0;
+ bool IsTeamMate(const AZSRunner* Other) const {return Other&&Team!=255&&Other->Team==Team;}
+ // Seconds of buying left in this life (Teams mode), from the host's clock.
+ float BuyTimeLeft() const;
+ // Host: back to full health at a fresh spawn (death, a team switch, a new match).
+ void HostRespawn(bool bStrip);
+ void HostRestart();
  // Player name from Steam (or the PC name on LAN).
  FString NetName() const;
  static constexpr float RespawnSeconds=3;
@@ -107,15 +120,22 @@ public:
 
  // Your shot, sent to the host: where it started, where it went, and who it hit on your screen.
  // The host checks it (fire rate, distance, a wall in the way) and applies the damage.
- UFUNCTION(Server,Reliable) void ServerFire(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,FVector_NetQuantize HitPoint,uint8 WeaponId);
+ // BotIndex: the bot it hit (ZSNetMatch), -1 for none.
+ UFUNCTION(Server,Reliable) void ServerFire(FVector_NetQuantize Start,FVector_NetQuantizeNormal Dir,AZSRunner* Victim,int16 BotIndex,FVector_NetQuantize HitPoint,uint8 WeaponId);
+ // Teams mode buying: the host checks the money and the time, then hands the item over.
+ UFUNCTION(Server,Reliable) void ServerBuy(uint8 Item);
+ UFUNCTION(Client,Reliable) void ClientBought(uint8 Item);
+ UFUNCTION(Server,Reliable) void ServerSwitchTeam();
  // Everyone else sees the muzzle flash and tracer and hears the shot.
  UFUNCTION(NetMulticast,Unreliable) void MulticastShot(FVector_NetQuantize From,FVector_NetQuantize To,uint8 Sound);
  UFUNCTION(Server,Reliable) void ServerDash(FVector_NetQuantizeNormal Dir);
  // Your loadout and shield after buying or switching guns.
  UFUNCTION(Server,Reliable) void ServerKit(uint8 Sidearm,int8 Primary,uint8 InShield,uint8 InHeld);
  UFUNCTION(Client,Reliable) void ClientHitConfirm(bool bHead,bool bKill);
- UFUNCTION(Client,Reliable) void ClientRespawned(FVector_NetQuantize At,float Yaw);
- UFUNCTION(NetMulticast,Reliable) void MulticastKill(AZSRunner* Killer,bool bHead);
+ // bStrip: back to the starting pistol (Teams mode death).
+ UFUNCTION(Client,Reliable) void ClientRespawned(FVector_NetQuantize At,float Yaw,bool bStrip);
+ UFUNCTION(NetMulticast,Reliable) void MulticastKill(const FString& Killer,bool bHead);
+ UFUNCTION(NetMulticast,Reliable) void MulticastBotKill(const FString& Killer,const FString& Victim,bool bHead);
  UFUNCTION() void OnRep_HP(int32 OldHP);
 
 private:
@@ -123,9 +143,17 @@ private:
  void RemoteTick(float Dt);
  void BecomeRemote();
  void SendKit();
- void ServerDie(AZSRunner* Killer,bool bHead);
+ void ServerDie(const FString& Killer,int32 KillerTeam,bool bHead);
  FVector PickRespawn() const;
+ // Down online: watch a living teammate (or anyone, in free-for-all) from over their shoulder.
+ // Click or Space switches who you watch.
+ void UpdateSpectate(APlayerController* PC,float Dt);
+ void StopSpectate(APlayerController* PC);
+ UPROPERTY() TObjectPtr<class ACameraActor> SpecCam;
+ TWeakObjectPtr<AActor> SpecTarget;
  bool bRemoteLook=false;
+ uint8 ShownTeam=255;
+ FLinearColor LookTint() const;
  float DeadTime=0;
  double LastServerShot=-1;
  int32 SentKit=-1;

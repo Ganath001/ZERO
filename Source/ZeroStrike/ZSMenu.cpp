@@ -219,10 +219,15 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
   Net->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,18,0)
   [SNew(STextBlock).Text(LOCTEXT("Online","PLAY ONLINE")).Font(Font(16,"Bold",120)).ColorAndOpacity(Dim)];
   if(InArgs._Online){
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE GAME"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},220)];
+   // In a game: bring friends in, change sides, or go back to solo.
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("Invite","INVITE FRIENDS"),EIcon::Star,&ResumeStyle,[this]{return Pick(10);},236)];
+   if(InArgs._Teams) Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("Switch","SWITCH TEAM"),EIcon::Undo,&QuietStyle,[this]{return Pick(11);},206)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Leave","LEAVE"),EIcon::Exit,&QuietStyle,[this]{return Pick(8);},140)];
   }else{
-   Net->AddSlot().AutoWidth().Padding(0,0,12,0)[SmallButton(LOCTEXT("Host","HOST"),EIcon::Monitor,&QuietStyle,[this]{return Pick(6);},170)];
-   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN FRIEND"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},220)];
+   // Teams: you and friends against bots (or each other); bots fill every empty slot.
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostTeams","HOST TEAMS"),EIcon::Monitor,&ResumeStyle,[this]{return Pick(6);},196)];
+   Net->AddSlot().AutoWidth().Padding(0,0,10,0)[SmallButton(LOCTEXT("HostFfa","HOST FFA"),EIcon::Crosshair,&QuietStyle,[this]{return Pick(9);},166)];
+   Net->AddSlot().AutoWidth()[SmallButton(LOCTEXT("Join","JOIN FRIEND"),EIcon::Chevron,&QuietStyle,[this]{return Pick(7);},206)];
   }
   Modes->AddSlot().AutoHeight().Padding(0,0,0,8)[Net];
   Modes->AddSlot().AutoHeight().Padding(8,0,0,18)

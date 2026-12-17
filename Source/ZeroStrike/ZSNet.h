@@ -31,8 +31,12 @@ public:
  // True in any networked game (host or guest).
  static bool IsOnline(const UObject* Ctx);
 
- // Creates a session, then reopens the map as a listen server.
- void Host();
+ // Creates a session, then reopens the map as a listen server. bTeams: Blue against Red with
+ // bots filling empty slots, and money (ZSNetMatch.h); otherwise free-for-all.
+ void Host(bool bTeams=true);
+ bool bHostTeams=true;
+ // Opens Steam's invite-a-friend window (Shift+Tab overlay) for the current game.
+ void Invite();
  // Looks for a Zero Strike game (Steam lobbies or LAN) and joins the first one with room.
  void Join();
  // Ends the session and goes back to a solo game.
@@ -61,12 +65,13 @@ private:
  void OnDestroyed(FName Name,bool bOk);
  void OnInviteAccepted(const bool bOk,const int32 ControllerId,FUniqueNetIdPtr UserId,const FOnlineSessionSearchResult& Invite);
  void OnNetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Kind,const FString& Error);
+ void OnTravelFailure(UWorld* World,ETravelFailure::Type Kind,const FString& Error);
  void JoinResult(const FOnlineSessionSearchResult& Result);
  void BackToSolo();
  void SetStatus(const FString& S){Status=S;}
 
  TSharedPtr<FOnlineSessionSearch> Search;
- FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, InviteHandle, FailureHandle;
+ FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, InviteHandle, FailureHandle, TravelHandle;
  // What to do once an old session is destroyed: 0 nothing, 1 host, 2 go solo.
  int32 AfterDestroy=0;
  bool bBusy=false;

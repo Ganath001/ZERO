@@ -56,18 +56,20 @@ private:
 // details, hex badge), SETTINGS / QUIT (and RESUME mid-game), and the rank card with RP.
 //
 // Picks reported to OnPick: 1 Competitive, 2 Free Roam, 3 Range, 4 Resume, 5 Quit,
-// 6 Host an online game, 7 Join a friend's game, 8 Leave the online game (ZSNet.h).
+// 6 Host a Teams game, 7 Join a friend's game, 8 Leave the online game, 9 Host free-for-all,
+// 10 Invite friends (Steam), 11 Switch team (ZSNet.h, ZSNetMatch.h).
 // SETTINGS opens the settings page (ZSSettings.h) inside this widget; BACK returns here.
 class SZSSettings;
 class SWidgetSwitcher;
 
 class SZSMenu : public SCompoundWidget {
 public:
- SLATE_BEGIN_ARGS(SZSMenu) : _CanResume(false), _RP(0), _Current(0), _Online(false) {}
+ SLATE_BEGIN_ARGS(SZSMenu) : _CanResume(false), _RP(0), _Current(0), _Online(false), _Teams(false) {}
   SLATE_ARGUMENT(bool, CanResume)
   SLATE_ARGUMENT(int32, RP)
   SLATE_ARGUMENT(int32, Current)  // mode being played (0 none), shown as "RESTART"
-  SLATE_ARGUMENT(bool, Online)    // in an online game: LEAVE instead of HOST / JOIN
+  SLATE_ARGUMENT(bool, Online)    // in an online game: INVITE / SWITCH TEAM / LEAVE instead of HOST / JOIN
+  SLATE_ARGUMENT(bool, Teams)     // online Teams mode: SWITCH TEAM shows
   SLATE_ATTRIBUTE(FText, NetStatus)  // online status line under the PLAY ONLINE buttons
  SLATE_END_ARGS()
 

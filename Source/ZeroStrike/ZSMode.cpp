@@ -21,6 +21,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ZSNet.h"
+#include "ZSNetMatch.h"
 #include "Kismet/GameplayStatics.h"
 
 AZSMode::AZSMode(){
@@ -85,9 +86,13 @@ void AZSMode::BeginSession(AZSRunner* InPlayer){
 // barriers stay open, and everyone starts with the rifle. Respawns are the host's job
 // (AZSRunner::ServerTick).
 void AZSMode::StartOnline(){
- for(AZSSentinel* Bot:Sentinels) if(Bot) Bot->Destroy();
- for(AZSSentinel* Bot:Allies) if(Bot) Bot->Destroy();
- Sentinels.Reset(); Allies.Reset();
+ // Bots sit out until the match gives them a slot (ZSNetMatch: the host decides, guests copy).
+ for(AZSSentinel* Bot:Sentinels) if(Bot){Bot->bNetActive=false; Bot->NetDeactivate();}
+ for(AZSSentinel* Bot:Allies) if(Bot){Bot->bNetActive=false; Bot->NetDeactivate();}
+ if(GetNetMode()!=NM_Client){
+  const UZSNet* Net=UZSNet::Get(this);
+  AZSNetMatch::Create(GetWorld(),Net?Net->bHostTeams:true);
+ }
  Play=EZSPlay::Online;
  Warmup=false; Finish=0; Left=0; Clock=0;
  bMenuOpen=false; ModeAge=0;
@@ -95,7 +100,10 @@ void AZSMode::StartOnline(){
  Econ.NewMatch();
  SetBarrier(false);
  if(BombActor) BombActor->SetActorHiddenInGame(true);
- if(Player) Player->SetLoadout(true);
+ // Free-for-all starts with the rifle; Teams mode with the pistol and starting money (the host
+ // strips the kit on every spawn too: AZSRunner::ClientRespawned).
+ const AZSNetMatch* Match=AZSNetMatch::Get(this);
+ if(Player) Player->SetLoadout(!(Match&&Match->bTeams));
 }
 
 void AZSMode::StartMatch(){
@@ -218,12 +226,31 @@ bool AZSMode::Owns(int32 Item) const{
  return Player->Shield>=ZSWeapons::Shields[Item-ZSWeapons::Count].Amount;
 }
 
+bool AZSMode::CanBuy() const {
+ if(bMenuOpen) return false;
+ if(IsTeamOnline()) return Player&&Player->HP>0&&Player->BuyTimeLeft()>0;
+ return InBuyPhase()||FreeShop();
+}
+
+bool AZSMode::IsTeamOnline() const {
+ if(!IsOnline()) return false;
+ const AZSNetMatch* M=AZSNetMatch::Get(this);
+ return M&&M->bTeams;
+}
+
 bool AZSMode::CanAfford(int32 Item) const{
+ if(IsTeamOnline()) return Player&&ZSWeapons::Price(Item)<=Player->Credits;
  return FreeShop()||ZSWeapons::Price(Item)<=Econ.Credits;
 }
 
 bool AZSMode::Purchase(int32 Item){
  if(!Player||!CanBuy()||Item<0||Item>=ZSWeapons::ItemCount||Owns(Item)) return false;
+ // Teams mode online: the host takes your money and hands the item over (ClientBought).
+ if(IsTeamOnline()){
+  if(!CanAfford(Item)) return false;
+  Player->ServerBuy(uint8(Item));
+  return true;
+ }
  if(!FreeShop()&&!Econ.Spend(ZSWeapons::Price(Item))) return false;
  if(Item<ZSWeapons::Count) Player->GiveWeapon(Item);
  else Player->Shield=ZSWeapons::Shields[Item-ZSWeapons::Count].Amount;
@@ -293,7 +320,12 @@ void AZSMode::Tick(float Dt){
  ZSCapture::Tick(this,Dt);
  MenuAge+=Dt; ModeAge+=Dt; BuyAge+=Dt;
  TickBomb(Dt);  // beep light and blast flash, also on the result screen
- if(Play==EZSPlay::Online) return;  // online: nothing pauses, and players respawn themselves
+ if(Play==EZSPlay::Online){
+  // Online: nothing pauses; players and bots respawn themselves. The buy menu shows your own
+  // money (Teams mode) and closes when the buy time runs out.
+  if(Player&&IsTeamOnline()){Econ.Credits=Player->Credits; if(bBuyOpen&&!CanBuy()) CloseBuy();}
+  return;
+ }
  if(bMenuOpen) return;  // paused while the menu is up
  if(Play==EZSPlay::FreeRoam){
   if(Player->HP<=0){

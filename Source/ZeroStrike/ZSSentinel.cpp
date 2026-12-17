@@ -1,4 +1,5 @@
 #include "ZSSentinel.h"
+#include "ZSNet.h"
 #include "ZSForms.h"
 #include "ZSArena.h"
 #include "ZSLights.h"
@@ -43,6 +44,13 @@ void AZSSentinel::ResetForRound(){
  SetActorEnableCollision(true);
  bHunting=bHasLastSeen=false; Held=0; Repath=0; Route.Reset();
  if(UZSSplit* S=UZSSplit::Of(this)) S->ResetRound();
+}
+
+void AZSSentinel::NetDeactivate(){
+ EndRagdoll();
+ Life=0; DeadFor=-1; OneShot=0;
+ SetActorEnableCollision(false);
+ GetRootComponent()->SetVisibility(false,true);
 }
 
 bool AZSSentinel::TakeShot(int32 Damage,const FVector& ImpactPoint,bool bPractice,const FVector& ShotDir){
@@ -302,7 +310,7 @@ void AZSSentinel::Tick(float Dt){
  if(!bBodyTried){
   bBodyTried=true;
   BuildBody();
-  if(!bAlly) UZSSplit::Attach(this);  // teammates don't body swap
+  if(!bAlly&&!UZSNet::IsOnline(this)) UZSSplit::Attach(this);  // teammates don't body swap (nor anyone online, yet)
   // Free Roam can hide a slot before its visual components exist.
   // Reapply visibility to the newly attached meshes on this first tick.
   if(IsDown()) GetRootComponent()->SetVisibility(false,true);

@@ -94,6 +94,8 @@ class UZSTactics : public UWorldSubsystem {
 public:
  // Runs this bot for one frame. Returns true when it handled the bot.
  static bool Drive(AZSSentinel* Bot,float DeltaSeconds);
+ // Online: a player's gunshot at At; the bots on the other side hear it.
+ static void HearShot(UWorld* World,const FVector& At,int32 ShooterTeam);
  // Squad callouts by side: 0 the sentinels, 1 the player's teammates.
  FZSIntel Squad[2];
 
