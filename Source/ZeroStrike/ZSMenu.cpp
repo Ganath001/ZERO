@@ -271,9 +271,9 @@ void SZSMenu::Construct(const FArguments& InArgs,TFunction<void(int32)> InOnPick
 TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FText& Sub,const FLinearColor& Accent,EIcon TileIcon,EIcon BadgeIcon,const FText& BadgeText,int32 Current){
  const bool Playing=Current==Action;
  // Tag under the details: RANKED (a red dot) for Competitive, RESTART for the mode being played.
- TSharedRef<SWidget> Tag=SNullWidget::NullWidget;
+ TSharedRef<SWidget> TagW=SNullWidget::NullWidget;
  if(Playing||Action==1){
-  Tag=SNew(SHorizontalBox)
+  TagW=SNew(SHorizontalBox)
    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(Round(Accent,5))]]
    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,0,0)
    [SNew(STextBlock).Text(Playing?LOCTEXT("Restart","PLAYING  \u2022  RESTART"):LOCTEXT("Ranked","RANKED")).Font(Font(14,"Bold",100)).ColorAndOpacity(Accent)];
@@ -310,7 +310,7 @@ TSharedRef<SWidget> SZSMenu::ModeButton(int32 Action,const FText& Title,const FT
      SNew(SVerticalBox)
      +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Title).Font(Font(30,"Bold",60)).ColorAndOpacity(FSlateColor::UseForeground())]
      +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[SNew(STextBlock).Text(Sub).Font(Font(15,"Bold",80)).ColorAndOpacity(Dim)]
-     +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Tag]
+     +SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[TagW]
     ]
     +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,28,0)[Badge]
    ]
